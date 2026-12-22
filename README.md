@@ -16,6 +16,10 @@ Jeu Android de réseau de transport : la ville grandit, on trace et on retrace d
 - Le matériel arrive peu à peu : deux lignes et deux trams au départ, un tram et un renfort au choix chaque soir, wagons à partir du deuxième soir, pôles à partir du quatrième.
 - Téléphone couché ou debout (la carte pivote d'un quart de tour, la partie continue), thème clair, sombre ou celui du téléphone.
 
+## Son et animations
+
+Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qui rend le délai avant sa note. L'animation part à cet instant, plus le retard mesuré de la sortie audio (`Synth.latency`) : arrêt, voyageur qui monte ou arrive, nouvelle station et alerte se voient et s'entendent ensemble.
+
 ## Code
 
 - `core/` : moteur sans Android (`Sim`, villes, itinéraires, géométrie, synthétiseur). Testé sur ordinateur, avec un joueur automatique qui mesure l'équilibrage de chaque ville (`CoreTest.balance`).

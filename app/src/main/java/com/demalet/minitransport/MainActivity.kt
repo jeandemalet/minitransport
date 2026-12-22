@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -50,7 +53,7 @@ private val Soft get() = if (dark) Color(0xFF2B3654) else Color(0xFFDDE3EE)
 private val Accent get() = if (dark) Color(0xFF86ABFF) else Color(0xFF1F5FD6)
 private val Lexend = FontFamily(Font(R.font.lexend, FontWeight.Medium))
 
-private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, OVER }
+private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER }
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
@@ -76,7 +79,11 @@ class MainActivity : ComponentActivity() {
         game.onPhase = {
             when (it) {
                 Phase.CHOICE -> show(Panel.GIFT)
-                Phase.OVER -> { store.record(game.sim!!.state.city, game.sim!!.state.delivered); store.save(null); show(Panel.OVER) }
+                Phase.OVER -> { store.record(game.sim!!.state.city, game.sim!!.state.delivered); store.save(null)
+                    // La camera s'arrete d'abord sur la station qui a deborde.
+                    show(Panel.ENDING)
+                    game.postDelayed({ if (panel == Panel.ENDING) show(Panel.OVER) }, 2600)
+                }
                 Phase.PLAY -> Unit
             }
         }
@@ -94,7 +101,7 @@ class MainActivity : ComponentActivity() {
                             Panel.SETTINGS -> SettingsPanel()
                             Panel.GIFT -> Gifts()
                             Panel.OVER -> Over()
-                            Panel.NONE -> Unit
+                            Panel.NONE, Panel.ENDING -> Unit
                         }
                         BackHandler(panel != Panel.HOME) {
                             when (panel) {
@@ -145,9 +152,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Entree a ressort, apres un delai cale sur la musique. */
+    @Composable private fun entrance(delay: Float = 0f): Float {
+        val a = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay((delay * 1000).toLong()); a.animateTo(1f, spring(.68f, 420f)) }
+        return a.value
+    }
+    private fun Modifier.enter(a: Float, from: Float = .9f) = graphicsLayer { val k = from + (1f - from) * a; scaleX = k; scaleY = k; alpha = a.coerceIn(0f, 1f) }
+
     @Composable private fun Sheet(width: Dp, content: @Composable ColumnScope.() -> Unit) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF080D1C).copy(alpha = .5f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, Alignment.Center) {
-            Column(Modifier.padding(16.dp).widthIn(max = width).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Paper).verticalScroll(rememberScrollState()).padding(24.dp), content = content)
+        val a = entrance()
+        Box(Modifier.fillMaxSize().background(Color(0xFF080D1C).copy(alpha = .5f * a.coerceIn(0f, 1f))).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, Alignment.Center) {
+            Column(Modifier.enter(a).padding(16.dp).widthIn(max = width).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Paper).verticalScroll(rememberScrollState()).padding(24.dp), content = content)
         }
     }
 
@@ -297,8 +313,8 @@ class MainActivity : ComponentActivity() {
             Text("Un tram rejoint la réserve. Choisis un renfort en plus.")
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                s.state.gifts.forEach { g ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Card)
+                s.state.gifts.forEachIndexed { i, g ->
+                    Column(Modifier.enter(entrance(Conductor.GRID * (1 + 2 * i) + synth.latency), .7f).weight(1f).clip(RoundedCornerShape(18.dp)).background(Card)
                         .clickable { s.choose(g); show(Panel.NONE) }.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Canvas(Modifier.size(64.dp)) { gift(g, s) }
                         Spacer(Modifier.height(10.dp))

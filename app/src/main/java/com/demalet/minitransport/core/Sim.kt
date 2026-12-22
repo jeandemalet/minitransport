@@ -111,7 +111,7 @@ class Sim(val state: GameState) {
             s.nextSpawn -= dt
             if (s.nextSpawn <= 0) {
                 s.nextSpawn = interval(s) * (.55f + rng.nextFloat() * .9f)
-                destination(s)?.let { s.waiting += it }
+                destination(s)?.let { s.waiting += it; events += Event.Spawn(s.id, s.x) }
             }
             val over = s.waiting.size > room(s)
             val was = s.overload
@@ -202,7 +202,7 @@ class Sim(val state: GameState) {
             if (t.timer > 0) return
             val s = station(t.from)
             val n = next(t, l, t.from)
-            if (exchange(t, l, s, n)) { t.timer = if (s.hub) .1f else .2f; return }
+            if (exchange(t, l, s, n)) { t.timer = if (s.hub) Conductor.GRID / 2 else Conductor.GRID; return }
             if (t.idle < .5f) return
             t.before = t.path?.takeIf { it.pts.last().dist(s.pos) < 3f }
             t.to = n
@@ -216,7 +216,7 @@ class Sim(val state: GameState) {
         t.s += t.v * dt
         if (t.s >= p.length) {
             t.s = p.length; t.stopped = true; t.v = 0f; t.timer = .12f; t.idle = 0f; t.from = t.to
-            events += Event.Arrive(l.id, max(0, l.stops.indexOf(t.from)), station(t.from).x)
+            events += Event.Arrive(l.id, max(0, l.stops.indexOf(t.from)), station(t.from).x, t.from)
         }
     }
 
@@ -226,16 +226,22 @@ class Sim(val state: GameState) {
         if (done >= 0) {
             t.riders.removeAt(done)
             state.delivered++
-            events += Event.Delivered(s.kind, s.id, s.x)
+            events += Event.Delivered(s.kind, s.id, s.x, t.id, done)
             return true
         }
         val change = t.riders.indexOfFirst { best(s.id, it) + CHANGE < stay(l, s.id, next, it) - .01f }
-        if (change >= 0) { s.waiting += t.riders.removeAt(change); return true }
+        if (change >= 0) {
+            val k = t.riders.removeAt(change)
+            s.waiting += k
+            events += Event.Change(k, s.id, s.x, t.id, change)
+            return true
+        }
         if (t.riders.size < t.capacity) {
             val up = s.waiting.indexOfFirst { val c = stay(l, s.id, next, it); c < INF && c <= best(s.id, it) + .6f }
             if (up >= 0) {
-                t.riders += s.waiting.removeAt(up)
-                events += Event.Board(l.id, s.x)
+                val k = s.waiting.removeAt(up)
+                t.riders += k
+                events += Event.Board(l.id, s.x, s.id, t.id, k, up, t.riders.size - 1)
                 return true
             }
         }

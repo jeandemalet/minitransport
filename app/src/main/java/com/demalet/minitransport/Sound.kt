@@ -2,6 +2,7 @@ package com.demalet.minitransport
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import com.demalet.minitransport.core.Synth
 import kotlin.concurrent.thread
@@ -28,9 +29,17 @@ class Sound(private val synth: Synth) {
             try {
                 track.play()
                 val block = FloatArray(480 * 2)
+                val stamp = AudioTimestamp()
+                var sent = 0L
                 while (running) {
                     synth.render(block)
                     if (track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING) < 0) break
+                    sent += 480
+                    if (sent % 4800 == 0L && track.getTimestamp(stamp)) {
+                        val heard = stamp.framePosition + (System.nanoTime() - stamp.nanoTime) * 48 / 1_000_000
+                        val late = ((sent - heard) / 48000f).coerceIn(0f, .3f)
+                        synth.latency += (late - synth.latency) * .3f
+                    }
                 }
                 track.pause()
                 track.flush()

@@ -40,6 +40,12 @@ class GestureTest {
             sc.onActivity { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9 }) }
             Thread.sleep(2500)
             sc.onActivity { a ->
+                // L'image attend le son : le retard de la sortie audio est mesure, pas suppose.
+                val late = (MainActivity::class.java.getDeclaredField("synth").apply { isAccessible = true }.get(a) as Synth).latency
+                android.util.Log.i("MiniSon", "retard=$late")
+                assertTrue("retard audio mesure : $late", late > 0f && late < .3f)
+            }
+            sc.onActivity { a ->
                 val v = a.game
                 v.covered = false; v.speed = 0
                 val s = v.sim!!

@@ -21,6 +21,8 @@ class Synth(private val rate: Int = 48000) {
     @Volatile var volume = 0.8f
     /** 0 = jour, 1 = nuit : le timbre s'assombrit. */
     @Volatile var night = 0f
+    /** Secondes entre le calcul d'un son et sa sortie du haut-parleur : l'image attend d'autant. */
+    @Volatile var latency = 0f
     private var fl = 0f
     private var fr = 0f
     private val combs = intArrayOf(1687, 1931, 2053, 2251, 2399, 2647).map { FloatArray(it * rate / 48000) }
@@ -143,8 +145,21 @@ class Conductor(private val synth: Synth) {
     }
     private fun pan(x: Float) = (x / WORLD_W * 2 - 1) * .7f
 
-    fun tick(dt: Float, lines: Int, playing: Boolean) {
+    /** Prochain temps de la grille, au moins min secondes plus tard. */
+    private fun soon(div: Float, min: Float): Float { var r = grid(div); while (r < min) r += div; return r }
+
+    /** Intensite du battement d'alerte entendu en ce moment, de 1 (le coup) a 0. */
+    fun beat(): Float { val t = (clock - synth.latency).mod(PULSE); return min(1f, t / .03f) * exp(-t * 6f) }
+    private var lastPulse = 0
+
+    /** alarm : la station la plus chargee, de 0 a 1. */
+    fun tick(dt: Float, lines: Int, playing: Boolean, alarm: Float = 0f) {
         clock += dt
+        val n = (clock / PULSE).toInt()
+        if (n != lastPulse) {
+            lastPulse = n
+            if (playing && alarm > 0f) synth.play(Timbre.BOIS, tone(0) - (if (n % 2 == 0) 0 else 5), .07f + .16f * alarm)
+        }
         if (playing && clock - lastPad > BAR) {
             lastPad = clock
             chord = (chord + 1) % harmony.size
@@ -157,20 +172,47 @@ class Conductor(private val synth: Synth) {
         }
     }
 
-    fun on(e: Event) {
+    /** Joue l'evenement et rend le delai avant sa note : l'animation frappe au meme instant. */
+    fun on(e: Event): Float {
         when (e) {
             is Event.Arrive -> {
-                val at = clock + grid()
-                if ((lastNote[e.line] ?: -1f) >= at - .01f) return
+                val d = grid()
+                val at = clock + d
+                if ((lastNote[e.line] ?: -1f) >= at - .01f) return d
                 lastNote[e.line] = at
                 val k = e.line % voices.size
-                synth.play(voices[k], tone(e.stop + 1) + octave[k], .21f, pan(e.x), grid())
+                synth.play(voices[k], tone(e.stop + 1) + octave[k], .21f, pan(e.x), d)
+                return d
             }
-            is Event.Board -> synth.play(Timbre.CLIC, 74f + e.line, .045f, pan(e.x))
-            is Event.Delivered -> synth.play(Timbre.VERRE, tone(2 + e.kind.ordinal % 4) + 24, .08f, pan(e.x), grid(GRID / 2))
+            is Event.Board -> {
+                // Chaque voyageur qui monte ajoute un degre.
+                val d = soon(GRID / 2, .11f)
+                synth.play(Timbre.CLIC, tone(e.seat % 6) + 24, .06f, pan(e.x), d)
+                synth.play(Timbre.BOIS, tone(e.seat % 6) + 24, .035f, pan(e.x), d)
+                return d
+            }
+            is Event.Delivered -> {
+                val d = soon(GRID / 2, .11f)
+                synth.play(Timbre.VERRE, tone(2 + e.kind.ordinal % 4) + 24, .085f, pan(e.x), d)
+                return d
+            }
+            is Event.Change -> {
+                val d = soon(GRID / 2, .11f)
+                synth.play(Timbre.CLIC, tone(1) + 12, .05f, pan(e.x), d)
+                return d
+            }
+            is Event.Spawn -> {
+                val d = grid(GRID / 2)
+                synth.play(Timbre.CLIC, tone(3) + 24, .022f, pan(e.x), d)
+                return d
+            }
             is Event.NewStation -> {
-                synth.play(Timbre.FEUTRE, tone(1) + 12, .13f)
-                synth.play(Timbre.FEUTRE, tone(4) + 12, .13f, delay = GRID)
+                // Plusieurs stations d'un coup : elles se posent l'une apres l'autre.
+                val d = max(soon(GRID, 0f), nextStation - clock)
+                nextStation = clock + d + GRID * 2
+                synth.play(Timbre.FEUTRE, tone(1) + 12, .13f, delay = d)
+                synth.play(Timbre.FEUTRE, tone(4) + 12, .13f, delay = d + GRID)
+                return d
             }
             is Event.Linked -> synth.play(Timbre.CORDE, tone(e.count) + 12, .26f)
             Event.Unlinked -> {
@@ -181,7 +223,11 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.BOIS, 46f, .24f)
                 synth.play(Timbre.BOIS, 45f, .24f, delay = .1f)
             }
-            is Event.Alarm -> repeat(3) { synth.play(Timbre.BOIS, tone(5) + 12, .16f, delay = it * GRID) }
+            is Event.Alarm -> {
+                val d = grid()
+                repeat(3) { synth.play(Timbre.BOIS, tone(5) + 12, .16f, delay = d + it * GRID) }
+                return d
+            }
             Event.DayEnd -> for (i in 0..4) synth.play(Timbre.VERRE, tone(i) + 12, .11f, delay = i * GRID)
             Event.GiftTaken -> {
                 synth.play(Timbre.CORDE, tone(2) + 12, .2f)
@@ -189,10 +235,14 @@ class Conductor(private val synth: Synth) {
             }
             Event.Over -> for (i in 0..5) synth.play(Timbre.FEUTRE, tone(5 - i), .18f, delay = i * GRID * 2)
         }
+        return 0f
     }
+    private var nextStation = 0f
 
     companion object {
         const val GRID = .1786f
         const val BAR = GRID * 48
+        /** Battement d'alerte. */
+        const val PULSE = GRID * 4
     }
 }

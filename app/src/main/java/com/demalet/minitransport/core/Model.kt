@@ -65,9 +65,12 @@ class GameState(
 )
 
 sealed interface Event {
-    data class Arrive(val line: Int, val stop: Int, val x: Float) : Event
-    data class Board(val line: Int, val x: Float) : Event
-    data class Delivered(val kind: Place, val station: Int, val x: Float) : Event
+    data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
+    /** slot : rang dans la file ; seat : place dans le tram. */
+    data class Board(val line: Int, val x: Float, val station: Int, val tram: Int, val kind: Place, val slot: Int, val seat: Int) : Event
+    data class Delivered(val kind: Place, val station: Int, val x: Float, val tram: Int, val seat: Int) : Event
+    data class Change(val kind: Place, val station: Int, val x: Float, val tram: Int, val seat: Int) : Event
+    data class Spawn(val station: Int, val x: Float) : Event
     data class NewStation(val id: Int) : Event
     data class Linked(val line: Int, val count: Int) : Event
     data object Unlinked : Event
