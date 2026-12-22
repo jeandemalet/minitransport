@@ -6,6 +6,7 @@ import kotlin.random.Random
 /** Moteur du jeu, sans Android : avance par pas fixes et se teste sur ordinateur. */
 class Sim(val state: GameState) {
     val city = city(state.city)
+    val land = city.terrain(state.layout)
     val events = ArrayList<Event>()
     private var cost: Map<Int, FloatArray> = emptyMap()
     private val rng get() = Random(state.seed++ * 7919 + 17)
@@ -15,16 +16,16 @@ class Sim(val state: GameState) {
         state.fleet.forEach { restorePath(it) }
     }
 
-    constructor(cityId: String, seed: Long) : this(GameState(cityId, seed)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed) : this(GameState(cityId, seed, layout)) {
         state.bridges = city.bridges
-        val c = city.center
+        val c = land.center
         val a0 = rng.nextFloat() * 6.28f
-        listOf(Place.MAISON, Place.BUREAU, Place.MARCHE).forEachIndexed { i, k ->
+        listOf(Place.ROND, Place.CARRE, Place.TRIANGLE).forEachIndexed { i, k ->
             var spot: V2? = null
             var tries = 0
-            while (spot == null && tries++ < 400) {
-                val a = a0 + i * 2.09f + (rng.nextFloat() - .5f) * .8f
-                val q = snap(c + V2(cos(a), sin(a)) * (110f + rng.nextFloat() * 60f + tries * .5f))
+            while (spot == null && tries++ < 3000) {
+                val a = a0 + i * 2.09f + (rng.nextFloat() - .5f) * (if (tries < 150) .8f else 6.28f)
+                val q = snap(c + V2(cos(a), sin(a)) * (110f + rng.nextFloat() * 60f + min(tries, 400) * .5f))
                 if (free(q)) spot = q
             }
             addStation(k, spot ?: snap(c))
@@ -41,9 +42,11 @@ class Sim(val state: GameState) {
 
     private fun free(q: V2): Boolean {
         val r = reveal()
-        return q.x in 90f..WORLD_W - 90f && q.y in 95f..WORLD_H - 130f &&
-            abs(q.x - city.center.x) < 800f * r && abs(q.y - city.center.y) < 420f * r &&
-            !city.water(q, 34f) && state.stations.none { it.pos.dist(q) < 104f }
+        return q.x in 90f..WORLD_W - 90f && q.y in 85f..WORLD_H - 95f &&
+            // Coins du haut : compteur et boutons.
+            !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
+            abs(q.x - land.center.x) < 800f * r && abs(q.y - land.center.y) < 420f * r &&
+            !land.water(q, 34f) && state.stations.none { it.pos.dist(q) < 104f }
     }
 
     /** Les stations tombent sur une trame : tous les traces restent a 0, 45 ou 90 degres. */
@@ -62,31 +65,23 @@ class Sim(val state: GameState) {
         val r0 = rng.nextFloat()
         val kind = when {
             state.day >= 3 && missing.isNotEmpty() && rng.nextFloat() < .24f -> missing.random(rng)
-            state.day >= 1 && state.stations.none { it.kind == Place.PARC } -> Place.PARC
-            r0 < .46f -> Place.MAISON
-            r0 < .68f -> Place.BUREAU
-            r0 < .86f -> Place.MARCHE
-            else -> Place.PARC
+            state.day >= 1 && state.stations.none { it.kind == Place.LOSANGE } -> Place.LOSANGE
+            r0 < .46f -> Place.ROND
+            r0 < .68f -> Place.CARRE
+            r0 < .86f -> Place.TRIANGLE
+            else -> Place.LOSANGE
         }
         repeat(80) {
             val r = reveal()
-            val q = snap(V2(city.center.x + (rng.nextFloat() * 2 - 1) * 800f * r, city.center.y + (rng.nextFloat() * 2 - 1) * 420f * r))
+            val q = snap(V2(land.center.x + (rng.nextFloat() * 2 - 1) * 800f * r, land.center.y + (rng.nextFloat() * 2 - 1) * 420f * r))
             if (free(q)) { addStation(kind, q); return }
         }
     }
 
-    /** Le matin on va travailler, le soir on rentre ou on sort. */
     private fun destination(from: Station): Place? {
         val kinds = state.stations.map { it.kind }.distinct().filter { it != from.kind }
         if (kinds.isEmpty()) return null
-        val t = dayPart
-        fun weight(k: Place): Float {
-            var w = if (k.rare) .55f else 1f
-            if (t < .35f && (k == Place.BUREAU || k == Place.ECOLE)) w *= 1.9f
-            if (t > .6f && k == Place.MAISON) w *= 1.9f
-            if (t > .6f && (k == Place.THEATRE || k == Place.STADE)) w *= 1.6f
-            return w
-        }
+        fun weight(k: Place) = if (k.rare) .55f else 1f
         var r = rng.nextFloat() * kinds.sumOf { weight(it).toDouble() }.toFloat()
         for (k in kinds) { r -= weight(k); if (r <= 0) return k }
         return kinds.last()
@@ -137,8 +132,15 @@ class Sim(val state: GameState) {
         state.day++
         state.time = state.day * DAY
         state.trams++
-        val pool = mutableListOf(Gift.WAGON, Gift.PONT, Gift.POLE, Gift.TRAM)
-        val first = if (state.lines < LINE_COLORS.size && (state.day % 2 == 0 || state.day == 1)) Gift.LIGNE else pool.random(rng)
+        // Le materiel s'ouvre peu a peu : lignes, trams et ponts d'abord, wagons au deuxieme soir, poles au quatrieme.
+        val pool = mutableListOf(Gift.PONT, Gift.TRAM)
+        if (state.day >= 2) pool += Gift.WAGON
+        if (state.day >= 4) pool += Gift.POLE
+        val first = if (state.lines < LINE_COLORS.size && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
+            // La premiere fois qu'un materiel existe, il est propose.
+            else if (state.day == 3 && state.wagons == 0) Gift.WAGON
+            else if (state.day == 5 && state.hubs == 0) Gift.POLE
+            else pool.random(rng)
         pool -= first
         // Jamais bloque par l'eau : un pont est propose des que la reserve est vide.
         val second = if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else pool.random(rng)
@@ -343,10 +345,10 @@ class Sim(val state: GameState) {
             l.bridges = l.tracks.map { tr ->
                 var run = ArrayList<V2>()
                 for (q in tr.samples(5f)) {
-                    if (city.water(q, 5f)) run += q else { if (run.size > 1) wet += run; run = ArrayList() }
+                    if (land.water(q, 5f)) run += q else { if (run.size > 1) wet += run; run = ArrayList() }
                 }
                 if (run.size > 1) wet += run
-                tr.samples(5f).any { city.water(it) }
+                tr.samples(5f).any { land.water(it) }
             }
             l.wet = wet
         }

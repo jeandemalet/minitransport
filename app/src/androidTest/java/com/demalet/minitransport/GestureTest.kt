@@ -44,8 +44,8 @@ class GestureTest {
                 v.covered = false; v.speed = 0
                 val s = v.sim!!
                 val n = s.state.stations.map { it.id }
-                fun at(id: Int) = s.station(id).let { v.cam.sx(it.x) to v.cam.sy(it.y) }
-                fun at(p: V2) = v.cam.sx(p.x) to v.cam.sy(p.y)
+                fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
+                fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
 
                 stroke(v, TOOL_TYPE_STYLUS, listOf(at(n[0]), at(n[1])))
                 assertEquals("le stylet ouvre une ligne", 1, s.state.network.size)
@@ -77,9 +77,9 @@ class GestureTest {
                 val scale = v.cam.scale
                 two { a1.x -= 12f; a2.x += 12f }
                 assertTrue("zoom", v.cam.scale > scale * 1.3f)
-                val cy = v.cam.cy
+                val was = V2(v.cam.cx, v.cam.cy)
                 two { a1.y -= 10f; a2.y -= 10f }
-                assertTrue("deplacement", v.cam.cy > cy + 20f)
+                assertTrue("deplacement", V2(v.cam.cx, v.cam.cy).dist(was) > 20f)
                 assertEquals("aucun geste a deux doigts ne modifie le reseau", 3, l.stops.size)
             }
         }

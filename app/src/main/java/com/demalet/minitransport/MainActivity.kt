@@ -30,6 +30,9 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,9 +42,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.demalet.minitransport.core.*
 
-private val Ink = Color(0xFF14203F)
-private val Paper = Color(0xFFF3F5F9)
-private val Accent = Color(0xFF1F5FD6)
+private var dark by mutableStateOf(false)
+private val Ink get() = if (dark) Color(0xFFEDF1F8) else Color(0xFF14203F)
+private val Paper get() = if (dark) Color(0xFF141B2E) else Color(0xFFF3F5F9)
+private val Card get() = if (dark) Color(0xFF1F2942) else Color.White
+private val Soft get() = if (dark) Color(0xFF2B3654) else Color(0xFFDDE3EE)
+private val Accent get() = if (dark) Color(0xFF86ABFF) else Color(0xFF1F5FD6)
 private val Lexend = FontFamily(Font(R.font.lexend, FontWeight.Medium))
 
 private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, OVER }
@@ -54,6 +60,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var game: GameView
     private var panel by mutableStateOf(Panel.HOME)
     private var back = Panel.HOME
+    private var look by mutableIntStateOf(0)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -62,6 +69,7 @@ class MainActivity : ComponentActivity() {
         // 120 images par seconde quand l'ecran le permet.
         display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { m -> window.attributes = window.attributes.apply { preferredRefreshRate = m.refreshRate } }
         synth.volume = store.volume * 1.6f
+        look = store.theme
         game = GameView(this, store, synth)
         game.covered = true
         game.onMenu = { show(Panel.PAUSE) }
@@ -73,9 +81,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)) {
+            val system = isSystemInDarkTheme()
+            SideEffect { dark = look == 2 || look == 0 && system; game.dark = dark }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)
+                else lightColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)) {
                 ProvideTextStyle(TextStyle(fontFamily = Lexend, color = Ink, fontSize = 15.sp)) {
-                    Box(Modifier.fillMaxSize().background(Ink)) {
+                    Box(Modifier.fillMaxSize().background(Paper)) {
                         AndroidView({ game }, Modifier.fillMaxSize())
                         when (panel) {
                             Panel.HOME -> Home()
@@ -128,15 +139,15 @@ class MainActivity : ComponentActivity() {
 
     // ================================================================ elements
     @Composable private fun Big(t: String, primary: Boolean = true, enabled: Boolean = true, modifier: Modifier = Modifier, go: () -> Unit) {
-        Button(go, modifier.height(48.dp), enabled = enabled, shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = if (primary) Ink else Color(0xFFDDE3EE), contentColor = if (primary) Color.White else Ink)) {
+        Button(go, modifier.height(48.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = if (primary) Ink else Soft, contentColor = if (primary) Paper else Ink)) {
             Text(t, fontFamily = Lexend, fontSize = 15.sp, maxLines = 1, softWrap = false, color = LocalContentColor.current)
         }
     }
 
     @Composable private fun Sheet(width: Dp, content: @Composable ColumnScope.() -> Unit) {
-        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .45f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, Alignment.Center) {
-            Column(Modifier.width(width).clip(RoundedCornerShape(24.dp)).background(Paper).verticalScroll(rememberScrollState()).padding(24.dp), content = content)
+        Box(Modifier.fillMaxSize().background(Color(0xFF080D1C).copy(alpha = .5f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, Alignment.Center) {
+            Column(Modifier.padding(16.dp).widthIn(max = width).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Paper).verticalScroll(rememberScrollState()).padding(24.dp), content = content)
         }
     }
 
@@ -151,32 +162,42 @@ class MainActivity : ComponentActivity() {
     // ================================================================ accueil
     @Composable private fun Home() {
         val saved = remember(panel) { store.load() }
-        Column(Modifier.fillMaxSize().background(Paper).padding(horizontal = 44.dp, vertical = 22.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Mini Transport", fontSize = 32.sp, fontFamily = Lexend, color = Ink, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
-                UpdateButton()
-                Big("Réglages", false) { show(Panel.SETTINGS) }
+        val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp }
+        // Chaque retour a l'accueil retire les cartes au sort : celle qu'on voit est celle qu'on joue.
+        val draw = remember(panel) { System.nanoTime() % 1_000_000_007L }
+        val lands = remember(draw) { CITIES.map { it.terrain(draw) } }
+        val total = remember(panel) { store.total() }
+        val side = if (upright) 20.dp else 44.dp
+        Column(Modifier.fillMaxSize().background(Paper).padding(start = side, end = side, top = if (upright) 48.dp else 20.dp)) {
+            val name = @Composable { m: Modifier -> Text("Mini Transport", fontSize = 32.sp, fontFamily = Lexend, color = Ink, modifier = m, maxLines = 1, softWrap = false) }
+            if (upright) { name(Modifier); Spacer(Modifier.height(14.dp)) }
+            Row(Modifier.fillMaxWidth().then(if (upright) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!upright) name(Modifier.weight(1f))
                 if (saved != null) Big("Reprendre") { play(saved) }
+                Big("Réglages", false) { show(Panel.SETTINGS) }
+                UpdateButton()
             }
-            Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
-                CITIES.forEachIndexed { i, c ->
-                    val open = store.unlocked(i)
-                    Column(Modifier.width(270.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Color.White)
-                        .clickable(enabled = open) { play(Sim(c.id, System.nanoTime() % 1_000_000_007L).state) }) {
-                        Canvas(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                            drawRect(Color(c.groundDay))
+            Spacer(Modifier.height(16.dp))
+            LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                itemsIndexed(CITIES) { i, c ->
+                    val open = total >= c.unlock
+                    val ground = Color(if (dark) c.colors.groundNight else c.colors.groundDay)
+                    val water = Color(if (dark) c.colors.waterNight else c.colors.waterDay)
+                    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Card).clickable(enabled = open) { play(Sim(c.id, draw).state) }) {
+                        Canvas(Modifier.fillMaxWidth().aspectRatio(1.6f).clipToBounds()) {
+                            drawRect(ground)
                             val k = maxOf(size.width / WORLD_W, size.height / WORLD_H)
                             val ox = (size.width - WORLD_W * k) / 2; val oy = (size.height - WORLD_H * k) / 2
-                            c.lakes.forEach { shape(it, Color(c.waterDay), k, ox, oy) }
-                            c.rivers.forEach { shape(it.pts, Color(c.waterDay), k, ox, oy, it.width * k) }
-                            if (!open) drawRect(Color.White.copy(alpha = .6f))
+                            lands[i].lakes.forEach { shape(it, water, k, ox, oy) }
+                            lands[i].rivers.forEach { shape(it.pts, water, k, ox, oy, it.width * k) }
+                            if (!open) drawRect(Card.copy(alpha = .6f))
                         }
-                        Column(Modifier.padding(16.dp)) {
-                            Text(c.name, fontSize = 20.sp, color = if (open) Ink else Ink.copy(alpha = .5f))
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                            Text(c.name, fontSize = 17.sp, maxLines = 1, color = if (open) Ink else Ink.copy(alpha = .6f))
                             val best = store.best(c.id)
-                            Text(if (!open) "S'ouvre à ${c.unlock} voyageurs à ${CITIES[i - 1].name}" else if (best > 0) "Record : $best voyageurs" else "Nouvelle ville",
-                                fontSize = 13.sp, lineHeight = 17.sp, color = Ink.copy(alpha = .7f))
+                            Text(if (!open) "Encore ${c.unlock - total} trajets" else if (best > 0) "Record : $best" else "Nouvelle ville",
+                                fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = Ink.copy(alpha = .7f))
                         }
                     }
                 }
@@ -218,6 +239,13 @@ class MainActivity : ComponentActivity() {
         Slider(volume, { volume = it; store.volume = it; synth.volume = it * 1.6f })
         Toggle("Vibrations", haptics) { haptics = it; store.haptics = it }
         Toggle("Seul le S Pen trace, le doigt déplace la carte", penOnly) { penOnly = it; store.penOnly = it }
+        Spacer(Modifier.height(6.dp))
+        Text("Thème")
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Auto", "Clair", "Sombre").forEachIndexed { i, t -> Big(t, look == i) { look = i; store.theme = i } }
+        }
+        Spacer(Modifier.height(10.dp))
         Text("Bouton du S Pen enfoncé : passer sur un arrêt le retire de sa ligne.", fontSize = 13.sp, color = Ink.copy(alpha = .7f))
         HorizontalDivider(Modifier.padding(vertical = 14.dp))
         Text("Version ${BuildConfig.VERSION_NAME}")
@@ -270,18 +298,18 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 s.state.gifts.forEach { g ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Color.White)
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Card)
                         .clickable { s.choose(g); show(Panel.NONE) }.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Canvas(Modifier.size(64.dp)) { gift(g, s) }
                         Spacer(Modifier.height(10.dp))
-                        Text(g.title, fontSize = 18.sp)
+                        Text(g.title, fontSize = 18.sp, textAlign = TextAlign.Center)
                         Text(when (g) {
                             Gift.LIGNE -> "Une couleur de plus"
                             Gift.TRAM -> "Un second tram"
                             Gift.WAGON -> "Six places de plus"
                             Gift.PONT -> "Pour franchir l'eau"
                             Gift.POLE -> "18 voyageurs peuvent attendre"
-                        }, fontSize = 13.sp, color = Ink.copy(alpha = .7f))
+                        }, fontSize = 13.sp, color = Ink.copy(alpha = .7f), textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -296,7 +324,7 @@ class MainActivity : ComponentActivity() {
             Gift.TRAM -> { drawRoundRect(Ink, Offset(8f, 18f), androidx.compose.ui.geometry.Size(48f, 28f), round) }
             Gift.WAGON -> drawRoundRect(Ink, Offset(8f, 20f), androidx.compose.ui.geometry.Size(48f, 24f), round, style = st)
             Gift.PONT -> { drawLine(Ink, Offset(4f, 24f), Offset(60f, 24f), 5f, StrokeCap.Round); drawArc(Ink, 180f, 180f, false, Offset(14f, 28f), androidx.compose.ui.geometry.Size(36f, 40f), style = st) }
-            Gift.POLE -> { drawRoundRect(Ink, Offset(10f, 10f), androidx.compose.ui.geometry.Size(44f, 44f), androidx.compose.ui.geometry.CornerRadius(10f), style = st); drawRoundRect(Ink, Offset(20f, 20f), androidx.compose.ui.geometry.Size(24f, 24f), androidx.compose.ui.geometry.CornerRadius(4f)) }
+            Gift.POLE -> { drawCircle(Ink, 24f, Offset(32f, 32f), style = st); drawCircle(Ink, 13f, Offset(32f, 32f)) }
         }
     }
 
@@ -306,14 +334,16 @@ class MainActivity : ComponentActivity() {
             val where = s.state.stations.firstOrNull { it.id == s.state.fatal }
             Title("${s.state.delivered} voyageurs")
             Spacer(Modifier.height(6.dp))
-            Text("${s.city.name} a tenu ${s.state.day + 1} jours. Trop de monde attendait ici : ${where?.kind?.label ?: ""}.")
+            Text("${s.city.name} a tenu ${s.state.day + 1} jours. Trop de monde attendait à la station en forme de ${where?.kind?.label ?: ""}.")
             val best = store.best(s.state.city)
             Text("Record : $best", color = Ink.copy(alpha = .7f))
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Big("Rejouer") { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L).state) }
-                Big("Choisir une ville", false) { show(Panel.HOME) }
+                Big("Nouvelle carte") { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L).state) }
+                Big("Même carte", false) { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L, s.state.layout).state) }
             }
+            Spacer(Modifier.height(10.dp))
+            Big("Choisir une ville", false) { show(Panel.HOME) }
         }
     }
 }

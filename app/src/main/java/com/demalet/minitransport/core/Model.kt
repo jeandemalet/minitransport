@@ -3,10 +3,10 @@ package com.demalet.minitransport.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-/** Lieux de la ville. rare : un seul par partie, a partir du quatrieme jour. */
+/** Formes de station. rare : une seule par partie, a partir du quatrieme jour. */
 enum class Place(val label: String, val rare: Boolean) {
-    MAISON("Maisons", false), BUREAU("Bureaux", false), MARCHE("Marché", false), PARC("Parc", false),
-    ECOLE("École", true), SOINS("Hôpital", true), THEATRE("Théâtre", true), STADE("Stade", true),
+    ROND("rond", false), CARRE("carré", false), TRIANGLE("triangle", false), LOSANGE("losange", false),
+    CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true),
 }
 
 /** Mode de transport. Seul TRAM existe ; bus, metro et avion s'ajouteront ici. */
@@ -55,9 +55,11 @@ enum class Phase { PLAY, CHOICE, OVER }
 @Serializable
 class GameState(
     val city: String, var seed: Long,
+    /** Tirage du relief : le meme numero redonne la meme carte. */
+    val layout: Long = 0,
     var time: Float = 0f, var day: Int = 0, var phase: Phase = Phase.PLAY,
     var delivered: Int = 0, var nextId: Int = 1, var nextStation: Float = 16f,
-    var lines: Int = 3, var trams: Int = 3, var wagons: Int = 0, var bridges: Int = 3, var hubs: Int = 0,
+    var lines: Int = 2, var trams: Int = 2, var wagons: Int = 0, var bridges: Int = 2, var hubs: Int = 0,
     val stations: MutableList<Station> = mutableListOf(), val network: MutableList<Line> = mutableListOf(),
     val fleet: MutableList<Tram> = mutableListOf(), var gifts: List<Gift> = emptyList(), var fatal: Int = -1,
 )

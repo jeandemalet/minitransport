@@ -4,49 +4,23 @@ import com.demalet.minitransport.core.Place
 import com.demalet.minitransport.core.V2
 import kotlin.math.*
 
-/** Silhouettes des lieux, dans un carre de -1 a 1 : vues sur le toit du batiment et portees par les voyageurs. */
+/** Formes des stations et des voyageurs, d'aire voisine, dans un carre de -1 a 1 environ. */
 object Glyphs {
+    private fun ring(n: Int, r: Float, from: Float = -90f, k: (Int) -> Float = { 1f }) = (0 until n).map {
+        val a = Math.toRadians(from + 360.0 * it / n)
+        V2((cos(a) * r * k(it)).toFloat(), (sin(a) * r * k(it)).toFloat())
+    }
     private fun p(vararg c: Float) = c.toList().chunked(2).map { V2(it[0], it[1]) }
 
     private val shapes: Map<Place, List<V2>> = mapOf(
-        Place.MAISON to p(-.95f, -.05f, 0f, -.9f, .38f, -.56f, .38f, -.88f, .64f, -.88f, .64f, -.33f, .95f, -.05f, .7f, -.05f, .7f, .85f, -.7f, .85f, -.7f, -.05f),
-        Place.BUREAU to p(-.62f, .92f, -.62f, -.3f, -.12f, -.3f, -.12f, -.95f, .62f, -.72f, .62f, .92f),
-        Place.MARCHE to awning(),
-        Place.PARC to tree(),
-        Place.ECOLE to bell(),
-        Place.SOINS to p(-.32f, -.92f, .32f, -.92f, .32f, -.32f, .92f, -.32f, .92f, .32f, .32f, .32f, .32f, .92f, -.32f, .92f, -.32f, .32f, -.92f, .32f, -.92f, -.32f, -.32f, -.32f),
-        Place.THEATRE to p(-.95f, -.3f, 0f, -.92f, .95f, -.3f, .95f, -.08f, .7f, -.08f, .7f, .55f, .95f, .55f, .95f, .85f, -.95f, .85f, -.95f, .55f, -.7f, .55f, -.7f, -.08f, -.95f, -.08f),
-        Place.STADE to stadium(),
+        Place.ROND to ring(48, .94f),
+        Place.CARRE to ring(4, 1.2f, -45f),
+        Place.TRIANGLE to ring(3, 1.26f).map { V2(it.x, it.y + .2f) },
+        Place.LOSANGE to ring(4, 1.2f),
+        Place.CROIX to p(-.36f, -1f, .36f, -1f, .36f, -.36f, 1f, -.36f, 1f, .36f, .36f, .36f, .36f, 1f, -.36f, 1f, -.36f, .36f, -1f, .36f, -1f, -.36f, -.36f, -.36f),
+        Place.ETOILE to ring(10, 1.22f) { if (it % 2 == 0) 1f else .48f },
+        Place.PENTAGONE to ring(5, 1.08f).map { V2(it.x, it.y + .06f) },
+        Place.DEMI to (0..24).map { val a = PI * it / 24; V2((cos(a) * 1.1).toFloat(), (sin(a) * 1.1 - .5).toFloat()) },
     )
-
     fun of(k: Place) = shapes.getValue(k)
-
-    /** Boutique : store a festons au-dessus d'une facade percee d'une porte. */
-    private fun awning(): List<V2> {
-        val out = p(-.78f, -.85f, .78f, -.85f, 1f, -.2f).toMutableList()
-        for (i in 1..4) out += V2(1f - .1f * (1 - cos(PI.toFloat() * i / 4)), -.2f + .2f * sin(PI.toFloat() * i / 4))
-        out += p(.8f, .88f, .24f, .88f, .24f, .28f, -.24f, .28f, -.24f, .88f, -.8f, .88f, -.8f, -.2f)
-        for (i in 1..4) out += V2(-.8f - .1f * (1 - cos(PI.toFloat() * i / 4)), -.2f + .2f * sin(PI.toFloat() * i / 4))
-        return out
-    }
-
-    private fun tree(): List<V2> {
-        val out = ArrayList<V2>()
-        for (i in 0..30) {
-            val a = 1.85f + (2 * PI.toFloat() - .56f) * i / 30
-            val r = .64f + .08f * cos(a * 6)
-            out += V2(cos(a) * r, -.28f + sin(a) * r)
-        }
-        out += V2(.15f, .92f); out += V2(-.15f, .92f)
-        return out
-    }
-
-    private fun bell(): List<V2> = p(-.14f, -.95f, .14f, -.95f, .14f, -.76f, .46f, -.55f, .58f, -.1f, .62f, .3f, .9f, .6f, .22f, .6f, .16f, .84f, -.16f, .84f, -.22f, .6f, -.9f, .6f, -.62f, .3f, -.58f, -.1f, -.46f, -.55f, -.14f, -.76f)
-
-    private fun stadium(): List<V2> {
-        val out = ArrayList<V2>()
-        for (i in 0..12) { val a = PI.toFloat() * i / 12; out += V2(.95f * cos(a), .2f + .6f * sin(a)) }
-        out += p(-.95f, -.35f, -.8f, -.35f, -.8f, -.85f, -.4f, -.68f, -.7f, -.5f, -.7f, -.1f, .7f, -.1f, .7f, -.85f, 1f, -.68f, .8f, -.5f, .95f, -.35f)
-        return out
-    }
 }

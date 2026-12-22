@@ -26,7 +26,10 @@ class Store(context: Context) {
 
     fun best(city: String) = p.getInt("best_$city", 0)
     fun record(city: String, n: Int) { if (n > best(city)) p.edit().putInt("best_$city", n).apply() }
-    fun unlocked(i: Int) = i == 0 || best(CITIES[i - 1].id) >= CITIES[i].unlock
+    /** Somme des records : c'est elle qui ouvre les villes. */
+    fun total() = CITIES.sumOf { best(it.id) }
+    /** 0 suit le telephone, 1 clair, 2 sombre. */
+    var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()
 
     fun save(s: GameState?) {
         if (s == null || s.phase == Phase.OVER) p.edit().remove("game").apply()

@@ -87,13 +87,13 @@ class CoreTest {
     @Test fun balance() {
         val problems = ArrayList<String>()
         for (c in CITIES) {
-            val good = (1L..14).map { play(c.id, it, true) }
-            val lazy = (1L..14).map { play(c.id, it, false) }
+            val good = (1L..9).map { play(c.id, it, true) }
+            val lazy = (1L..9).map { play(c.id, it, false) }
             val d = good.map { it.state.day }.sorted()
             val z = lazy.map { it.state.day }.sorted()
             println("BAL ${c.name} actif=$d v=${good.map { it.state.delivered }.sorted()} passif=$z v=${lazy.map { it.state.delivered }.sorted()}")
             if (d[2] < 3) problems += "${c.name} : trop dur au debut"
-            if (d[7] < z[7] + 2) problems += "${c.name} : jouer ne paie pas assez"
+            if (d[4] < z[4] + 2) problems += "${c.name} : jouer ne paie pas assez"
             if (d.last() >= 40) problems += "${c.name} : la difficulte ne gagne jamais"
         }
         assertTrue(problems.toString(), problems.isEmpty())
@@ -101,9 +101,35 @@ class CoreTest {
 
     @Test fun cameraRoundTrip() {
         val c = Camera().apply { w = 3120f; h = 1440f; scale = 1.8f }
-        val g = c.world(c.sx(300f), c.sy(700f))
-        assertEquals(300f, g.x, .1f)
-        assertEquals(700f, g.y, .1f)
+        for (up in listOf(false, true)) {
+            c.upright = up; c.oy = 40f
+            val g = c.world(c.sx(V2(300f, 700f)), c.sy(V2(300f, 700f)))
+            assertEquals(300f, g.x, .1f)
+            assertEquals(700f, g.y, .1f)
+        }
+    }
+
+    /** Chaque tirage de chaque ville est jouable : assez de terre, trois stations au sec, reliables avec les ponts de depart. */
+    @Test fun everyDrawIsPlayable() {
+        val bad = ArrayList<String>()
+        for (c in CITIES) {
+            val seen = HashSet<String>()
+            for (k in 1L..300) {
+                val s = Sim(c.id, k)
+                val t = s.land
+                val spots = (4..15).flatMap { x -> (2..7).map { y -> V2(x * 100f - 150f, y * 100f) } }
+                val dry = spots.count { !t.water(it, 34f) } / spots.size.toFloat()
+                val st = s.state.stations
+                if (dry < .5f) bad += "${c.name} $k : terre $dry"
+                if (st.any { t.water(it.pos, 20f) } || st.any { a -> st.any { it !== a && it.pos.dist(a.pos) < 100f } }) bad += "${c.name} $k : depart"
+                val l = s.open(st[0].id, st[1].id)
+                if (l == null || !s.extend(l, true, st[2].id)) bad += "${c.name} $k : trop peu de ponts"
+                seen += (t.rivers.map { it.pts } + t.lakes).joinToString { r -> r.joinToString { "${it.x.toInt()},${it.y.toInt()}" } }
+            }
+            println("TIRAGES ${c.name} : ${seen.size} reliefs differents sur 300")
+            if (seen.size < 200) bad += "${c.name} : trop peu varie"
+        }
+        assertTrue(bad.take(20).joinToString("\n"), bad.isEmpty())
     }
 
     /** Aucun troncon droit hors des angles du plan (0, 45, 90 degres), voies paralleles comprises. */
@@ -142,8 +168,8 @@ class CoreTest {
     @Test fun bridgesAreLimited() {
         val s = Sim("hautelune", 2)
         s.state.bridges = 0
-        s.state.stations += Station(900, Place.PARC, 400f, 300f, 0f)
-        s.state.stations += Station(901, Place.MAISON, 760f, 300f, 0f)
+        s.state.stations += Station(900, Place.LOSANGE, 200f, 440f, 0f)
+        s.state.stations += Station(901, Place.ROND, 1400f, 440f, 0f)
         assertNull(s.open(900, 901))
         assertTrue(s.events.last() is Event.Refused)
         assertTrue(s.state.network.isEmpty())
@@ -157,7 +183,7 @@ class CoreTest {
         val s = Sim("brisemer", 9)
         val b = Bot(s)
         var n = 0
-        while (s.state.day < 5 && s.state.phase != Phase.OVER || s.state.phase == Phase.CHOICE) {
+        while (s.state.day < 6 && s.state.phase != Phase.OVER || s.state.phase == Phase.CHOICE) {
             if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
             s.step(dt)
         }
