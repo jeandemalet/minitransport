@@ -14,25 +14,27 @@ enum class Place(val label: String, val rare: Boolean) {
  * l'avion relie les aeroports sans trace. Bus et voitures suivent les routes : voir Roads.
  * pause : temps minimal a l'arret.
  */
-enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f) }
+enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f) }
 
 /** Lignes de tram, puis deux metros, puis la ligne aerienne. */
 const val TRAMS = 7
 const val METROS = 2
 const val AIR = TRAMS + METROS
-fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else Mode.AVION
+/** Les bateaux : une seule ligne, au fil de l'eau. */
+const val SEA = AIR + 1
+fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == AIR) Mode.AVION else Mode.FERRY
 
 /** Teintes d'affiche Bauhaus : pigments mats, meme force, aucun ne crie. */
 val LINE_COLORS = intArrayOf(
     0xFFC4452F.toInt(), 0xFF2F5D8A.toInt(), 0xFFE2AB3C.toInt(), 0xFF6D5275.toInt(),
     0xFF4B8576.toInt(), 0xFFD49C94.toInt(), 0xFF96984B.toInt(),
-    0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8B8A82.toInt())
+    0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8B8A82.toInt(), 0xFF3F7284.toInt())
 
 @Serializable
 class Station(
     val id: Int, val kind: Place, val x: Float, val y: Float, val born: Float,
     var hub: Boolean = false, val waiting: MutableList<Place> = mutableListOf(),
-    var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false,
+    var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false, var port: Boolean = false,
 ) { val pos get() = V2(x, y) }
 
 @Serializable
@@ -52,12 +54,18 @@ class Tram(
     val id: Int, var line: Int, var from: Int, var to: Int, var dir: Int = 1,
     var wagons: Int = 0, val riders: MutableList<Place> = mutableListOf(),
     var s: Float = 0f, var v: Float = 0f, var stopped: Boolean = true, var timer: Float = 0f, var idle: Float = 0f,
+    /** Deux motrices : la seconde pousse en queue et porte tout le poids des wagons. */
+    var locos: Int = 1,
 ) {
     @Transient var path: Track? = null
-    @Transient var before: Track? = null
-    val capacity get() = SEATS * (1 + wagons)
+    /** Voies deja parcourues, la plus recente d'abord : la queue d'une longue rame y roule encore. */
+    @Transient val trail = ArrayList<Track>()
+    val cars get() = locos + wagons
+    /** La voiture k est-elle une motrice ? */
+    fun engine(k: Int) = k == 0 || locos > 1 && k == cars - 1
+    val capacity get() = SEATS * cars
     /** Wagons tires en plus de la composition normale : une rame de metro a deja le sien. */
-    val load get() = if (line < TRAMS) wagons else if (line < AIR) wagons - 1 else 0
+    val load get() = if (line < TRAMS) (if (locos > 1) 0 else wagons) else if (line < AIR) wagons - 1 else 0
     companion object { const val SEATS = 6 }
 }
 
@@ -76,8 +84,9 @@ class Bus(
 }
 
 enum class Gift(val title: String) {
-    LIGNE("Ligne"), TRAM("Tram"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"),
-    BUS("Bus"), METRO("Métro"), AVION("Aéroport"), ROUTE("Route")
+    LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"),
+    BUS("Bus"), METRO("Métro"), AVION("Aéroport"), ROUTE("Route"),
+    FERRY("Ferry"), AUTOROUTE("Autoroute"), ROND("Rond-point")
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -94,6 +103,13 @@ class GameState(
     val buses: MutableList<Bus> = mutableListOf(), var busStock: Int = 0, var metros: Int = 0, var airports: Int = 0,
     /** Routes tracees, un nombre par troncon de carreau, et voitures. */
     val roads: MutableList<Int> = mutableListOf(), var roadStock: Int = 0, val cars: MutableList<Car> = mutableListOf(),
+    /** Quartiers : maisons et batiments de meme couleur, et delai avant le prochain. */
+    val houses: MutableList<House> = mutableListOf(), val shops: MutableList<Shop> = mutableListOf(), var nextHouse: Float = 0f,
+    /** Autoroutes (couples de carreaux) et ronds-points (carreaux), embarcaderes. */
+    val highways: MutableList<Int> = mutableListOf(), var highwayStock: Int = 0,
+    val rounds: MutableList<Int> = mutableListOf(), var roundStock: Int = 0, var ports: Int = 0,
+    /** Partie libre : tout le materiel, jamais de fin. */
+    val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
     var novelty: Gift? = null,
 )
@@ -119,6 +135,13 @@ sealed interface Event {
     /** Cap de voyageurs franchi, et cloche d'un tram qu'on touche. */
     data class Milestone(val n: Int) : Event
     data class Bell(val x: Float) : Event
+    /** Quartiers : une demande apparait, une voiture l'emporte, un batiment sort de terre. */
+    data class Pin(val shop: Int, val x: Float) : Event
+    data class Picked(val shop: Int, val x: Float, val car: Int) : Event
+    data class NewHouse(val id: Int, val x: Float) : Event
+    data class NewShop(val id: Int, val x: Float) : Event
+    /** Corne du ferry qui part. */
+    data class Horn(val station: Int, val x: Float) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
     data class Alarm(val station: Int) : Event

@@ -7,7 +7,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE, ROAD }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE, ROAD, FERRY, HIGHWAY, ROUND, FREE }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
 object Picto {
@@ -28,15 +28,24 @@ object Picto {
         c.save(); c.translate(x, y); c.scale(size / 24f, size / 24f)
         when (s) {
             // Vehicules : vus de cote sur rails, de face sur route.
+            // Locomotive de profil : cabine, chaudiere, cheminee, grandes roues.
             Sign.TRAM -> {
-                box(-11f, -5f, 11f, 6f, 3f); for (i in -1..1) box(i * 6.4f - 2.2f, -2.4f, i * 6.4f + 2.2f, 1.6f, .8f)
-                c.drawLine(-4f, -9.4f, 4f, -9.4f, line); c.drawLine(0f, -9.4f, 0f, -5f, line)
-                dot(-6f, 8.6f, 1.7f); dot(6f, 8.6f, 1.7f)
+                box(-11.5f, -9.5f, -2.6f, 3.4f, 1.2f); box(-9.4f, -7f, -4.8f, -2.6f, .6f)
+                box(-1.4f, -3.4f, 11f, 3.4f, 2.6f); poly(3.6f, -10f, 9.4f, -10f, 8f, -4.6f, 5f, -4.6f)
+                dot(-7.4f, 7.8f, 3.4f); dot(.6f, 7.8f, 3.4f); dot(8f, 8.6f, 2.6f)
             }
+            // Wagon : une benne sur deux roues, ses voyageurs qui depassent, un attelage a chaque bout.
             Sign.WAGON -> {
-                box(-7f, -5f, 11f, 6f, 3f); for (i in 0..1) box(-4.2f + i * 7.4f, -2.4f, .8f + i * 7.4f, 1.6f, .8f)
-                c.drawLine(-11f, 3f, -7f, 3f, line); dot(-2.4f, 8.6f, 1.7f); dot(6.4f, 8.6f, 1.7f)
+                dot(-5.8f, -5.6f, 2.7f); box(-2.4f, -8f, 2.4f, -3f, .2f); poly(5.8f, -8.6f, 8.8f, -3f, 2.8f, -3f)
+                poly(-10.4f, -2f, 10.4f, -2f, 8.8f, 5f, -8.8f, 5f)
+                dot(-5f, 8.2f, 2.8f); dot(5f, 8.2f, 2.8f)
+                c.drawLine(-12.4f, 3.2f, -9f, 3.2f, line); c.drawLine(9f, 3.2f, 12.4f, 3.2f, line)
             }
+            Sign.FERRY -> { poly(-12f, 1.4f, 12f, 1.4f, 8f, 8.6f, -8.6f, 8.6f); box(-6.4f, -4.4f, 5f, .2f, 1f); box(-2f, -10f, 1.6f, -5.6f, .5f) }
+            // Autoroute : deux voies qui filent, doubles chevrons.
+            Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
+            Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
+            Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
             Sign.BUS -> {
                 box(-8f, -10f, 8f, 7.4f, 3.4f); box(-5.4f, -6.6f, 5.4f, .4f, 1.2f); dot(-4.4f, 3.9f, 1.3f); dot(4.4f, 3.9f, 1.3f)
                 box(-7f, 7.4f, -3.4f, 10.4f, 1f); box(3.4f, 7.4f, 7f, 10.4f, 1f)

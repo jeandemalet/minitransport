@@ -233,6 +233,12 @@ class Conductor(private val synth: Synth) {
             }
             is Event.Unlocked -> for (i in 0..7) synth.play(Timbre.VERRE, tone(i) + 12, .12f, delay = i * GRID / 2)
             is Event.Milestone -> for (i in 0..5) synth.play(Timbre.CORDE, tone(i) + 12, .16f, delay = i * GRID / 2)
+            is Event.Pin -> { val d = grid(GRID / 2); synth.play(Timbre.CLIC, tone(5) + 12, .03f, pan(e.x), d); return d }
+            is Event.Picked -> { val d = soon(GRID / 2, .11f); synth.play(Timbre.CORDE, tone(3) + 24, .07f, pan(e.x), d); return d }
+            is Event.NewHouse -> { val d = grid(GRID / 2); synth.play(Timbre.BOIS, tone(2) + 12, .11f, pan(e.x), d); return d }
+            is Event.NewShop -> { val d = grid(); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(i * 2) + 12, .12f, pan(e.x), d + i * GRID / 2); return d }
+            // Corne de brume : deux notes graves tenues.
+            is Event.Horn -> { val d = grid(); for (i in 0..1) synth.play(Timbre.FEUTRE, tone(0) - 12 + 7 * i, .16f, pan(e.x), d + i * .05f, 2.2f); return d }
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(4 - i) + 24, .15f, pan(e.x), i * .13f)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)
             is Event.Grab -> synth.play(Timbre.BOIS, tone(0) + 24, .06f, pan(e.x))

@@ -10,18 +10,27 @@ class Sim(val state: GameState) {
     val events = ArrayList<Event>()
     private var cost: Map<Int, FloatArray> = emptyMap()
     // Avant init : la reprise d'une partie s'en sert deja.
-    val net = Roads(state.roads, land)
+    val net = Roads(state.roads, land, state.highways, state.rounds)
+    // Avant init : le reseau se reconstruit des la reprise.
+    private var blocked: Set<Int> = emptySet()
+    private val sea by lazy { Sea(land) }
     private var taken: Map<Int, IntArray> = emptyMap()
     private val rng get() = Random(state.seed++ * 7919 + 17)
 
     init {
+        // Anciennes parties : leurs voitures partaient des stations.
+        state.cars.removeAll { c -> state.houses.none { it.id == c.home } }
+        mapTown()
         rebuild()
         state.fleet.forEach { restorePath(it) }
         state.buses.forEach { restoreRoad(it) }
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed) : this(GameState(cityId, seed, layout)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false) : this(GameState(cityId, seed, layout, free = free)) {
         state.bridges = city.bridges
+        // Un wagon des le depart : l'attelage s'apprend tout de suite.
+        state.wagons = 1
+        if (free) state.run { lines = TRAMS; trams = 40; wagons = 60; bridges = 99; hubs = 30; busStock = 12; metros = METROS; airports = 6; ports = 6; roadStock = 500; highwayStock = 12; roundStock = 20 }
         val c = land.center
         val a0 = rng.nextFloat() * 6.28f
         listOf(Place.ROND, Place.CARRE, Place.TRIANGLE).forEachIndexed { i, k ->
@@ -50,7 +59,8 @@ class Sim(val state: GameState) {
             // Coins du haut : compteur et boutons.
             !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
             abs(q.x - land.center.x) < 800f * r && abs(q.y - land.center.y) < 420f * r &&
-            !land.water(q, 34f) && state.stations.none { it.pos.dist(q) < 104f }
+            !land.water(q, 34f) && state.stations.none { it.pos.dist(q) < 104f } &&
+            state.houses.none { it.pos.dist(q) < 64f } && state.shops.none { it.body.dist(q) < 100f || it.pos.dist(q) < 70f } && !net.touches(Cell.of(q))
     }
 
     /** Les stations tombent sur une trame : tous les traces restent a 0, 45 ou 90 degres. */
@@ -93,7 +103,7 @@ class Sim(val state: GameState) {
 
     /** Secondes entre deux voyageurs a une station. */
     private fun interval(s: Station): Float {
-        val d = state.time / DAY
+        val d = (state.time / DAY).let { if (state.free) min(it, 5f) else it }
         val growth = 1f + .085f * d + .0065f * d * d
         val rush = if (dayPart in .08f..(.3f) || dayPart in .62f..(.8f)) 1.3f else .9f
         val ease = if (d < 1f) .75f else 1f
@@ -115,8 +125,9 @@ class Sim(val state: GameState) {
             s.nextSpawn -= dt
             if (s.nextSpawn <= 0) {
                 s.nextSpawn = interval(s) * (.55f + rng.nextFloat() * .9f)
-                destination(s)?.let { s.waiting += it; events += Event.Spawn(s.id, s.x) }
+                if (!state.free || s.waiting.size < 21) destination(s)?.let { s.waiting += it; events += Event.Spawn(s.id, s.x) }
             }
+            if (state.free) continue
             val over = s.waiting.size > room(s)
             val was = s.overload
             s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .6f))
@@ -129,7 +140,7 @@ class Sim(val state: GameState) {
         }
         for (t in state.fleet) move(t, dt)
         for (b in state.buses) drive(b, dt)
-        traffic(dt)
+        if (state.roadStock > 0) { growTown(dt); if (!trade(dt)) return; traffic(dt) }
     }
 
     // ---------------------------------------------------------------- routes et voitures
@@ -141,6 +152,7 @@ class Sim(val state: GameState) {
     fun addRoad(a: Int, b: Int): Boolean {
         if (!Cell.next(a, b)) return false
         if (net.has(a, b)) return true
+        if (a in blocked || b in blocked) return false
         if (roadsFree() <= 0) { refuse("Plus de route en réserve"); return false }
         val before = bridgesUsed()
         net.add(a, b)
@@ -155,52 +167,159 @@ class Sim(val state: GameState) {
         if (bridgesUsed() > state.bridges && bridgesUsed() > before) { net.add(a, b); refuse("Plus de pont disponible") }
     }
 
-    fun carPos(c: Car): Pair<V2, V2> = if (c.stopped || c.way.size < 2) station(c.from).pos to V2(1f, 0f) else net.place(c)
-
-    private fun traffic(dt: Float) {
-        for (s in state.stations) if (net.touches(Cell.of(s.pos)) && state.cars.none { it.home == s.id })
-            repeat(CARS) { state.cars += Car(state.nextId++, s.id, s.id, s.id, timer = 1f + it * 3f) }
-        state.cars.removeAll { it.stopped && it.rider == null && it.from == it.home && !onRoad(it.home) }
-        for (c in state.cars) if (c.stopped) park(c, dt)
-        net.flow(state.cars, dt, arrive = {
-            it.from = it.to; it.timer = .1f
-            if (it.from == it.home) it.timer = REST
-        }, lost = {
-            // Route coupee : le voyageur finit a pied, la voiture rentre.
-            it.rider?.let { k -> station(it.to).waiting += k }
-            it.rider = null; it.stopped = true; it.from = it.home; it.timer = REST
-        })
-    }
-
-    private fun park(c: Car, dt: Float) {
-        c.timer -= dt
-        if (c.timer > 0) return
-        val s = station(c.from)
-        c.rider?.let { k ->
-            if (s.kind == k) {
-                c.rider = null; c.timer = Conductor.GRID
-                arrived(); events += Event.Delivered(k, s.id, s.x, c.id, 0)
-                return
-            }
-            // Monte a sa station : il part vers la plus proche de la bonne forme.
-            val g = goal(c.from, k, ROAD_RANGE)
-            if (g == null) { s.waiting += k; c.rider = null; c.timer = 1f } else go(c, g.id)
-            return
-        }
-        if (c.from != c.home) { if (!go(c, c.home)) { c.from = c.home; c.timer = REST }; return }
-        // D'abord ceux qu'aucune ligne ne peut emmener ; les autres seulement quand la file s'allonge.
-        val up = s.waiting.indices.filter { goal(s.id, s.waiting[it], ROAD_RANGE) != null }
-            .let { l -> l.firstOrNull { best(s.id, s.waiting[it]) >= INF } ?: l.firstOrNull().takeIf { s.waiting.size >= 2 } }
-        if (up == null) { c.timer = .5f; return }
-        val k = s.waiting.removeAt(up)
-        c.rider = k; c.timer = Conductor.GRID
-        events += Event.Board(-1, s.x, s.id, c.id, k, up, 0)
-    }
-
-    private fun go(c: Car, to: Int): Boolean {
-        c.way = net.path(cell(c.from), cell(to)) ?: return false
-        c.to = to; c.i = 0; c.s = 0f; c.v = 0f; c.stuck = 0f; c.stopped = false
+    // ---------------------------------------------------------------- autoroutes et ronds-points
+    fun highwaysFree() = state.highwayStock - state.highways.size
+    fun roundsFree() = state.roundStock - state.rounds.size
+    /** Entre deux carreaux quelconques, tout droit, par-dessus l'eau et le reste. */
+    fun addHighway(a: Int, b: Int): Boolean {
+        if (a == b || net.fast(a, b)) return false
+        if (highwaysFree() <= 0) { refuse("Plus d'autoroute en réserve"); return false }
+        if (Cell.pos(a).dist(Cell.pos(b)) < HIGHWAY_MIN) { refuse("Autoroute trop courte"); return false }
+        net.addFast(a, b)
         return true
+    }
+    fun dropHighway(k: Int) = net.dropFast(k)
+    fun addRound(c: Int): Boolean {
+        if (c in state.rounds) return false
+        if (roundsFree() <= 0 || !net.meets(c)) { refuse("Un rond-point se pose sur un carrefour"); return false }
+        state.rounds += c
+        return true
+    }
+
+    // ---------------------------------------------------------------- quartiers
+    fun house(id: Int) = state.houses.firstOrNull { it.id == id }
+    fun shop(id: Int) = state.shops.firstOrNull { it.id == id }
+    fun shut(c: Int) = c in blocked
+    private fun mapTown() {
+        blocked = state.shops.flatMapTo(HashSet()) { it.covers }
+        net.dead = (state.houses.map { it.cell } + state.shops.map { it.cell }).toHashSet()
+    }
+    /** Endroit ou la partie s'est perdue. */
+    fun fatalPos(): V2? = state.stations.firstOrNull { it.id == state.fatal }?.pos ?: shop(state.fatal)?.body
+    /** Alerte la plus forte, stations et batiments confondus. */
+    fun danger() = max(state.stations.maxOf { it.overload }, state.shops.maxOfOrNull { it.overload } ?: 0f)
+
+    private fun open(q: V2, margin: Float): Boolean {
+        val r = reveal()
+        return q.x in 60f..WORLD_W - 60f && q.y in 70f..WORLD_H - 80f && !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
+            abs(q.x - land.center.x) < 780f * r && abs(q.y - land.center.y) < 420f * r && !land.water(q, margin)
+    }
+    private fun vacant(c: Int): Boolean {
+        val q = Cell.pos(c)
+        return open(q, 22f) && c !in blocked && !net.touches(c) && c !in net.dead && state.stations.none { it.pos.dist(q) < 64f } &&
+            state.network.none { l -> l.id < AIR && l.tracks.any { it.dist(q) < 30f } }
+    }
+    private fun crossed(a: V2, b: V2) = (1..11).any { land.water(a + (b - a) * (it / 12f)) }
+
+    private fun buildShop(color: Int): Shop? {
+        val r = reveal()
+        var best: Shop? = null; var top = -1e9f
+        repeat(140) {
+            val c = Cell.of(V2(land.center.x + (rng.nextFloat() * 2 - 1) * 700f * r, land.center.y + (rng.nextFloat() * 2 - 1) * 380f * r))
+            if (!vacant(c)) return@repeat
+            val s = Shop(0, color, c, rng.nextInt(4), state.time)
+            if (s.covers.any { !vacant(it) } || state.stations.any { it.pos.dist(s.body) < 100f } || state.shops.any { it.body.dist(s.body) < 180f }) return@repeat
+            // Loin des autres batiments, avec de la place devant l'entree.
+            val gap = state.shops.minOfOrNull { it.body.dist(s.body) } ?: 400f
+            val score = min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f
+            if (score > top) { top = score; best = s }
+        }
+        return best?.let { b -> Shop(state.nextId++, color, b.cell, b.dir, state.time).also { state.shops += it; mapTown(); events += Event.NewShop(it.id, it.pos.x) } }
+    }
+    private fun buildHouse(color: Int): House? {
+        val shops = state.shops.filter { it.color == color }.ifEmpty { return null }
+        val kin = state.houses.filter { it.color == color }
+        var best = -1; var top = -1e9f
+        repeat(120) {
+            // Souvent pres d'une maison de la meme couleur : un quartier se forme.
+            val near = if (kin.isNotEmpty() && rng.nextFloat() < .7f) kin.random(rng).pos else null
+            val a = rng.nextFloat() * 6.28f; val shop = shops.random(rng)
+            val c = Cell.of((near ?: shop.pos) + V2(cos(a), sin(a)) * if (near != null) 40f + rng.nextFloat() * 50f else 150f + rng.nextFloat() * 260f)
+            if (!vacant(c)) return@repeat
+            val q = Cell.pos(c)
+            val score = -abs(q.dist(shop.pos) - 230f) - (if (crossed(q, shop.pos)) 260f else 0f) + rng.nextFloat() * 90f
+            if (score > top) { top = score; best = c }
+        }
+        if (best < 0) return null
+        return House(state.nextId++, color, best, state.time).also { h ->
+            state.houses += h; mapTown()
+            repeat(CARS) { state.cars += Car(state.nextId++, h.id, timer = 1f + it) }
+            events += Event.NewHouse(h.id, h.pos.x)
+        }
+    }
+
+    private fun growTown(dt: Float) {
+        state.nextHouse -= dt
+        if (state.nextHouse > 0) return
+        val age = state.day - (state.shops.minOfOrNull { (it.born / DAY).toInt() } ?: state.day)
+        val kinds = state.shops.map { it.color }.distinct()
+        state.nextHouse = max(9f, 17f - age * .8f) * (.8f + rng.nextFloat() * .4f)
+        // Une couleur de plus tous les jours et demi, puis un second batiment pour les anciennes.
+        if (state.shops.isEmpty() || state.shops.size < min(MAX_SHOPS, 1 + age * 2 / 3) && rng.nextFloat() < .5f) {
+            val color = (0 until TOWN.size).filter { it !in kinds }.minOrNull() ?: kinds.random(rng)
+            if (buildShop(color) != null) { repeat(if (color in kinds) 1 else 2) { buildHouse(color) }; return }
+        }
+        if (state.houses.size >= MAX_HOUSES) return
+        // La couleur la moins bien servie d'abord.
+        kinds.minByOrNull { k -> state.houses.count { it.color == k } / state.shops.count { it.color == k }.toFloat() + rng.nextFloat() }?.let(::buildHouse)
+    }
+
+    private fun trade(dt: Float): Boolean {
+        for (s in state.shops) {
+            s.next -= dt
+            if (s.next <= 0) {
+                val d = (state.time / DAY).let { if (state.free) min(it, 5f) else it }
+                s.next = PIN / ((1f + .07f * d) * city.demand * if (state.time - s.born < 40f) .6f else 1f) * (.6f + rng.nextFloat() * .8f)
+                if (!state.free || s.pins < 12) { s.pins++; events += Event.Pin(s.id, s.body.x) }
+            }
+            val over = s.pins > SHOP_ROOM && !state.free
+            val was = s.overload
+            s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .5f))
+            if (was < .02f && s.overload >= .02f && over) events += Event.Alarm(s.id)
+            if (s.overload >= 1f) { state.phase = Phase.OVER; state.fatal = s.id; events += Event.Over; return false }
+        }
+        return true
+    }
+
+    /** Case de stationnement devant le batiment. */
+    private fun bay(s: Shop, c: Car): V2 { val n = state.cars.filter { it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way * 14f + s.way.perp() * ((n % 5 - 2) * 13f) }
+    fun atHome(c: Car) = c.stopped && c.to < 0
+    fun carPos(c: Car): Pair<V2, V2> = if (!c.stopped && c.way.size >= 2) net.place(c)
+        else shop(c.to)?.let { bay(it, c) to it.way } ?: ((house(c.home)?.pos ?: V2(0f, 0f)) to V2(1f, 0f))
+
+    private fun send(c: Car, from: Int, to: Int): Boolean {
+        c.way = net.path(from, to) ?: return false
+        c.i = 0; c.s = 0f; c.v = 0f; c.stuck = 0f; c.stopped = false
+        return true
+    }
+    private fun rest(c: Car, t: Float) { c.stopped = true; c.to = -1; c.loaded = false; c.timer = t }
+
+    private var watch = 0f
+    private fun traffic(dt: Float) {
+        // Une route enlevee emporte son rond-point.
+        if (state.rounds.isNotEmpty()) state.rounds.removeAll { !net.touches(it) }
+        for (c in state.cars) if (c.stopped) {
+            c.timer -= dt
+            if (c.timer > 0 || c.to < 0) continue
+            val s = shop(c.to) ?: run { rest(c, 0f); null } ?: continue
+            if (!c.loaded) {
+                c.loaded = true; s.pins = max(0, s.pins - 1); c.timer = .45f
+                arrived(); events += Event.Picked(s.id, s.body.x, c.id)
+            } else { val h = house(c.home); if (h == null || !send(c, s.cell, h.cell)) rest(c, 1f) else c.to = -1 }
+        }
+        // Chaque demande sans voiture appelle la plus proche de sa couleur.
+        watch -= dt
+        if (watch <= 0f) {
+            watch = .3f
+            for (s in state.shops) {
+                val due = s.pins - state.cars.count { it.to == s.id && !it.loaded }
+                if (due <= 0 || !net.touches(s.cell)) continue
+                state.cars.filter { atHome(it) && it.timer <= 0f && house(it.home)?.color == s.color && net.length(house(it.home)!!.cell, s.cell) < 1e8f }
+                    .distinctBy { it.home }.sortedBy { net.length(house(it.home)!!.cell, s.cell) }.take(due)
+                    .forEach { if (send(it, house(it.home)!!.cell, s.cell)) it.to = s.id }
+            }
+        }
+        net.flow(state.cars, dt, arrive = { if (it.to < 0) rest(it, .8f) else { it.timer = .5f } }, lost = { rest(it, 1.5f) })
     }
 
     fun room(s: Station) = if (s.hub) 18 else 7
@@ -208,27 +327,34 @@ class Sim(val state: GameState) {
     private fun endDay() {
         state.day++
         state.time = state.day * DAY
+        if (state.free) { events += Event.DayEnd; return }
         state.trams++
         // Un seul moyen de transport nouveau a la fois, offert en plus du choix.
         state.novelty = when {
-            state.day >= 2 && state.roadStock == 0 -> Gift.ROUTE
-            state.day >= 4 && state.metros == 0 -> Gift.METRO
-            state.day >= 6 && state.busStock == 0 -> Gift.BUS
+            state.roadStock == 0 -> Gift.ROUTE
+            // Le ferry attend que deux stations bordent la meme eau.
+            state.ports == 0 && shores().isNotEmpty() && state.day >= 2 -> Gift.FERRY
+            state.metros == 0 && state.day >= 2 -> Gift.METRO
+            state.highwayStock == 0 && state.day >= 3 -> Gift.AUTOROUTE
+            state.busStock == 0 && state.day >= 4 -> Gift.BUS
+            state.roundStock == 0 && state.day >= 5 -> Gift.ROND
             else -> null
         }
         if (state.roadStock > 0) state.roadStock += ROADS_DAILY
         state.novelty?.let(::give)
         // Le materiel s'ouvre peu a peu : lignes, trams et ponts d'abord, wagons au deuxieme soir, poles au quatrieme.
-        val pool = mutableListOf(Gift.PONT, Gift.TRAM)
-        if (state.day >= 2) pool += Gift.WAGON
+        val pool = mutableListOf(Gift.PONT, Gift.TRAM, Gift.WAGON)
         if (state.day >= 4) pool += Gift.POLE
         if (state.day >= 3) pool += Gift.ROUTE
         if (state.day >= 7 && state.busStock in 1..3) pool += Gift.BUS
         if (state.day >= 7 && state.metros == 1) pool += Gift.METRO
         if (state.airports in 2..3) pool += Gift.AVION
+        if (state.day >= 5 && state.ports in 2..3) pool += Gift.FERRY
+        if (state.day >= 5 && state.highwayStock in 1..5) pool += Gift.AUTOROUTE
+        if (state.day >= 6 && state.roundStock in 1..6) pool += Gift.ROND
         val first = if (state.lines < TRAMS && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
             // La premiere fois qu'un materiel existe, il est propose.
-            else if (state.day == 3 && state.wagons == 0) Gift.WAGON
+            else if (state.day == 3 && state.wagons <= 1) Gift.WAGON
             else if (state.day == 5 && state.hubs == 0) Gift.POLE
             else pool.random(rng)
         pool -= first
@@ -258,6 +384,9 @@ class Sim(val state: GameState) {
         Gift.METRO -> state.metros++
         Gift.AVION -> state.airports++
         Gift.ROUTE -> state.roadStock += ROADS
+        Gift.FERRY -> state.ports += if (state.ports == 0) 2 else 1
+        Gift.AUTOROUTE -> state.highwayStock++
+        Gift.ROND -> state.roundStock += 2
     }
 
     private fun arrived() {
@@ -272,8 +401,8 @@ class Sim(val state: GameState) {
     fun road(a: Int, b: Int): Track? = net.path(cell(a), cell(b))?.let { paved(it) }
     /** Depuis un point de la chaussee. */
     private fun detour(p: V2, to: Int): Track? {
-        val c = Cell.of(p)
-        return if (c == cell(to)) paved(listOf(c), p.takeIf { it.dist(Cell.pos(c)) > 1f }) else net.path(c, cell(to))?.let { q -> paved(q.drop(1), p) }
+        val c = Cell.of(p).let { if (net.touches(it)) it else net.ramp(p) ?: it }
+        return if (c == cell(to)) paved(listOf(c), p.takeIf { it.dist(Cell.pos(c)) > 1f }) else net.path(c, cell(to))?.let { q -> paved(if (Cell.pos(c).dist(p) > Cell.SIZE) q else q.drop(1), p) }
     }
     private fun restoreRoad(b: Bus) {
         if (b.from == b.to && !b.detour) return
@@ -383,6 +512,32 @@ class Sim(val state: GameState) {
         return true
     }
 
+    // ---------------------------------------------------------------- ferry
+    fun portsFree() = state.ports - state.stations.count { it.port }
+    /** Embarcadere d'une station proche de l'eau, null sinon. */
+    fun quay(s: Station): V2? = sea.quay(s.pos)
+    /** Couples de stations que l'eau relie, les plus eloignees d'abord. */
+    fun shores(): List<Pair<Station, Station>> {
+        val near = state.stations.mapNotNull { s -> sea.quay(s.pos)?.let { s to sea.basin(it) } }
+        return near.flatMap { (a, i) -> near.filter { (b, j) -> i == j && b.id > a.id && a.pos.dist(b.pos) > 240f }.map { (b, _) -> a to b } }.sortedByDescending { (a, b) -> a.pos.dist(b.pos) }
+    }
+    fun addPort(s: Station): Boolean {
+        if (portsFree() <= 0 || s.port) return false
+        val q = quay(s) ?: run { refuse("Ferry : trop loin de la rive"); return false }
+        val list = state.stations.filter { it.port }
+        if (list.any { sea.basin(quay(it)!!) != sea.basin(q) }) { refuse("Ferry : aucune voie d'eau"); return false }
+        s.port = true
+        if (list.isNotEmpty()) {
+            val l = line(SEA)
+            if (l == null) state.network += Line(SEA, listOf(list[0].id, s.id), false, Mode.FERRY)
+            // L'escale s'insere la ou elle rallonge le moins.
+            else { val i = (0..l.stops.size).minBy { k -> val t = l.stops.toMutableList().apply { add(k, s.id) }; t.zipWithNext().sumOf { (a, b) -> station(a).pos.dist(station(b).pos).toDouble() } }; l.stops = l.stops.toMutableList().apply { add(i, s.id) } }
+            rebuild()
+            launch(line(SEA)!!, s.id, 2)
+        }
+        return true
+    }
+
     /** Grand arc entre deux aeroports. */
     private fun flight(a: V2, b: V2): Track {
         val n = (b - a).perp() * (if (a.x + a.y * .01f < b.x + b.y * .01f) .14f else -.14f)
@@ -421,7 +576,7 @@ class Sim(val state: GameState) {
                 // L'arret a quitte la ligne : le tram reprend au plus proche.
                 val here = station(t.from).pos
                 t.from = l.stops.minBy { station(it).pos.dist(here) }
-                t.before = null
+                t.trail.clear()
                 t.to = next(t, l, t.from); t.s = 0f
                 restorePath(t)
             }
@@ -432,7 +587,9 @@ class Sim(val state: GameState) {
             if (exchange(t, l, s, n)) { t.timer = if (s.hub) Conductor.GRID / 2 else Conductor.GRID; return }
             if (t.idle < l.mode.pause) return
             if (l.mode == Mode.AVION) events += Event.TakeOff(s.id, s.x)
-            t.before = t.path?.takeIf { it.pts.last().dist(s.pos) < 3f }
+            if (l.mode == Mode.FERRY) events += Event.Horn(s.id, s.x)
+            val last = t.path?.takeIf { it.pts.last().dist(s.pos) < 3f }
+            if (last == null) t.trail.clear() else { t.trail.add(0, last); while (t.trail.size > 3) t.trail.removeAt(3) }
             t.to = n
             restorePath(t)
             t.stopped = false; t.s = 0f; t.v = 0f; t.idle = 0f
@@ -544,7 +701,7 @@ class Sim(val state: GameState) {
 
     private fun rebuild() {
         val shared = HashMap<Pair<Int, Int>, MutableList<Int>>()
-        for (l in state.network) if (l.mode != Mode.AVION) for (i in 0 until l.segments) {
+        for (l in state.network) if (l.id < AIR) for (i in 0 until l.segments) {
             val a = l.stops[i]; val b = l.stops[(i + 1) % l.stops.size]
             shared.getOrPut(min(a, b) to max(a, b)) { mutableListOf() } += l.id
         }
@@ -556,6 +713,11 @@ class Sim(val state: GameState) {
             val n = l.stops.size
             if (l.mode == Mode.AVION) {
                 l.tracks = (0 until l.segments).map { flight(station(l.stops[it]).pos, station(l.stops[(it + 1) % n]).pos) }
+                l.bridges = l.tracks.map { false }; l.wet = emptyList()
+                continue
+            }
+            if (l.mode == Mode.FERRY) {
+                l.tracks = (0 until l.segments).map { sea.route(quay(station(l.stops[it]))!!, quay(station(l.stops[(it + 1) % n]))!!) }
                 l.bridges = l.tracks.map { false }; l.wet = emptyList()
                 continue
             }
@@ -596,7 +758,7 @@ class Sim(val state: GameState) {
         }
         taken = ports.mapValues { it.value.clone() }
         for (l in state.network) {
-            l.grips = if (l.loop || l.mode == Mode.AVION || l.tracks.isEmpty()) emptyList() else listOf(false, true).map { end ->
+            l.grips = if (l.loop || l.id >= AIR || l.tracks.isEmpty()) emptyList() else listOf(false, true).map { end ->
                 val s = if (end) l.stops.last() else l.stops.first()
                 val out = if (end) l.tracks.last().let { heading(it.dir(it.length)) } else heading(l.tracks.first().dir(0f) * -1f)
                 val free = port(s)
@@ -615,7 +777,7 @@ class Sim(val state: GameState) {
 
     fun bridgesUsed() = state.network.sumOf { l -> l.bridges.count { it } } + net.bridges
     fun bridgesFree() = state.bridges - bridgesUsed()
-    fun tramsFree() = state.trams - state.fleet.count { it.line < TRAMS }
+    fun tramsFree() = state.trams - state.fleet.filter { it.line < TRAMS }.sumOf { it.locos }
     /** Une rame de metro a deja deux voitures. */
     fun wagonsFree() = state.wagons - state.fleet.filter { it.line < AIR }.sumOf { it.wagons - if (it.line >= TRAMS) 1 else 0 }
     fun busFree() = state.busStock - state.buses.size
@@ -722,16 +884,32 @@ class Sim(val state: GameState) {
 
     fun addWagon(t: Tram): Boolean {
         if (wagonsFree() <= 0) { refuse("Aucun wagon en réserve"); return false }
-        if (t.wagons >= 3) { refuse("Trois wagons au plus"); return false }
+        if (t.wagons >= if (t.locos > 1) 4 else 3) { refuse("Trop de wagons pour la motrice"); return false }
         t.wagons++
         return true
     }
 
+    /** Attelle une seconde motrice en queue. */
+    fun addLoco(t: Tram): Boolean {
+        if (t.line >= TRAMS || t.locos > 1) return false
+        if (tramsFree() <= 0) { refuse("Aucun tram en réserve"); return false }
+        t.locos = 2
+        return true
+    }
+    /** La seconde motrice repart en reserve, avec le wagon qu'elle seule pouvait tirer. */
+    fun dropLoco(t: Tram): Boolean {
+        if (t.locos < 2) return false
+        t.locos = 1; t.wagons = min(3, t.wagons)
+        spill(t)
+        return true
+    }
+    private fun spill(t: Tram) { while (t.riders.size > t.capacity) station(if (t.stopped) t.from else t.to).waiting += t.riders.removeAt(t.riders.size - 1) }
+
     /** Decroche le dernier wagon : il revient en reserve, ceux qui n'ont plus de place descendent. */
     fun dropWagon(t: Tram): Boolean {
-        if (t.load <= 0) return false
+        if (t.wagons <= (if (t.line < TRAMS) 0 else 1) || t.line >= AIR) return false
         t.wagons--
-        while (t.riders.size > t.capacity) station(if (t.stopped) t.from else t.to).waiting += t.riders.removeAt(t.riders.size - 1)
+        spill(t)
         return true
     }
 
@@ -746,8 +924,8 @@ class Sim(val state: GameState) {
         val p = t.path ?: return station(t.from).pos to V2(1f, 0f)
         val s = t.s - k * CAR_GAP
         if (s >= 0) return p.at(s) to p.dir(s)
-        val b = t.before
-        if (b != null && b.length + s > 0) return b.at(b.length + s) to b.dir(b.length + s)
+        var left = -s
+        for (b in t.trail) { if (left < b.length) return b.at(b.length - left) to b.dir(b.length - left); left -= b.length }
         return p.at(s) to p.dir(0f)
     }
 
@@ -766,20 +944,25 @@ class Sim(val state: GameState) {
         const val BUS_RANGE = 520f
         const val METRO_STOPS = 6
         /** Voyageurs transportes pour ouvrir l'aeroport, et distance minimale entre deux aeroports. */
-        const val AIRPORT_AT = 250
+        const val AIRPORT_AT = 260
         const val AIR_GAP = 420f
+        const val HIGHWAY_MIN = 150f
         const val HANDLE = 44f
         /** Rayon de tous les virages du plan. */
         const val RADIUS = 38f
         const val LANE = 13f
         const val GRID = Cell.SIZE
-        /** Voitures par station raccordee, repos entre deux courses, portee d'une course. */
+        /** Voitures par maison ; secondes entre deux demandes ; demandes qu'un batiment supporte. */
         const val CARS = 2
-        const val REST = 14f
-        const val ROAD_RANGE = 420f
+        const val PIN = 5f
+        const val SHOP_ROOM = 8
+        const val MAX_SHOPS = 8
+        const val MAX_HOUSES = 34
+        /** Teintes des quartiers, dans la palette des lignes. */
+        val TOWN = intArrayOf(0, 1, 2, 4, 5)
         /** Troncons de route par renfort, puis chaque soir. */
-        const val ROADS = 18
-        const val ROADS_DAILY = 5
+        const val ROADS = 34
+        const val ROADS_DAILY = 12
         private val TURN = floatArrayOf(0f, 1f, 2.6f, 7f, 10f)
         const val CHANGE = 1.6f
         const val INF = 1e6f

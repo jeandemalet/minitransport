@@ -38,6 +38,7 @@ class GestureTest {
 
     @Test fun gestures() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            turn(sc)
             sc.onActivity { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9 }) }
             Thread.sleep(2500)
             sc.onActivity { a ->
@@ -95,6 +96,7 @@ class GestureTest {
     /** Bus, metro et aeroport par les vrais gestes. */
     @Test fun otherModes() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            turn(sc)
             sc.onActivity { a ->
                 val s = Sim("rocval", 5)
                 s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f)
@@ -154,12 +156,75 @@ class GestureTest {
         }
     }
 
+    /** Quartier : tirer la route de la maison au batiment suffit, la voiture part. Puis attelage par glisser. */
+    @Test fun townAndTrain() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            turn(sc)
+            sc.onActivity { a ->
+                val s = Sim("brisemer", 5).apply { state.nextStation = 1e9f; state.nextHouse = 1e9f; state.roadStock = 60; state.bridges = 9; state.trams = 4 }
+                val c = s.land.center
+                var h = 0; var b = 0
+                // Emplacement libre et au sec autour du centre.
+                search@ for (y in -4..4) for (x in -6..2) { val p = V2(c.x + x * 40f, c.y + y * 40f); val q = p + V2(160f, 0f)
+                    if ((0..7).all { k -> !s.land.water(p + V2(k * 40f, 0f), 30f) } && s.state.stations.none { it.pos.dist(p) < 90f || it.pos.dist(q + V2(60f, 0f)) < 110f || it.pos.dist(q) < 90f || it.pos.dist(p + V2(80f, 0f)) < 80f }) { h = Cell.of(p); b = Cell.of(q); break@search } }
+                assertTrue("place trouvee", h > 0)
+                s.state.shops += Shop(500, 0, b, 0, 0f, pins = 2); s.state.houses += House(510, 0, h, 0f); s.state.cars += Car(511, 510)
+                a.game.start(Sim(s.state))
+            }
+            Thread.sleep(2500)
+            sc.onActivity { a ->
+                val v = a.game; v.covered = false; v.speed = 0
+                val s = v.sim!!; val dp = v.resources.displayMetrics.density
+                fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+                fun chip(k: Gift): Pair<Float, Float> {
+                    val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
+                    fun f(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o)
+                    val o = list.first { f(it!!, "kind") == k }!!
+                    return f(o, "x") as Float to f(o, "y") as Float
+                }
+                stroke(v, TOOL_TYPE_FINGER, listOf(at(s.state.houses[0].pos), at(s.state.shops[0].pos)))
+                assertTrue("la route part de la maison", s.net.length(s.state.houses[0].cell, s.state.shops[0].cell) < 1e8f)
+                repeat(90) { s.step(1 / 60f) }
+                assertTrue("la voiture roule", s.state.cars.any { !it.stopped })
+                repeat(900) { s.step(1 / 60f) }
+                assertTrue("demande emportee", s.state.delivered >= 1)
+
+                val n = s.state.stations.map { it.id }
+                assertNotNull(s.open(n[0], n[1])); val t = s.state.fleet[0]
+                fun drop() = at(s.car(t, 0).first).let { it.first to it.second + 30 * dp }
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.WAGON), drop()))
+                assertEquals("wagon attele", 1, t.wagons)
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.TRAM), drop()))
+                assertEquals("seconde motrice attelee", 2, t.locos)
+                v.speed = 1
+            }
+            Thread.sleep(2500)
+        }
+    }
+
+    /** Argument « couche » : la meme serie, telephone couche. */
+    private fun turn(sc: ActivityScenario<MainActivity>) {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("couche") == null) return
+        sc.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        Thread.sleep(2500)
+        sc.onActivity { assertTrue("couche", it.game.width > it.game.height) }
+    }
+
+    /** Sur le fil d'affichage, sans attendre l'inactivite : un jeu anime n'est jamais inactif. */
+    private fun ui(a: MainActivity, block: (MainActivity) -> Unit) {
+        val task = java.util.concurrent.FutureTask { block(a) }
+        a.runOnUiThread(task)
+        try { task.get(20, java.util.concurrent.TimeUnit.SECONDS) } catch (e: java.util.concurrent.ExecutionException) { throw e.cause!! }
+    }
+
     /** Decrocher un wagon le rend a la reserve ; puis l'ecran de fin, photographie. */
     @Test fun wagonAndOver() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
-            sc.onActivity { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
+            turn(sc)
+            lateinit var act: MainActivity
+            sc.onActivity { act = it; it.game.start(Sim("brisemer", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
             Thread.sleep(2500)
-            sc.onActivity { a ->
+            ui(act) { a ->
                 val v = a.game
                 v.covered = false; v.speed = 0
                 val s = v.sim!!
@@ -180,7 +245,7 @@ class GestureTest {
             }
             Thread.sleep(9000)
             val shot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-            sc.onActivity { a ->
+            ui(act) { a ->
                 assertEquals(Phase.OVER, a.game.sim!!.state.phase)
                 java.io.File(a.filesDir, "over.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }

@@ -27,9 +27,12 @@ class Store(context: Context) {
     var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()
 
     fun save(s: GameState?) {
+        // La partie libre a sa place a elle : elle n'efface pas la partie en cours.
+        if (s?.free == true) { p.edit().putString("free_${s.city}", json.encodeToString(s)).apply(); return }
         if (s == null || s.phase == Phase.OVER) p.edit().remove("game").apply()
         else p.edit().putString("game", json.encodeToString(s)).apply()
     }
+    fun loadFree(city: String): GameState? = p.getString("free_$city", null)?.let { runCatching { json.decodeFromString<GameState>(it) }.getOrNull() }
     fun load(): GameState? = p.getString("game", null)?.let { runCatching { json.decodeFromString<GameState>(it) }.getOrNull() }
 
     // Les versions 1.0 a 1.4 demandaient un jeton GitHub : on efface ce qui en resterait.

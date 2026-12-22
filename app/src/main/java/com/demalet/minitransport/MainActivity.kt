@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
         save()
         if (panel == Panel.NONE) show(Panel.PAUSE)
     }
-    private fun save() { game.sim?.state?.takeIf { it.phase != Phase.OVER }?.let { store.save(it); store.record(it.city, it.delivered) } }
+    private fun save() { game.sim?.state?.takeIf { it.phase != Phase.OVER }?.let { store.save(it); if (!it.free) store.record(it.city, it.delivered) } }
     private fun immersive() = WindowInsetsControllerCompat(window, window.decorView).run {
         hide(WindowInsetsCompat.Type.systemBars())
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -178,6 +178,8 @@ class MainActivity : ComponentActivity() {
         Canvas(Modifier.fillMaxSize()) {
             val y = size.height / 2; val u = 1.dp.toPx()
             drawLine(color, Offset(0f, y), Offset(size.width, y), 12 * u)
+            // La motrice a un nez rond.
+            drawRoundRect(train, Offset(run * size.width + 12 * u, y - 11 * u), androidx.compose.ui.geometry.Size(43 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(11 * u))
             for (i in 0..2) drawRoundRect(train, Offset(run * size.width - i * 45 * u, y - 11 * u), androidx.compose.ui.geometry.Size(41 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(6 * u))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically, content = content)
@@ -253,11 +255,11 @@ class MainActivity : ComponentActivity() {
                             when {
                                 !open -> Stop(Sign.LOCK, "Ville fermée", big * .8f, if (dark) Paper else Cream, Ink, Ink, 50) {}
                                 mine != null -> {
-                                    Spacer(Modifier.width(72.dp))
+                                    Free(c, draw)
                                     Stop(Sign.PLAY, "Reprendre", big, col, Cream, Ink) { play(mine) }
                                     Stop(Sign.DICE, "Nouvelle partie", 72.dp, if (dark) Paper else Cream, Ink, Ink, 65) { play(Sim(c.id, draw).state) }
                                 }
-                                else -> Stop(Sign.PLAY, "Jouer", big, col, Cream, Ink) { play(Sim(c.id, draw).state) }
+                                else -> { Free(c, draw); Stop(Sign.PLAY, "Jouer", big, col, Cream, Ink) { play(Sim(c.id, draw).state) }; Spacer(Modifier.width(72.dp)) }
                             }
                         }
                     }
@@ -270,6 +272,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee. */
+    @Composable private fun Free(c: City, seed: Long) = Stop(Sign.FREE, "Mode libre", 72.dp, if (dark) Paper else Cream, Ink, Ink, 58) { play(store.loadFree(c.id) ?: Sim(c.id, seed, free = true).state) }
 
     @Composable private fun Postcard(c: City, seed: Long, upright: Boolean, open: Boolean, live: Boolean) {
         val s = remember(c, seed) { postcard(c.id, seed) }
@@ -308,13 +313,22 @@ class MainActivity : ComponentActivity() {
                 fun form(k: Float, col: Color) { val p = Path(); Glyphs.of(x.kind).forEachIndexed { i, v -> val q = V2(cam.sx(x.pos), cam.sy(x.pos)) + v * (k * cam.scale); if (i == 0) p.moveTo(q.x, q.y) else p.lineTo(q.x, q.y) }; p.close(); drawPath(p, col) }
                 form(29f, Color(if (dark) m.groundNight else m.groundDay)); form(24f, Ink.copy(alpha = a))
             }
-            if (open) for (v in s.state.fleet) for (k in v.wagons downTo 0) {
+            if (open) for (v in s.state.fleet) for (k in v.cars - 1 downTo 0) {
                 val (p, d) = s.car(v, k); val e = cam.turn(d)
                 val o = Offset(cam.sx(p), cam.sy(p))
                 rotate(Math.toDegrees(kotlin.math.atan2(e.y, e.x).toDouble()).toFloat(), o) {
                     val u = cam.scale
-                    drawRoundRect(Color(LINE_COLORS[v.line]), Offset(o.x - 21 * u, o.y - 13 * u), androidx.compose.ui.geometry.Size(42 * u, 26 * u), androidx.compose.ui.geometry.CornerRadius(6 * u))
-                    drawRoundRect(Color(0x40000000), Offset(o.x - 21 * u, o.y - 13 * u), androidx.compose.ui.geometry.Size(42 * u, 26 * u), androidx.compose.ui.geometry.CornerRadius(6 * u))
+                    // Motrice pleine a nez rond, wagons clairs cercles de couleur : comme dans la partie.
+                    val hue = Color(LINE_COLORS[v.line])
+                    if (v.engine(k)) {
+                        val back = k > 0
+                        drawRoundRect(hue, Offset(o.x - 21 * u, o.y - 13 * u), androidx.compose.ui.geometry.Size(42 * u, 26 * u), androidx.compose.ui.geometry.CornerRadius(12 * u))
+                        drawRect(hue, Offset(if (back) o.x else o.x - 21 * u, o.y - 13 * u), androidx.compose.ui.geometry.Size(21 * u, 26 * u))
+                        drawRect(Ink, Offset(if (back) o.x - 13 * u else o.x + 8 * u, o.y - 8 * u), androidx.compose.ui.geometry.Size(5 * u, 16 * u))
+                    } else {
+                        drawRoundRect(hue, Offset(o.x - 20 * u, o.y - 12 * u), androidx.compose.ui.geometry.Size(40 * u, 24 * u), androidx.compose.ui.geometry.CornerRadius(3 * u))
+                        drawRect(Paper, Offset(o.x - 16 * u, o.y - 8 * u), androidx.compose.ui.geometry.Size(32 * u, 16 * u))
+                    }
                 }
             }
         }
@@ -430,7 +444,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sign(g: Gift) = when (g) {
         Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE
-        Gift.POLE -> Sign.HUB; Gift.BUS -> Sign.BUS; Gift.METRO -> Sign.METRO; Gift.AVION -> Sign.PLANE; Gift.ROUTE -> Sign.ROAD
+        Gift.POLE -> Sign.HUB; Gift.BUS -> Sign.BUS; Gift.METRO -> Sign.METRO; Gift.AVION -> Sign.PLANE; Gift.ROUTE -> Sign.ROAD; Gift.FERRY -> Sign.FERRY; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND
     }
 
     @Composable private fun Over() {

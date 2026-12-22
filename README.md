@@ -16,7 +16,7 @@ Jeu Android de réseau de transport : la ville grandit, on trace et on retrace d
 ## Parties
 
 - Seize villes imaginaires, chacune avec sa géographie (côte, confluent, lac, île, delta, canaux…). Le relief, les rives, le sens de la carte et les stations sont retirés au sort à chaque partie (`Maps.kt`) ; la vignette de l'accueil montre la carte qui sera jouée. La somme des records ouvre les villes suivantes.
-- Le matériel arrive peu à peu : deux lignes et deux trams au départ, un tram et un renfort au choix chaque soir, wagons à partir du deuxième soir, pôles à partir du quatrième. Un moyen de transport nouveau à la fois : routes offertes au deuxième soir, métro au quatrième, bus au sixième, aéroport au 250e voyageur (barre sous le compteur). Ensuite, bus, second métro et escales entrent dans les renforts.
+- Le matériel arrive peu à peu : deux lignes et deux trams au départ, un tram et un renfort au choix chaque soir, pôles à partir du quatrième. Un moyen de transport nouveau à la fois : routes au premier soir, puis ferry (si deux stations bordent la même eau), métro, autoroute, bus et rond-point au fil des soirs suivants, aéroport au 260e voyageur (barre sous le compteur).
 - Téléphone couché ou debout (la carte pivote d'un quart de tour, la partie continue), thème clair, sombre ou celui du téléphone.
 
 ## Son et animations
@@ -36,9 +36,12 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 
 Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site.
 
-## Routes, voitures et attelages (1.6.0)
+## Quartiers, routes et attelages (1.7.0)
 
-- **Routes** (jour 2) : on touche la route dans la barre, puis on trace case par case. Un second toucher donne la gomme, un troisième range l'outil. Chaque station raccordée a deux voitures qui emmènent seules un voyageur à la station de la bonne forme la plus proche. Trop de voitures sur un même tronçon : bouchon. Traverser l'eau prend un pont.
-- **Bus** (jour 6) : il suit les routes dans sa voie, sans subir les bouchons.
-- **Locomotive et wagons** : chaque wagon ajoute six places mais ralentit la rame. On le tire du doigt pour le décrocher et le poser ailleurs.
-- Moteur dans `core/Roads.kt` et `core/Sim.kt`. Palette mate de style Bauhaus dans `core/Model.kt` (lignes) et `core/Maps.kt` (fonds).
+- **Quartiers** (dès le premier soir) : des maisons et des bâtiments de couleur apparaissent. On tire une route d'une maison au bâtiment de la même couleur ; ses deux voitures viennent chercher les demandes (points blancs sur le toit) et rentrent. Un bâtiment débordé trop longtemps fait perdre, comme une station.
+- **Route** : on la tire directement d'une maison, d'un bâtiment ou d'une route. L'outil de la barre trace depuis n'importe où, puis devient gomme. Virages et carrefours sont arrondis, les voitures suivent la même courbe. Un carrefour ne laisse passer qu'une voiture à la fois.
+- **Autoroute** : tendue tout droit entre deux points, par-dessus l'eau et le reste, 2,4 fois plus rapide. **Rond-point** : posé sur un carrefour, il laisse passer plusieurs voitures.
+- **Ferry** : deux embarcadères sur la même eau, le bateau trouve son chemin (`Sea.kt`), 18 places, sans pont.
+- **Locomotive et wagons** : un wagon dès le départ, trois par motrice. Un wagon ralentit la rame ; une seconde locomotive posée sur une rame la pousse en queue et annule ce poids (quatre wagons au plus). Tout se décroche au doigt.
+- **Mode libre** (signe infini à l'accueil) : tout le matériel, sans défaite, sauvegarde par ville.
+
