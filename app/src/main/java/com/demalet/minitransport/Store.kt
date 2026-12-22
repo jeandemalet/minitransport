@@ -19,21 +19,25 @@ class Store(context: Context) {
     /** Moyens de transport deja apprivoises, un bit chacun. */
     var tips: Int get() = p.getInt("tips", 0); set(v) { if (v != tips) p.edit().putInt("tips", v).apply() }
 
-    fun best(city: String) = p.getInt("best_$city", 0)
-    fun record(city: String, n: Int) { if (n > best(city)) p.edit().putInt("best_$city", n).apply() }
-    /** Somme des records : c'est elle qui ouvre les villes. */
-    fun total() = CITIES.sumOf { best(it.id) }
+    /** Dernier jeu ouvert a l'accueil : rails ou routes. Chacun a ses records et sa partie en cours. */
+    var road: Boolean get() = p.getBoolean("road", false); set(v) = p.edit().putBoolean("road", v).apply()
+    private fun key(road: Boolean) = if (road) "road_" else ""
+    fun best(city: String, road: Boolean) = p.getInt("best_${key(road)}$city", 0)
+    fun record(s: GameState) { if (!s.free && s.delivered > best(s.city, s.road)) p.edit().putInt("best_${key(s.road)}${s.city}", s.delivered).apply() }
+    /** Somme des records des deux jeux : c'est elle qui ouvre les villes. */
+    fun total() = CITIES.sumOf { best(it.id, false) + best(it.id, true) }
     /** 0 suit le telephone, 1 clair, 2 sombre. */
     var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()
 
-    fun save(s: GameState?) {
+    fun save(s: GameState) {
         // La partie libre a sa place a elle : elle n'efface pas la partie en cours.
-        if (s?.free == true) { p.edit().putString("free_${s.city}", json.encodeToString(s)).apply(); return }
-        if (s == null || s.phase == Phase.OVER) p.edit().remove("game").apply()
-        else p.edit().putString("game", json.encodeToString(s)).apply()
+        val k = if (s.free) "free_${key(s.road)}${s.city}" else "${key(s.road)}game"
+        if (s.phase == Phase.OVER) p.edit().remove(k).apply() else p.edit().putString(k, json.encodeToString(s)).apply()
     }
-    fun loadFree(city: String): GameState? = p.getString("free_$city", null)?.let { runCatching { json.decodeFromString<GameState>(it) }.getOrNull() }
-    fun load(): GameState? = p.getString("game", null)?.let { runCatching { json.decodeFromString<GameState>(it) }.getOrNull() }
+    // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
+    private fun read(k: String): GameState? = p.getString(k, null)?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
+    fun loadFree(city: String, road: Boolean) = read("free_${key(road)}$city")
+    fun load(road: Boolean) = read("${key(road)}game")
 
     // Les versions 1.0 a 1.4 demandaient un jeton GitHub : on efface ce qui en resterait.
     init { if (p.contains("token")) p.edit().remove("token").apply() }

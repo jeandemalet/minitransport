@@ -3,11 +3,18 @@ package com.demalet.minitransport
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import com.demalet.minitransport.core.Gift
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE, ROAD, FERRY, HIGHWAY, ROUND, FREE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE }
+
+fun sign(g: Gift) = when (g) {
+    Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
+    Gift.TERMINAL -> Sign.TERMINAL; Gift.AVION -> Sign.PLANE; Gift.FERRY -> Sign.FERRY
+    Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
+}
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
 object Picto {
@@ -46,11 +53,13 @@ object Picto {
             Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
             Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
-            Sign.BUS -> {
-                box(-8f, -10f, 8f, 7.4f, 3.4f); box(-5.4f, -6.6f, 5.4f, .4f, 1.2f); dot(-4.4f, 3.9f, 1.3f); dot(4.4f, 3.9f, 1.3f)
-                box(-7f, 7.4f, -3.4f, 10.4f, 1f); box(3.4f, 7.4f, 7f, 10.4f, 1f)
-                c.drawLine(-10.6f, -4f, -10.6f, -1f, line); c.drawLine(10.6f, -4f, 10.6f, -1f, line)
-            }
+            // Aerogare : un toit en aile, trois portes, la tour.
+            Sign.TERMINAL -> { poly(-11.5f, 1f, 6f, -4.4f, 6f, 9f, -11.5f, 9f); for (i in 0..2) box(-9.4f + i * 5f, 4f, -6.4f + i * 5f, 9f, .4f); box(8f, -4f, 11f, 9f, .4f); poly(6.6f, -10f, 12.4f, -10f, 11.2f, -5f, 7.8f, -5f) }
+            Sign.LIGHT -> { box(-5f, -11f, 5f, 8f, 3f); dot(0f, -6.4f, 2.3f); dot(0f, -.8f, 2.3f); dot(0f, 4.6f, 2.3f); c.drawLine(0f, 8.4f, 0f, 11f, line) }
+            // Tunnel : une voute sombre dans la colline.
+            Sign.TUNNEL -> { p.moveTo(-12f, 9f); p.quadTo(-8f, -10f, 0f, -10f); p.quadTo(8f, -10f, 12f, 9f); p.close(); p.moveTo(-5.4f, 9f); p.lineTo(-5.4f, 2f); p.arcTo(-5.4f, -3.4f, 5.4f, 7.4f, 180f, 180f, false); p.lineTo(5.4f, 9f); p.close(); box(-.8f, 3f, .8f, 6f, .3f) }
+            // Voiture de face.
+            Sign.CAR -> { poly(-6.4f, -8f, 6.4f, -8f, 9f, -1.4f, -9f, -1.4f); poly(-4.6f, -5.8f, 4.6f, -5.8f, 5.9f, -2.2f, -5.9f, -2.2f); box(-10f, -1.4f, 10f, 6.4f, 2f); dot(-6.2f, 2.2f, 1.7f); dot(6.2f, 2.2f, 1.7f); box(-9f, 6.4f, -5f, 9.6f, 1f); box(5f, 6.4f, 9f, 9.6f, 1f) }
             Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }
             Sign.METRO -> { c.drawCircle(0f, 0f, 9.6f, line); c.drawCircle(0f, 0f, 4.6f, line) }
             Sign.HUB -> { c.drawCircle(0f, 0f, 9.6f, line); dot(0f, 0f, 5.4f) }

@@ -46,7 +46,8 @@ class Sea(private val land: Terrain) {
         fun clear(p: V2, r: V2): Boolean { val n = max(1, (p.dist(r) / 8f).toInt()); return (0..n).all { land.water(p + (r - p) * (it / n.toFloat()), -5f) } }
         val out = arrayListOf(pts[0]); var i = 0
         while (i < pts.size - 1) { var j = min(pts.size - 1, i + 14); while (j > i + 1 && !clear(pts[i], pts[j])) j--; out += pts[j]; i = j }
-        if (out.size == 2) Track(out) else lane(out, 0f, 46f)
+        // Virages amples tant qu'ils ne mordent pas sur la berge.
+        if (out.size == 2) Track(out) else floatArrayOf(46f, 24f, 10f).map { lane(out, 0f, it) }.firstOrNull { t -> t.samples(6f).all { land.water(it, 6f) } } ?: Track(out)
     }
 
     companion object { const val STEP = 20f; /** Distance d'une station a son embarcadere. */ const val REACH = 150f }

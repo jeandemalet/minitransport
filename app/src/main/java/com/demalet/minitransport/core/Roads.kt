@@ -44,7 +44,7 @@ class Car(
 )
 
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
-class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList()) {
+class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList()) {
     private val near = HashMap<Int, MutableList<Int>>()
     private val trees = HashMap<Int, Pair<Map<Int, Float>, Map<Int, Int>>>()
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
@@ -52,6 +52,9 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var wet: Set<Int> = emptySet(); private set
     /** Un pont par traversee, quelle que soit sa longueur. */
     var bridges = 0; private set
+    /** Troncons sous une colline, et nombre de tunnels. */
+    var dug: Set<Int> = emptySet(); private set
+    var tunnels = 0; private set
 
     init { refresh() }
 
@@ -61,7 +64,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun touches(c: Int) = near[c]?.isNotEmpty() == true
     fun meets(c: Int) = (near[c]?.size ?: 0) >= 3
     /** Un rond-point laisse entrer plusieurs voitures a la fois. */
-    fun crossing(c: Int) = meets(c) && c !in rounds
+    fun crossing(c: Int) = meets(c) && c !in rounds && c !in lights
     fun fast(a: Int, b: Int) = highways.isNotEmpty() && Cell.key(a, b) in highways
     fun addFast(a: Int, b: Int) { highways += Cell.key(a, b); refresh() }
     fun dropFast(k: Int) { highways.remove(k); refresh() }
@@ -70,7 +73,18 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun add(a: Int, b: Int) { edges += Cell.key(a, b); refresh() }
     fun drop(a: Int, b: Int) { edges.remove(Cell.key(a, b)); refresh() }
 
-    private fun overWater(k: Int): Boolean { val (a, b) = Cell.ends(k); val p = Cell.pos(a); val q = Cell.pos(b); return (0..6).any { land.water(p + (q - p) * (it / 6f), 3f) } }
+    private fun along(k: Int, test: (V2) -> Boolean): Boolean { val (a, b) = Cell.ends(k); val p = Cell.pos(a); val q = Cell.pos(b); return (0..6).any { test(p + (q - p) * (it / 6f)) } }
+
+    // ---------------------------------------------------------------- feux
+    private var clock = 0f
+    private fun way(from: Int, to: Int): Int { val d = Cell.pos(to) - Cell.pos(from); return ((atan2(d.y, d.x) / (PI.toFloat() / 4)).roundToInt() + 8) % 8 }
+    /** Le feu ouvre tour a tour l'axe principal du carrefour, puis les autres branches ; un court rouge general entre les deux. */
+    fun green(node: Int, from: Int): Boolean {
+        val dirs = around(node).map { way(node, it) }
+        val main = (dirs.firstOrNull { (it + 4) % 8 in dirs } ?: dirs.firstOrNull() ?: return true) % 4
+        val t = (clock + node % 7) % (2 * LIGHT)
+        return t % LIGHT < LIGHT - .7f && (way(node, from) % 4 == main) == (t < LIGHT)
+    }
 
     /** Change a chaque modification du trace. */
     var version = 0; private set
@@ -78,17 +92,22 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         version++
         near.clear(); trees.clear()
         for (k in edges + highways) { val (a, b) = Cell.ends(k); near.getOrPut(a) { ArrayList() } += b; near.getOrPut(b) { ArrayList() } += a }
-        wet = edges.filterTo(HashSet()) { overWater(it) }
-        val left = wet.toMutableSet()
-        bridges = 0
+        wet = edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
+        dug = if (land.hills.isEmpty()) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.hill(it) } }
+        bridges = runs(wet); tunnels = runs(dug)
+    }
+    /** Ouvrages distincts : des troncons qui se suivent n'en font qu'un. */
+    private fun runs(set: Set<Int>): Int {
+        val left = set.toMutableSet(); var n = 0
         while (left.isNotEmpty()) {
-            bridges++
+            n++
             val todo = arrayListOf(left.first().also { left -= it })
             while (todo.isNotEmpty()) {
                 val k = todo.removeAt(todo.size - 1)
                 for (c in Cell.ends(k).toList()) for (n in near[c].orEmpty()) Cell.key(c, n).let { if (left.remove(it)) todo += it }
             }
         }
+        return n
     }
 
     private fun tree(from: Int) = trees.getOrPut(from) {
@@ -136,6 +155,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
 
     /** Fait avancer les voitures : chacune garde ses distances, un carrefour n'en laisse passer qu'une. */
     fun flow(cars: List<Car>, dt: Float, arrive: (Car) -> Unit, lost: (Car) -> Unit) {
+        clock += dt
         val run = cars.filter { !it.stopped }
         if (run.isEmpty()) return
         fun lane(a: Int, b: Int) = a * 4096 + b
@@ -158,6 +178,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s } ?: 1e9f
                 if (gap > 1e8f) gap = rest + head
                 val node = c.way[c.i + 1]
+                if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
                 if (rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
             }
             // Bouchon noue : au bout d'un moment quelqu'un force le passage.
@@ -173,5 +194,5 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
-    companion object { const val LANE = 6f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f }
+    companion object { const val LANE = 6f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
 }

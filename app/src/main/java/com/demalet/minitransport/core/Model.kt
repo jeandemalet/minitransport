@@ -11,7 +11,7 @@ enum class Place(val label: String, val rare: Boolean) {
 
 /**
  * Mode de transport d'une ligne. Le tram se trace en surface ; le metro passe sous l'eau, vite, en peu d'arrets ;
- * l'avion relie les aeroports sans trace. Bus et voitures suivent les routes : voir Roads.
+ * l'avion relie deux aeroports sans trace. Les voitures ont leur propre jeu : voir Roads.
  * pause : temps minimal a l'arret.
  */
 enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f) }
@@ -22,13 +22,17 @@ const val METROS = 2
 const val AIR = TRAMS + METROS
 /** Les bateaux : une seule ligne, au fil de l'eau. */
 const val SEA = AIR + 1
-fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == AIR) Mode.AVION else Mode.FERRY
+/** Liaisons aeriennes : une couleur par destination. */
+val FLIGHTS = listOf(AIR) + (SEA + 1..SEA + 5)
+fun flies(line: Int) = line == AIR || line > SEA
+fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == SEA) Mode.FERRY else Mode.AVION
 
 /** Teintes d'affiche Bauhaus : pigments mats, meme force, aucun ne crie. */
 val LINE_COLORS = intArrayOf(
     0xFFC4452F.toInt(), 0xFF2F5D8A.toInt(), 0xFFE2AB3C.toInt(), 0xFF6D5275.toInt(),
     0xFF4B8576.toInt(), 0xFFD49C94.toInt(), 0xFF96984B.toInt(),
-    0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8B8A82.toInt(), 0xFF3F7284.toInt())
+    0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8C7A5B.toInt(), 0xFF3F7284.toInt(),
+    0xFFB5654A.toInt(), 0xFF5B7F95.toInt(), 0xFF9B5A63.toInt(), 0xFF6F7F4A.toInt(), 0xFF7A6C8F.toInt())
 
 @Serializable
 class Station(
@@ -66,27 +70,15 @@ class Tram(
     val capacity get() = SEATS * cars
     /** Wagons tires en plus de la composition normale : une rame de metro a deja le sien. */
     val load get() = if (line < TRAMS) (if (locos > 1) 0 else wagons) else if (line < AIR) wagons - 1 else 0
-    companion object { const val SEATS = 6 }
-}
-
-/** Bus : il vide la station ou on l'envoie et depose chacun au plus pres. Il a sa voie : les bouchons ne l'arretent pas. */
-@Serializable
-class Bus(
-    val id: Int, var home: Int, var from: Int, var to: Int, val riders: MutableList<Place> = mutableListOf(),
-    var s: Float = 0f, var v: Float = 0f, var stopped: Boolean = true, var timer: Float = 0f, var idle: Float = 0f,
-    /** Appele par le joueur : il va d'abord a sa station. */
-    var called: Boolean = false,
-    /** Depart en pleine route, quand il a ete detourne. */
-    var x: Float = 0f, var y: Float = 0f, var detour: Boolean = false,
-) {
-    @Transient var path: Track? = null
-    companion object { const val SEATS = 6 }
+    companion object { /** Places par voiture : une rame ne vide jamais seule une station pleine. */ const val SEATS = 4 }
 }
 
 enum class Gift(val title: String) {
-    LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"),
-    BUS("Bus"), METRO("Métro"), AVION("Aéroport"), ROUTE("Route"),
-    FERRY("Ferry"), AUTOROUTE("Autoroute"), ROND("Rond-point")
+    LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"), METRO("Métro"),
+    TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
+    ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel");
+    /** Materiel du jeu de routes ; les ponts servent aux deux. */
+    val road get() = ordinal >= 9
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -100,7 +92,9 @@ class GameState(
     var lines: Int = 2, var trams: Int = 2, var wagons: Int = 0, var bridges: Int = 2, var hubs: Int = 0,
     val stations: MutableList<Station> = mutableListOf(), val network: MutableList<Line> = mutableListOf(),
     val fleet: MutableList<Tram> = mutableListOf(), var gifts: List<Gift> = emptyList(), var fatal: Int = -1,
-    val buses: MutableList<Bus> = mutableListOf(), var busStock: Int = 0, var metros: Int = 0, var airports: Int = 0,
+    var metros: Int = 0,
+    /** Aeroports et avions possedes, et compte de voyageurs qui offre le prochain avion. */
+    var airports: Int = 0, var planes: Int = 0, var nextPlane: Int = Sim.AIRPORT_AT,
     /** Routes tracees, un nombre par troncon de carreau, et voitures. */
     val roads: MutableList<Int> = mutableListOf(), var roadStock: Int = 0, val cars: MutableList<Car> = mutableListOf(),
     /** Quartiers : maisons et batiments de meme couleur, et delai avant le prochain. */
@@ -108,6 +102,9 @@ class GameState(
     /** Autoroutes (couples de carreaux) et ronds-points (carreaux), embarcaderes. */
     val highways: MutableList<Int> = mutableListOf(), var highwayStock: Int = 0,
     val rounds: MutableList<Int> = mutableListOf(), var roundStock: Int = 0, var ports: Int = 0,
+    /** Jeu de routes : maisons, voitures et ouvrages, sans aucun rail. */
+    val road: Boolean = false,
+    val lights: MutableList<Int> = mutableListOf(), var lightStock: Int = 0, var tunnels: Int = 0,
     /** Partie libre : tout le materiel, jamais de fin. */
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
@@ -128,8 +125,6 @@ sealed interface Event {
     data class Grab(val x: Float) : Event
     data class Placed(val x: Float) : Event
     data object Back : Event
-    data class BusStop(val station: Int, val x: Float) : Event
-    data class BusCalled(val station: Int, val x: Float) : Event
     data class TakeOff(val station: Int, val x: Float) : Event
     data class Unlocked(val gift: Gift) : Event
     /** Cap de voyageurs franchi, et cloche d'un tram qu'on touche. */
