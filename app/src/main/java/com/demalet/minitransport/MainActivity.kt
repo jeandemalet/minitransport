@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private val sound = Sound(synth)
     private val updater by lazy { Updater(applicationContext) }
     internal lateinit var game: GameView
+    private val floor3 by lazy { android.widget.FrameLayout(this) }
     private var panel by mutableStateOf(Panel.HOME)
     private var back = Panel.HOME
     private var look by mutableIntStateOf(0)
@@ -99,6 +100,9 @@ class MainActivity : ComponentActivity() {
         look = store.theme
         game = GameView(this, store, synth)
         game.covered = true
+        // La maquette vit sous la vue de jeu ; elle n'est creee que si on la demande.
+        game.models = { runCatching { com.demalet.minitransport.stage.Stage(this).also { floor3.addView(it) } }.onFailure { android.util.Log.e("mini", "maquette", it) }.getOrNull() }
+        if (store.solid) game.post { game.solid(true) }
         game.onMenu = { show(Panel.PAUSE) }
         game.onPhase = {
             when (it) {
@@ -120,6 +124,7 @@ class MainActivity : ComponentActivity() {
                 else lightColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)) {
                 ProvideTextStyle(TextStyle(fontFamily = Lexend, color = Ink, fontSize = 15.sp)) {
                     Box(Modifier.fillMaxSize().background(Paper)) {
+                        AndroidView({ floor3 }, Modifier.fillMaxSize())
                         AndroidView({ game }, Modifier.fillMaxSize())
                         Atlas(panel) {
                             when (it) {

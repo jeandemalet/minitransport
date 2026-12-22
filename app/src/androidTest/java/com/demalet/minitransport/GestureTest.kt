@@ -139,7 +139,7 @@ class GestureTest {
                 val p = s.state.fleet.single { flies(it.line) }
                 // Tire vers l'aeroport qu'il ne dessert pas, l'avion change de destination.
                 val other = (900..902).first { it !in s.line(p.line)!!.stops }
-                val q = (GameView::class.java.getDeclaredMethod("plane", Sim::class.java, Tram::class.java).apply { isAccessible = true }.invoke(v, s, p) as Pair<*, *>).first as V2
+                val q = v.plane(s, p).first
                 val to = s.station(other).pos
                 stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(q) to v.cam.sy(q), v.cam.sx(to) to v.cam.sy(to) + 30 * dp))
                 assertTrue("nouvelle destination", other in s.line(p.line)!!.stops)
@@ -312,6 +312,8 @@ class GestureTest {
             Thread.sleep(2500)
             ui(a!!) { assertTrue("couche", it.game.width > it.game.height) }
         }
+        // Argument « maquette » : les memes gestes, camera penchee.
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maquette") != null) { ui(a!!) { it.game.leaning = true }; Thread.sleep(500) }
         return a!!
     }
 

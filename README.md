@@ -31,6 +31,15 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
+## Maquette 3D
+
+- Le cube, sous le menu de la partie, penche la caméra : le plan devient une maquette miniature, dans les trois jeux. Mêmes règles, mêmes gestes, même tableau de bord ; le choix est gardé.
+- `GameView` reste maîtresse des règles, des gestes et des animations ; `Diorama` lit son état et pose les pièces ; `stage/Stage` les rend avec Filament ; `stage/Kit` contient les modèles, construits en code (`stage/Mesh`).
+- `Camera.tilt` : la même caméra sert au plan (0) et à la maquette, donc le doigt vise juste dans les deux (`CoreTest.tiltedCamera`, `GestureTest` avec l'argument `maquette`).
+- Terrain et décor se construisent à part, par tuiles. Le plan reste affiché tant que la maquette n'est pas prête.
+- Chaque étoile gagnée lâche une montgolfière.
+- Matières : `MaterialTest`, puis `tools/materials.sh`. À refaire si la version de Filament change (1.70.0 : les suivantes demandent un SDK plus récent que 35).
+
 ## Équilibre
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
@@ -48,7 +57,7 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 ## Code
 
 - `core/` : moteur sans Android (`Sim`, villes, itinéraires, géométrie, synthétiseur). Testé sur ordinateur, avec un joueur automatique qui mesure l'équilibrage de chaque ville (`CoreTest.balance`).
-- `GameView` : dessin et gestes. `MainActivity` : menus. `Sound` : sortie audio. `Updater` : mises à jour depuis les publications GitHub.
+- `GameView` : dessin et gestes. `Diorama` et `stage/` : maquette 3D. `MainActivity` : menus. `Sound` : sortie audio. `Updater` : mises à jour depuis les publications GitHub.
 - `Mode` (dans `Model.kt`) : tram, métro, ferry et avions sont des lignes, avec le même calcul d'itinéraire. `Roads` porte le réseau routier et le trafic.
 - Réglages d'équilibrage : constantes en bas de `Sim.kt`, `pressure()`, `demand()` et `endDay()`.
 

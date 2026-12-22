@@ -24,6 +24,8 @@ android {
         targetSdk = 35
         versionCode = (property("mini.versionCode") as String).toInt().coerceAtLeast(1)
         versionName = property("mini.versionName") as String
+        // Le S25 Ultra et l'emulateur de travail : pas de moteur 3D pour les vieux processeurs.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -38,7 +40,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("mini")
         }
         debug { signingConfigs.findByName("mini")?.let { signingConfig = it } }
@@ -61,6 +63,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.android.filament:filament-android:1.70.0")
+    androidTestImplementation("com.google.android.filament:filamat-android:1.70.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")

@@ -6,7 +6,11 @@ import kotlin.random.Random
 const val WORLD_W = 1600f
 const val WORLD_H = 900f
 
-class River(points: List<V2>, val width: Float) { val pts = rounded(points, false, 60f) }
+class River(points: List<V2>, val width: Float) {
+    val pts = rounded(points, false, 60f)
+    val frame = Frame(pts)
+    fun near(p: V2, m: Float): Boolean { if (!frame.near(p, m)) return false; for (i in 1 until pts.size) if (distToSegment(p, pts[i - 1], pts[i]) < m) return true; return false }
+}
 
 /** Relief d'une partie, dessine comme un plan : pans a 0, 45 et 90 degres. */
 class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList(), val shores: List<Shore> = emptyList()) {
@@ -15,9 +19,13 @@ class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hi
     fun hill(p: V2, margin: Float = 0f) = hills.any { l -> inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin } }
     val raw = lakes
     val lakes = lakes.map { rounded(it, true, 60f) }
-    fun water(p: V2, margin: Float = 0f): Boolean =
-        rivers.any { r -> (1 until r.pts.size).any { distToSegment(p, r.pts[it - 1], r.pts[it]) < r.width / 2 + margin } } ||
-            lakes.any { l -> inside(p, l) || (margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin }) }
+    val frames = this.lakes.map(::Frame)
+    val brows = this.hills.map(::Frame)
+    fun water(p: V2, margin: Float = 0f): Boolean {
+        for (r in rivers) if (r.near(p, r.width / 2 + margin)) return true
+        for ((i, l) in lakes.withIndex()) if (frames[i].near(p, margin.coerceAtLeast(0f) + 1f) && (inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin })) return true
+        return false
+    }
 }
 
 /** Jour puis nuit : fond, eau. */

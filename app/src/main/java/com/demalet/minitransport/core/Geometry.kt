@@ -15,11 +15,19 @@ data class V2(val x: Float, val y: Float) {
 
 fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
+/** Appelee des centaines de milliers de fois a l'ouverture d'une carte : aucun objet cree. */
 fun distToSegment(p: V2, a: V2, b: V2): Float {
-    val d = b - a
-    val l2 = d.x * d.x + d.y * d.y
-    val t = if (l2 < 1e-6f) 0f else (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l2).coerceIn(0f, 1f)
-    return p.dist(a + d * t)
+    val dx = b.x - a.x; val dy = b.y - a.y; val px = p.x - a.x; val py = p.y - a.y
+    val l2 = dx * dx + dy * dy
+    val t = if (l2 < 1e-6f) 0f else ((px * dx + py * dy) / l2).coerceIn(0f, 1f)
+    val ex = px - dx * t; val ey = py - dy * t
+    return sqrt(ex * ex + ey * ey)
+}
+
+/** Cadre d'un trace : ecarte d'un coup les points trop loin. */
+class Frame(pts: List<V2>) {
+    private val x0 = pts.minOf { it.x }; private val x1 = pts.maxOf { it.x }; private val y0 = pts.minOf { it.y }; private val y1 = pts.maxOf { it.y }
+    fun near(p: V2, m: Float) = p.x > x0 - m && p.x < x1 + m && p.y > y0 - m && p.y < y1 + m
 }
 
 fun inside(p: V2, poly: List<V2>): Boolean {

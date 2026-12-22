@@ -31,6 +31,8 @@ class Store(context: Context) {
     fun opened(g: Game) = total() >= g.need || p.contains("${key(g)}game") || cities(g).any { best(it.id, g) > 0 }
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
+    /** Partie vue en maquette. */
+    var solid: Boolean get() = p.getBoolean("solid", false); set(v) = p.edit().putBoolean("solid", v).apply()
     /** 0 suit le telephone, 1 clair, 2 sombre. */
     var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()
 

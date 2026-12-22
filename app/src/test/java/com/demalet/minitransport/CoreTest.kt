@@ -610,4 +610,15 @@ class CoreTest {
         }
         assertTrue(peak > .1f && peak < .99f)
     }
+
+    /** De biais comme a la verticale, le doigt retrouve le point de la carte qu'il montre. */
+    @Test fun tiltedCamera() {
+        for (tilt in listOf(0f, .3f, Camera.TILT)) for (up in listOf(false, true)) {
+            val c = Camera(); c.w = if (up) 1080f else 2340f; c.h = if (up) 2340f else 1080f; c.scale = 1.1f; c.tilt = tilt; c.upright = up
+            for (x in 100..1500 step 200) for (y in 50..850 step 200) {
+                val p = V2(x.toFloat(), y.toFloat()); val q = c.world(c.sx(p), c.sy(p))
+                assertEquals("$tilt $up $p", 0f, p.dist(q), .5f)
+            }
+        }
+    }
 }
