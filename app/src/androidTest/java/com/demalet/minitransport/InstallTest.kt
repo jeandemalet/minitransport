@@ -14,7 +14,7 @@ class InstallTest {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         val f = File(c.filesDir, "next.apk")
         assumeTrue(f.isFile)
-        Updater(c, Store(c)).commit(f)
+        Updater(c).commit(f)
         Thread.sleep(20_000)
     }
 }

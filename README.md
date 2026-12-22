@@ -34,4 +34,4 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 
 `py tools/release.py --notes "..."`. Clé de signature hors dépôt : `~/.signing/minitransport/`. La perdre empêche toute mise à jour du jeu installé.
 
-Le dépôt étant privé, le jeu lit les publications avec un jeton GitHub limité à ce dépôt (Contents, lecture seule), saisi une fois dans les réglages et chiffré sur le téléphone.
+Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site.

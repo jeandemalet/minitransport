@@ -1,7 +1,5 @@
 package com.demalet.minitransport
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -23,16 +21,22 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.grid.*
@@ -46,7 +50,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.demalet.minitransport.core.*
 
 private var dark by mutableStateOf(false)
-private val tone get() = Ink
 private val Ink get() = if (dark) Color(0xFFEDF1F8) else Color(0xFF14203F)
 private val Paper get() = if (dark) Color(0xFF141B2E) else Color(0xFFF3F5F9)
 private val Card get() = if (dark) Color(0xFF1F2942) else Color.White
@@ -60,7 +63,7 @@ class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
     private val synth = Synth()
     private val sound = Sound(synth)
-    private val updater by lazy { Updater(applicationContext, store) }
+    private val updater by lazy { Updater(applicationContext) }
     internal lateinit var game: GameView
     private var panel by mutableStateOf(Panel.HOME)
     private var back = Panel.HOME
@@ -146,13 +149,13 @@ class MainActivity : ComponentActivity() {
     }
 
     // ================================================================ elements
-    @Composable private fun Big(t: String, primary: Boolean = true, enabled: Boolean = true, modifier: Modifier = Modifier, go: () -> Unit) {
-        Button(go, modifier.height(48.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = if (primary) Ink else Soft, contentColor = if (primary) Paper else Ink)) {
-            Text(t, fontFamily = Lexend, fontSize = 15.sp, maxLines = 1, softWrap = false, color = LocalContentColor.current)
-        }
-    }
+    @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink) = Canvas(Modifier.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
 
+    /** Bouton rond ; le nom ne sert qu'au lecteur d'ecran. */
+    @Composable private fun Round(s: Sign, name: String, primary: Boolean = false, size: Dp = 56.dp, go: () -> Unit) =
+        Box(Modifier.size(size).clip(CircleShape).background(if (primary) Ink else Soft).clickable(onClick = go).semantics { contentDescription = name; role = Role.Button }, Alignment.Center) {
+            Icon(s, size * .46f, if (primary) Paper else Ink)
+        }
     /** Entree a ressort, apres un delai cale sur la musique. */
     @Composable private fun entrance(delay: Float = 0f): Float {
         val a = remember { Animatable(0f) }
@@ -167,8 +170,6 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.enter(a).padding(16.dp).widthIn(max = width).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Paper).verticalScroll(rememberScrollState()).padding(24.dp), content = content)
         }
     }
-
-    @Composable private fun Title(t: String) = Text(t, fontSize = 24.sp, fontFamily = Lexend, color = Ink)
 
     private fun DrawScope.shape(pts: List<V2>, color: Color, k: Float, ox: Float, oy: Float, width: Float = 0f) {
         val p = Path()
@@ -186,13 +187,11 @@ class MainActivity : ComponentActivity() {
         val total = remember(panel) { store.total() }
         val side = if (upright) 20.dp else 44.dp
         Column(Modifier.fillMaxSize().background(Paper).padding(start = side, end = side, top = if (upright) 48.dp else 20.dp)) {
-            val name = @Composable { m: Modifier -> Text("Mini Transport", fontSize = 32.sp, fontFamily = Lexend, color = Ink, modifier = m, maxLines = 1, softWrap = false) }
-            if (upright) { name(Modifier); Spacer(Modifier.height(14.dp)) }
-            Row(Modifier.fillMaxWidth().then(if (upright) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!upright) name(Modifier.weight(1f))
-                if (saved != null) Big("Reprendre") { play(saved) }
-                Big("Réglages", false) { show(Panel.SETTINGS) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Mini\nTransport".let { if (upright) it else it.replace('\n', ' ') }, Modifier.weight(1f), fontSize = 30.sp, lineHeight = 33.sp, fontFamily = Lexend, color = Ink)
+                if (saved != null) Round(Sign.PLAY, "Reprendre", true) { play(saved) }
                 UpdateButton()
+                Round(Sign.GEAR, "Réglages") { show(Panel.SETTINGS) }
             }
             Spacer(Modifier.height(16.dp))
             LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp),
@@ -213,8 +212,10 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
                             Text(c.name, fontSize = 17.sp, maxLines = 1, color = if (open) Ink else Ink.copy(alpha = .6f))
                             val best = store.best(c.id)
-                            Text(if (!open) "Encore ${c.unlock - total} trajets" else if (best > 0) "Record : $best" else "Nouvelle ville",
-                                fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = Ink.copy(alpha = .7f))
+                            if (!open || best > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(if (open) Sign.STAR else Sign.LOCK, 14.dp, Ink.copy(alpha = .6f))
+                                Text("${if (open) best else c.unlock - total}", fontSize = 14.sp, color = Ink.copy(alpha = .7f))
+                            } else Spacer(Modifier.height(20.dp))
                         }
                     }
                 }
@@ -222,173 +223,113 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun UpdateButton() {
+    /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
+    @Composable private fun UpdateButton(always: Boolean = false) {
         when (val u = updater.state.collectAsState().value) {
-            is Update.Available -> Big("Installer la ${u.m.version}") { save(); updater.install() }
-            is Update.Downloading -> Text("Téléchargement ${(u.part * 100).toInt()} %")
-            Update.Installing -> Text("Installation")
-            Update.NeedsToken -> Big("Mises à jour", false) { show(Panel.SETTINGS) }
-            else -> Unit
+            is Update.Available -> Round(Sign.UPDATE, "Installer la version ${u.m.version}", true) { save(); updater.install() }
+            is Update.Downloading -> CircularProgressIndicator({ u.part }, Modifier.size(56.dp), color = Ink, trackColor = Soft)
+            Update.Installing -> CircularProgressIndicator(Modifier.size(56.dp), color = Ink, trackColor = Soft)
+            Update.Checking -> if (always) CircularProgressIndicator(Modifier.size(56.dp), color = Ink, trackColor = Soft)
+            Update.UpToDate -> if (always) Round(Sign.CHECK, "À jour, vérifier encore") { updater.check(true) }
+            else -> if (always) Round(Sign.AGAIN, "Chercher une mise à jour") { updater.check(true) }
         }
     }
 
     // ================================================================ panneaux
-    @Composable private fun Pause() = Sheet(380.dp) {
-        Title(game.sim?.city?.name ?: "")
-        Spacer(Modifier.height(16.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Big("Continuer", modifier = Modifier.fillMaxWidth()) { show(Panel.NONE) }
-            Big("Réglages", false, modifier = Modifier.fillMaxWidth()) { show(Panel.SETTINGS) }
-            Big("Quitter vers les villes", false, modifier = Modifier.fillMaxWidth()) { save(); show(Panel.HOME) }
+    @Composable private fun Pause() = Sheet(360.dp) {
+        Text(game.sim?.city?.name ?: "", Modifier.fillMaxWidth(), fontSize = 24.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            Round(Sign.HOME, "Villes") { save(); show(Panel.HOME) }
+            Round(Sign.PLAY, "Continuer", true, 84.dp) { show(Panel.NONE) }
+            Round(Sign.GEAR, "Réglages") { show(Panel.SETTINGS) }
         }
     }
 
-    @Composable private fun SettingsPanel() = Sheet(520.dp) {
+    @Composable private fun SettingsPanel() = Sheet(440.dp) {
         var volume by remember { mutableFloatStateOf(store.volume) }
         var haptics by remember { mutableStateOf(store.haptics) }
         var penOnly by remember { mutableStateOf(store.penOnly) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
+                listOf(Sign.AUTO to "Thème automatique", Sign.SUN to "Clair", Sign.MOON to "Sombre").forEachIndexed { i, (s, n) -> Round(s, n, look == i, 48.dp) { look = i; store.theme = i } }
+            }
+            Round(Sign.CLOSE, "Fermer", size = 48.dp) { show(back) }
+        }
+        Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Title("Réglages") }
-            Big("Fermer") { show(back) }
+            Icon(Sign.SOUND); Spacer(Modifier.width(16.dp))
+            Slider(volume, { volume = it; store.volume = it; synth.volume = it * 1.6f }, Modifier.weight(1f).semantics { contentDescription = "Volume" })
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Volume")
-        Slider(volume, { volume = it; store.volume = it; synth.volume = it * 1.6f })
-        Toggle("Vibrations", haptics) { haptics = it; store.haptics = it }
-        Toggle("Seul le S Pen trace, le doigt déplace la carte", penOnly) { penOnly = it; store.penOnly = it }
-        Spacer(Modifier.height(6.dp))
-        Text("Thème")
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Auto", "Clair", "Sombre").forEachIndexed { i, t -> Big(t, look == i) { look = i; store.theme = i } }
+        Toggle(Sign.BUZZ, "Vibrations", haptics) { haptics = it; store.haptics = it }
+        Toggle(Sign.PEN, "S Pen seul", penOnly) { penOnly = it; store.penOnly = it }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val u by updater.state.collectAsState()
+            Column(Modifier.weight(1f)) {
+                Text(BuildConfig.VERSION_NAME)
+                (u as? Update.Failed)?.let { Text(it.why, color = Color(0xFFD8485C), fontSize = 13.sp) }
+            }
+            UpdateButton(true)
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Bouton du S Pen enfoncé : passer sur un arrêt le retire de sa ligne.", fontSize = 13.sp, color = Ink.copy(alpha = .7f))
-        HorizontalDivider(Modifier.padding(vertical = 14.dp))
-        Text("Version ${BuildConfig.VERSION_NAME}")
-        Spacer(Modifier.height(8.dp))
-        Updates()
     }
 
-    @Composable private fun Toggle(t: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!on) }, verticalAlignment = Alignment.CenterVertically) {
-        Text(t, Modifier.weight(1f)); Switch(on, set)
-    }
-
-    @Composable private fun Updates() {
-        val u by updater.state.collectAsState()
-        var token by remember { mutableStateOf("") }
-        var edit by remember { mutableStateOf(store.token == null) }
-        if (edit) {
-            Text("Le dépôt est privé : crée un jeton GitHub limité à jeandemalet/minitransport (Contents, lecture seule), puis colle-le ici.", fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text("Jeton") })
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Big("Ouvrir GitHub", false) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.TOKEN_PAGE))) }
-                Big("Enregistrer", enabled = token.isNotBlank()) { store.token = token; token = ""; edit = false; updater.check(true) }
-            }
-            return
-        }
-        when (val s = u) {
-            is Update.Available -> { s.m.notes?.let { Text(it, fontSize = 13.sp); Spacer(Modifier.height(8.dp)) }; Big("Installer la ${s.m.version}") { save(); updater.install() } }
-            is Update.Downloading -> LinearProgressIndicator({ s.part }, Modifier.fillMaxWidth())
-            Update.Checking -> Text("Vérification")
-            Update.Installing -> Text("Installation")
-            else -> {
-                if (s is Update.Failed) Text(s.why, color = Color(0xFFB3243A), fontSize = 13.sp)
-                if (s is Update.UpToDate) Text("Le jeu est à jour.", fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Big("Vérifier") { updater.check(true) }
-                    Big("Changer le jeton", false) { edit = true }
-                }
-            }
-        }
+    @Composable private fun Toggle(s: Sign, name: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Icon(s); Spacer(Modifier.width(16.dp)); Text(name, Modifier.weight(1f)); Switch(on, null)
     }
 
     @Composable private fun Gifts() {
         val s = game.sim ?: return
         Sheet(560.dp) {
-            Title("Fin du jour ${s.state.day}")
-            Spacer(Modifier.height(6.dp))
             val new = s.state.novelty
-            if (new != null) {
-                // Nouveau moyen de transport : offert, et explique en une phrase.
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.enter(entrance(Conductor.GRID + synth.latency), .8f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(56.dp)) { gift(new, s, Paper) }
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        Text("Nouveau : ${if (new == Gift.BUS) "le bus" else "le métro"}", fontSize = 18.sp, color = Paper)
-                        Text(if (new == Gift.BUS) "Il roule sans ligne. Touche une station, il accourt la vider." else "Une ligne rapide qui passe sous l'eau, six stations au plus.", fontSize = 14.sp, color = Paper.copy(alpha = .8f))
+            // Ce que la nuit apporte d'office : un tram, et parfois un nouveau moyen de transport.
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                listOfNotNull(Gift.TRAM, new).forEachIndexed { i, g ->
+                    Row(Modifier.enter(entrance(Conductor.GRID * i + synth.latency), .7f).then(if (g == new) Modifier.clip(CircleShape).background(Ink).padding(horizontal = 20.dp, vertical = 10.dp) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val col = if (g == new) Paper else Ink
+                        Text(if (g == new) g.title else "+1", fontSize = 20.sp, color = col)
+                        Icon(sign(g), 34.dp, col)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
             }
-            Text("Un tram rejoint la réserve. Choisis un renfort en plus.")
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(20.dp))
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 s.state.gifts.forEachIndexed { i, g ->
                     Column(Modifier.enter(entrance(Conductor.GRID * (1 + 2 * i) + synth.latency), .7f).weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Card)
                         .clickable { s.choose(g); show(Panel.NONE) }.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Canvas(Modifier.size(64.dp)) { gift(g, s) }
+                        Icon(sign(g), 64.dp, when (g) {
+                            Gift.LIGNE -> Color(LINE_COLORS[s.state.lines.coerceAtMost(6)])
+                            Gift.METRO -> Color(LINE_COLORS[TRAMS + s.state.metros.coerceIn(0, METROS - 1)])
+                            else -> Ink
+                        })
                         Spacer(Modifier.height(10.dp))
-                        Text(g.title, fontSize = 18.sp, textAlign = TextAlign.Center)
-                        Text(when (g) {
-                            Gift.LIGNE -> "Une couleur de plus"
-                            Gift.TRAM -> "Un second tram"
-                            Gift.WAGON -> "Six places de plus"
-                            Gift.PONT -> "Pour franchir l'eau"
-                            Gift.POLE -> "18 voyageurs peuvent attendre"
-                            Gift.BUS -> "Un de plus à appeler"
-                            Gift.METRO -> "Une seconde ligne sous l'eau"
-                            Gift.AVION -> "Une escale et un avion"
-                        }, fontSize = 13.sp, color = Ink.copy(alpha = .7f), textAlign = TextAlign.Center)
+                        Text(g.title, fontSize = 16.sp, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
     }
 
-    private fun DrawScope.gift(g: Gift, s: Sim, Ink: Color = tone) = scale(size.width / 64f, Offset.Zero) {
-        val st = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val round = androidx.compose.ui.geometry.CornerRadius(7f)
-        when (g) {
-            Gift.LIGNE -> drawCircle(Color(LINE_COLORS[s.state.lines.coerceAtMost(6)]), 25f, Offset(32f, 32f))
-            Gift.TRAM -> { drawRoundRect(Ink, Offset(8f, 18f), androidx.compose.ui.geometry.Size(48f, 28f), round) }
-            Gift.WAGON -> drawRoundRect(Ink, Offset(8f, 20f), androidx.compose.ui.geometry.Size(48f, 24f), round, style = st)
-            Gift.PONT -> { drawLine(Ink, Offset(4f, 24f), Offset(60f, 24f), 5f, StrokeCap.Round); drawArc(Ink, 180f, 180f, false, Offset(14f, 28f), androidx.compose.ui.geometry.Size(36f, 40f), style = st) }
-            Gift.BUS -> drawRoundRect(Ink, Offset(7f, 18f), androidx.compose.ui.geometry.Size(50f, 28f), androidx.compose.ui.geometry.CornerRadius(14f))
-            Gift.METRO -> { val col = Color(LINE_COLORS[TRAMS + (s.state.metros - if (s.state.novelty == g) 1 else 0).coerceIn(0, METROS - 1)]); drawCircle(col, 25f, Offset(32f, 32f), style = st); drawCircle(col, 13f, Offset(32f, 32f), style = st) }
-            Gift.AVION -> drawPath(androidx.compose.ui.graphics.Path().apply {
-                val p = floatArrayOf(20f, 0f, 16f, -3f, 6f, -3.4f, -3f, -18f, -8f, -18f, -4f, -3.4f, -12f, -3f, -16f, -8f, -19f, -8f, -17f, 0f)
-                for (i in 0 until 20) {
-                    val j = if (i < 10) i else 19 - i
-                    val v = V2(p[2 * j], p[2 * j + 1] * if (i < 10) 1f else -1f).rot(-.785f) * 1.35f
-                    if (i == 0) moveTo(32 + v.x, 32 + v.y) else lineTo(32 + v.x, 32 + v.y)
-                }
-                close()
-            }, Ink)
-            Gift.POLE -> { drawCircle(Ink, 24f, Offset(32f, 32f), style = st); drawCircle(Ink, 13f, Offset(32f, 32f)) }
-        }
+    private fun sign(g: Gift) = when (g) {
+        Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE
+        Gift.POLE -> Sign.HUB; Gift.BUS -> Sign.BUS; Gift.METRO -> Sign.METRO; Gift.AVION -> Sign.PLANE
     }
 
     @Composable private fun Over() {
         val s = game.sim ?: return
-        Sheet(440.dp) {
-            val where = s.state.stations.firstOrNull { it.id == s.state.fatal }
-            Title("${s.state.delivered} voyageurs")
-            Spacer(Modifier.height(6.dp))
-            Text("${s.city.name} a tenu ${s.state.day + 1} jours. Trop de monde attendait à la station en forme de ${where?.kind?.label ?: ""}.")
-            val best = store.best(s.state.city)
-            Text("Record : $best", color = Ink.copy(alpha = .7f))
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Big("Nouvelle carte") { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L).state) }
-                Big("Même carte", false) { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L, s.state.layout).state) }
+        Sheet(360.dp) {
+            Text("${s.state.delivered}", Modifier.fillMaxWidth().semantics { contentDescription = "${s.state.delivered} voyageurs" }, fontSize = 60.sp, lineHeight = 66.sp, textAlign = TextAlign.Center)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                Icon(Sign.STAR, 20.dp); Text("${store.best(s.state.city)}", fontSize = 18.sp)
+                Spacer(Modifier.width(14.dp))
+                Icon(Sign.DAY, 20.dp); Text("${s.state.day + 1}", fontSize = 18.sp)
             }
-            Spacer(Modifier.height(10.dp))
-            Big("Choisir une ville", false) { show(Panel.HOME) }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                Round(Sign.HOME, "Villes") { show(Panel.HOME) }
+                Round(Sign.DICE, "Nouvelle carte", true, 84.dp) { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L).state) }
+                Round(Sign.AGAIN, "Même carte") { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L, s.state.layout).state) }
+            }
         }
     }
 }

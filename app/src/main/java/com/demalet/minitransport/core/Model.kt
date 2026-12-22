@@ -73,7 +73,7 @@ class Bus(
 }
 
 enum class Gift(val title: String) {
-    LIGNE("Nouvelle ligne"), TRAM("Tram"), WAGON("Wagon"), PONT("Deux ponts"), POLE("Pôle d'échange"),
+    LIGNE("Ligne"), TRAM("Tram"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"),
     BUS("Bus"), METRO("Métro"), AVION("Aéroport")
 }
 enum class Phase { PLAY, CHOICE, OVER }

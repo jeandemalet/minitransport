@@ -21,42 +21,33 @@ data class Manifest(val version: String, val versionCode: Int, val file: String,
 
 sealed interface Update {
     data object Idle : Update
-    data object NeedsToken : Update
     data object Checking : Update
     data object UpToDate : Update
-    data class Available(val m: Manifest, val asset: String) : Update
+    data class Available(val m: Manifest) : Update
     data class Downloading(val part: Float) : Update
     data object Installing : Update
     data class Failed(val why: String) : Update
 }
 
 /**
- * Mise a jour depuis les publications du depot GitHub prive : lit latest.json, telecharge l'APK,
+ * Mise a jour automatique, comme Nareader : lit latest.json sur le site, telecharge l'APK,
  * verifie son empreinte et l'installe. Android refuse un APK signe par une autre cle.
  */
-class Updater(private val context: Context, private val store: Store) {
+class Updater(private val context: Context) {
     val state = MutableStateFlow<Update>(Update.Idle)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
-    private class Http(val code: Int) : Exception()
 
     init { live = this }
 
     fun check(manual: Boolean) {
         if (state.value is Update.Downloading || state.value is Update.Checking || state.value is Update.Installing) return
-        val token = store.token ?: run { state.value = Update.NeedsToken; return }
         state.value = Update.Checking
         scope.launch {
             state.value = try {
-                val rel = json.parseToJsonElement(String(get("https://api.github.com/repos/$REPO/releases/latest", token, "application/vnd.github+json"))).jsonObject
-                val assets = rel.getValue("assets").jsonArray.associate {
-                    it.jsonObject.getValue("name").jsonPrimitive.content to it.jsonObject.getValue("url").jsonPrimitive.content
-                }
-                val m = json.decodeFromString<Manifest>(String(get(assets.getValue("latest.json"), token, "application/octet-stream")))
-                require(Regex("[0-9a-f]{64}").matches(m.sha256) && m.size in 1..(300L shl 20))
-                if (m.versionCode > BuildConfig.VERSION_CODE) Update.Available(m, assets.getValue(m.file)) else Update.UpToDate
-            } catch (e: Http) {
-                if (e.code == 401 || e.code == 403 || e.code == 404) Update.Failed("GitHub refuse l'accès : jeton expiré ou sans droit sur le dépôt") else Update.Failed("GitHub ne répond pas (${e.code})")
+                val m = json.decodeFromString<Manifest>(String(open("latest.json?t=${System.currentTimeMillis()}").let { c -> try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() } }))
+                require(Regex("[0-9a-f]{64}").matches(m.sha256) && m.size in 1..(300L shl 20) && Regex("MiniTransport-[A-Za-z0-9._-]{1,80}\\.apk").matches(m.file))
+                if (m.versionCode > BuildConfig.VERSION_CODE) Update.Available(m) else Update.UpToDate
             } catch (e: Exception) {
                 if (manual) Update.Failed("Vérification impossible, réessaie avec une connexion") else Update.Idle
             }
@@ -65,7 +56,6 @@ class Updater(private val context: Context, private val store: Store) {
 
     fun install() {
         val a = state.value as? Update.Available ?: return
-        val token = store.token ?: return
         if (!context.packageManager.canRequestPackageInstalls()) {
             // Autorisation Android a donner une seule fois, puis revenir et relancer.
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -75,7 +65,7 @@ class Updater(private val context: Context, private val store: Store) {
         scope.launch {
             try {
                 val f = File(context.cacheDir, "update.apk")
-                download(a, token, f)
+                download(a, f)
                 state.value = Update.Installing
                 commit(f)
             } catch (e: Exception) {
@@ -84,31 +74,18 @@ class Updater(private val context: Context, private val store: Store) {
         }
     }
 
-    /** GitHub redirige vers un stockage signe : le jeton ne doit pas suivre la redirection. */
-    private fun open(url: String, token: String, accept: String): HttpURLConnection {
-        var c = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false; connectTimeout = 12_000; readTimeout = 30_000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "MiniTransport")
+    private fun open(name: String): HttpURLConnection {
+        val c = (URL(FILES + name).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000; readTimeout = 30_000
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "MiniTransport/${BuildConfig.VERSION_NAME}")
         }
-        if (c.responseCode in 301..308) {
-            val to = URL(c.getHeaderField("Location"))
-            require(to.protocol == "https")
-            c.disconnect()
-            c = (to.openConnection() as HttpURLConnection).apply { connectTimeout = 12_000; readTimeout = 30_000 }
-        }
-        if (c.responseCode != 200) { val code = c.responseCode; c.disconnect(); throw Http(code) }
+        if (c.responseCode != 200 || c.url.protocol != "https") { c.disconnect(); error("Reponse inattendue") }
         return c
     }
 
-    private fun get(url: String, token: String, accept: String): ByteArray {
-        val c = open(url, token, accept)
-        try { return c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
-    }
-
-    private fun download(a: Update.Available, token: String, f: File) {
-        val c = open(a.asset, token, "application/octet-stream")
+    private fun download(a: Update.Available, f: File) {
+        val c = open(a.m.file)
         val md = MessageDigest.getInstance("SHA-256")
         var n = 0L
         try {
@@ -142,8 +119,7 @@ class Updater(private val context: Context, private val store: Store) {
     }
 
     companion object {
-        const val REPO = "jeandemalet/minitransport"
-        const val TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new?name=Mini%20Transport&description=Mises%20a%20jour%20du%20jeu&contents=read"
+        const val FILES = "https://jeandemalet.fr/minitransport/releases/"
         var live: Updater? = null
     }
 }

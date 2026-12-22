@@ -1,0 +1,79 @@
+package com.demalet.minitransport
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE }
+
+/** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
+object Picto {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val p = Path().apply { fillType = Path.FillType.EVEN_ODD }
+    private fun box(l: Float, t: Float, r: Float, b: Float, k: Float) = p.addRoundRect(l, t, r, b, k, k, Path.Direction.CW)
+    private fun dot(x: Float, y: Float, r: Float) = p.addCircle(x, y, r, Path.Direction.CW)
+    private fun poly(vararg v: Float) { p.moveTo(v[0], v[1]); for (i in 2 until v.size step 2) p.lineTo(v[i], v[i + 1]); p.close() }
+
+    /** Silhouette d'avion, nez vers la droite. */
+    val PLANE = floatArrayOf(20f, 0f, 16f, -3f, 6f, -3.4f, -3f, -18f, -8f, -18f, -4f, -3.4f, -12f, -3f, -16f, -8f, -19f, -8f, -17f, 0f)
+
+    /** size : cote de la grille en pixels. */
+    fun draw(c: Canvas, s: Sign, x: Float, y: Float, size: Float, color: Int) {
+        fill.color = color; line.color = color
+        p.rewind(); p.fillType = Path.FillType.EVEN_ODD
+        c.save(); c.translate(x, y); c.scale(size / 24f, size / 24f)
+        when (s) {
+            // Vehicules : vus de cote sur rails, de face sur route.
+            Sign.TRAM -> {
+                box(-11f, -5f, 11f, 6f, 3f); for (i in -1..1) box(i * 6.4f - 2.2f, -2.4f, i * 6.4f + 2.2f, 1.6f, .8f)
+                c.drawLine(-4f, -9.4f, 4f, -9.4f, line); c.drawLine(0f, -9.4f, 0f, -5f, line)
+                dot(-6f, 8.6f, 1.7f); dot(6f, 8.6f, 1.7f)
+            }
+            Sign.WAGON -> {
+                box(-7f, -5f, 11f, 6f, 3f); for (i in 0..1) box(-4.2f + i * 7.4f, -2.4f, .8f + i * 7.4f, 1.6f, .8f)
+                c.drawLine(-11f, 3f, -7f, 3f, line); dot(-2.4f, 8.6f, 1.7f); dot(6.4f, 8.6f, 1.7f)
+            }
+            Sign.BUS -> {
+                box(-8f, -10f, 8f, 7.4f, 3.4f); box(-5.4f, -6.6f, 5.4f, .4f, 1.2f); dot(-4.4f, 3.9f, 1.3f); dot(4.4f, 3.9f, 1.3f)
+                box(-7f, 7.4f, -3.4f, 10.4f, 1f); box(3.4f, 7.4f, 7f, 10.4f, 1f)
+                c.drawLine(-10.6f, -4f, -10.6f, -1f, line); c.drawLine(10.6f, -4f, 10.6f, -1f, line)
+            }
+            Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }
+            Sign.METRO -> { c.drawCircle(0f, 0f, 9.6f, line); c.drawCircle(0f, 0f, 4.6f, line) }
+            Sign.HUB -> { c.drawCircle(0f, 0f, 9.6f, line); dot(0f, 0f, 5.4f) }
+            Sign.BRIDGE -> { c.drawLine(-11f, -3f, 11f, -3f, line); c.drawArc(-8f, 0f, 8f, 16f, 180f, 180f, false, line); c.drawLine(-11f, -3f, -11f, 8f, line); c.drawLine(11f, -3f, 11f, 8f, line) }
+            Sign.LINE -> dot(0f, 0f, 10f)
+            // Commandes.
+            Sign.PLAY -> poly(-6f, -8.5f, 9f, 0f, -6f, 8.5f)
+            Sign.CLOSE -> { c.drawLine(-6.5f, -6.5f, 6.5f, 6.5f, line); c.drawLine(6.5f, -6.5f, -6.5f, 6.5f, line) }
+            Sign.CHECK -> { c.drawLine(-7.5f, .5f, -2.5f, 5.5f, line); c.drawLine(-2.5f, 5.5f, 7.5f, -5.5f, line) }
+            Sign.UPDATE -> { c.drawLine(0f, -9f, 0f, 4f, line); c.drawLine(-5f, -1f, 0f, 4f, line); c.drawLine(5f, -1f, 0f, 4f, line); c.drawLine(-8f, 9f, 8f, 9f, line) }
+            Sign.HOME -> { poly(0f, -10f, 11f, -.5f, 8f, -.5f, 8f, 9f, -8f, 9f, -8f, -.5f, -11f, -.5f); box(-2.4f, 2.6f, 2.4f, 9f, .4f) }
+            Sign.GEAR -> {
+                for (i in 0 until 32) {
+                    val a = (i + .5f) * 2 * PI.toFloat() / 32; val r = if (i % 4 < 2) 10.4f else 7.6f
+                    if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r)
+                }
+                p.close(); dot(0f, 0f, 3.6f)
+            }
+            Sign.AGAIN -> { c.drawArc(-8f, -8f, 8f, 8f, -50f, 290f, false, line); poly(1.4f, -10.6f, 9.4f, -8.6f, 3.6f, -2.6f) }
+            Sign.DICE -> { box(-9f, -9f, 9f, 9f, 4f); for (i in -1..1) dot(i * 4.6f, i * 4.6f, 1.7f); dot(4.6f, -4.6f, 1.7f); dot(-4.6f, 4.6f, 1.7f) }
+            // Reglages et etats.
+            Sign.SOUND -> { poly(-10f, -3.5f, -6f, -3.5f, 0f, -8.5f, 0f, 8.5f, -6f, 3.5f, -10f, 3.5f); c.drawArc(-4f, -4.5f, 5f, 4.5f, -45f, 90f, false, line); c.drawArc(-7f, -9f, 10f, 9f, -45f, 90f, false, line) }
+            Sign.BUZZ -> { box(-4.5f, -9f, 4.5f, 9f, 2f); box(-2.3f, -6.4f, 2.3f, 4.4f, .6f); for (k in intArrayOf(-1, 1)) { c.drawLine(k * 7.6f, -4f, k * 7.6f, 4f, line); c.drawLine(k * 10.8f, -2f, k * 10.8f, 2f, line) } }
+            Sign.PEN -> { c.rotate(45f); poly(-2.6f, -10f, 2.6f, -10f, 2.6f, 4f, 0f, 10f, -2.6f, 4f); box(-2.6f, -7.4f, 2.6f, -5.8f, 0f) }
+            Sign.AUTO -> { c.drawCircle(0f, 0f, 8.6f, line); p.addArc(-8.6f, -8.6f, 8.6f, 8.6f, 90f, 180f) }
+            Sign.SUN -> { dot(0f, 0f, 4.6f); for (i in 0..7) { val a = i * PI.toFloat() / 4; c.drawLine(cos(a) * 7.8f, sin(a) * 7.8f, cos(a) * 10.2f, sin(a) * 10.2f, line) } }
+            Sign.MOON -> { p.addArc(-9f, -9f, 9f, 9f, 40f, 250f); p.arcTo(-4.6f, -11.4f, 10.6f, 3.8f, 230f, -160f, false); p.close() }
+            Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
+            Sign.STAR -> { for (i in 0 until 10) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val r = if (i % 2 == 0) 10f else 4.4f; if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r) }; p.close() }
+            Sign.DAY -> { c.drawCircle(0f, 0f, 8.6f, line); c.drawLine(0f, -4.6f, 0f, 0f, line); c.drawLine(0f, 0f, 3.4f, 2f, line) }
+        }
+        if (!p.isEmpty) c.drawPath(p, fill)
+        c.restore()
+    }
+}

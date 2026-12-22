@@ -5,18 +5,22 @@
 
 1. tests, puis APK release (R8, signe avec la cle hors depot ~/.signing/minitransport) ;
 2. commit, etiquette vX.Y.Z, push ;
-3. publication GitHub du depot prive avec l'APK et latest.json, relus ensuite. Le jeu lit
-   latest.json a son ouverture et propose l'installation.
+3. publication GitHub du depot prive avec l'APK et latest.json, relus ensuite ;
+4. site : l'APK puis minitransport/releases/latest.json, relus en ligne. Le jeu lit ce
+   manifeste a son ouverture et propose l'installation.
 
 Le jeton GitHub vient de Git (gestionnaire d'identifiants), il n'est jamais affiche.
+Les acces FTPS viennent de l'outil du site (Desktop/New Website/tools/publier.py).
 """
-import argparse, hashlib, json, os, re, subprocess, urllib.error, urllib.request
+import argparse, ftplib, hashlib, importlib.util, io, json, os, re, subprocess, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROPS = ROOT / 'gradle.properties'
 APK = ROOT / 'app/build/outputs/apk/release/app-release.apk'
 REPO = 'jeandemalet/minitransport'
+SITE_TOOL = Path.home() / 'Desktop/New Website/tools/publier.py'
+REMOTE = 'minitransport/releases'
 JAVA_HOME = Path.home() / '.jdks/jdk-17.0.21+9'
 APKSIGNER = Path(os.environ['LOCALAPPDATA']) / 'Android/Sdk/build-tools/34.0.0/apksigner.bat'
 ENV = dict(os.environ, JAVA_HOME=str(JAVA_HOME))
@@ -96,6 +100,47 @@ def publish(name, code, notes):
     print('GitHub :', last['html_url'])
 
 
+def publish_site(name, code, notes):
+    data = APK.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    apk = f'MiniTransport-{name}-{digest[:12]}.apk'
+    manifest = dict(version=name, versionCode=code, file=apk, sha256=digest, size=len(data), notes=notes or None)
+    spec = importlib.util.spec_from_file_location('publier', SITE_TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    ftp = tool.connect()
+    try:
+        for part in REMOTE.split('/'):
+            try:
+                ftp.cwd(part)
+            except ftplib.error_perm:
+                ftp.mkd(part)
+                ftp.cwd(part)
+        # L'APK d'abord, le manifeste ensuite : le jeu ne voit jamais une version incomplete.
+        for final, blob in ((apk, data), ('latest.json', json.dumps(manifest, ensure_ascii=False, indent=2).encode())):
+            tmp = 'envoi-' + uuid.uuid4().hex[:8] + '.part'
+            ftp.storbinary('STOR ' + tmp, io.BytesIO(blob), blocksize=262144)
+            back = io.BytesIO()
+            ftp.retrbinary('RETR ' + tmp, back.write, blocksize=262144)
+            if back.getvalue() != blob:
+                ftp.delete(tmp)
+                raise SystemExit(f'ARRET : {final} abime pendant l\'envoi')
+            ftp.rename(tmp, final)
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            pass
+    # Relecture par le meme chemin que le jeu.
+    base = f'https://jeandemalet.fr/{REMOTE}/'
+    def get(n):
+        with urllib.request.urlopen(urllib.request.Request(base + n, headers={'User-Agent': 'MiniTransport', 'Cache-Control': 'no-cache'}), timeout=300) as r:
+            return r.read()
+    if json.loads(get('latest.json?t=' + uuid.uuid4().hex)) != manifest or hashlib.sha256(get(apk)).hexdigest() != digest:
+        raise SystemExit('ERREUR : la version en ligne ne correspond pas')
+    print('Site :', base + apk)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--notes', default='')
@@ -118,6 +163,7 @@ def main():
     run('git', 'push', '-u', 'origin', 'main')
     run('git', 'push', 'origin', 'v' + name)
     publish(name, code, a.notes)
+    publish_site(name, code, a.notes)
     print(f'Mini Transport {name} ({code}) publiee.')
 
 
