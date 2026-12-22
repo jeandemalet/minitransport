@@ -137,6 +137,10 @@ class Conductor(private val synth: Synth) {
     private var chord = -1
     private var lastPad = -99f
     private val lastNote = HashMap<Int, Float>()
+    /** Temps laisse a l'image avant la note : court pour un pas, long pour une grue. */
+    var lead = .11f
+    /** Delai d'une grue : le temps d'aller chercher le conteneur. */
+    val haul = .5f
 
     private fun grid(div: Float = GRID): Float { val r = clock % div; return if (r < .012f) 0f else div - r }
     private fun tone(i: Int): Float {
@@ -186,18 +190,18 @@ class Conductor(private val synth: Synth) {
             }
             is Event.Board -> {
                 // Chaque voyageur qui monte ajoute un degre.
-                val d = soon(GRID / 2, .11f)
+                val d = soon(GRID / 2, lead)
                 synth.play(Timbre.CLIC, tone(e.seat % 6) + 24, .06f, pan(e.x), d)
                 synth.play(Timbre.BOIS, tone(e.seat % 6) + 24, .035f, pan(e.x), d)
                 return d
             }
             is Event.Delivered -> {
-                val d = soon(GRID / 2, .11f)
+                val d = soon(GRID / 2, lead)
                 synth.play(Timbre.VERRE, tone(2 + e.kind.ordinal % 4) + 24, .085f, pan(e.x), d)
                 return d
             }
             is Event.Change -> {
-                val d = soon(GRID / 2, .11f)
+                val d = soon(GRID / 2, lead)
                 synth.play(Timbre.CLIC, tone(1) + 12, .05f, pan(e.x), d)
                 return d
             }
@@ -225,14 +229,24 @@ class Conductor(private val synth: Synth) {
                 return d
             }
             is Event.Unlocked -> for (i in 0..7) synth.play(Timbre.VERRE, tone(i) + 12, .12f, delay = i * GRID / 2)
+            // Etoile : arpege qui monte d'autant plus haut que le rang, puis l'accord tenu.
+            is Event.Medal -> { for (i in 0..5 + e.rank) synth.play(Timbre.VERRE, tone(i) + 12, .12f, delay = i * GRID / 2); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .2f, delay = (6 + e.rank) * GRID / 2) }
             is Event.Milestone -> for (i in 0..5) synth.play(Timbre.CORDE, tone(i) + 12, .16f, delay = i * GRID / 2)
             is Event.Pin -> { val d = grid(GRID / 2); synth.play(Timbre.CLIC, tone(5) + 12, .03f, pan(e.x), d); return d }
-            is Event.Picked -> { val d = soon(GRID / 2, .11f); synth.play(Timbre.CORDE, tone(3) + 24, .07f, pan(e.x), d); return d }
+            is Event.Picked -> { val d = soon(GRID / 2, lead); synth.play(Timbre.CORDE, tone(3) + 24, .07f, pan(e.x), d); return d }
             is Event.NewHouse -> { val d = grid(GRID / 2); synth.play(Timbre.BOIS, tone(2) + 12, .11f, pan(e.x), d); return d }
             is Event.NewShop -> { val d = grid(); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(i * 2) + 12, .12f, pan(e.x), d + i * GRID / 2); return d }
             // Corne de brume : deux notes graves tenues.
             // Carillon de quai, tres discret.
             is Event.Chime -> { val d = grid(GRID / 2); for (i in 0..2) synth.play(Timbre.VERRE, tone(4 - 2 * i) + 12, .05f, pan(e.x), d + i * GRID / 2); return d }
+            // Le conteneur quitte sa pile : declic d'accroche. Il se pose : choc sourd et note.
+            is Event.Lift -> {
+                val d = soon(GRID / 2, haul)
+                synth.play(Timbre.CLIC, tone(1), .05f, pan(e.x), d * .3f)
+                synth.play(Timbre.BOIS, tone(e.seat % 5), .09f, pan(e.x), d)
+                synth.play(Timbre.CLIC, tone(0), .07f, pan(e.x), d)
+                return d
+            }
             is Event.Horn -> { val d = grid(); for (i in 0..1) synth.play(Timbre.FEUTRE, tone(0) - 12 + 7 * i, .16f, pan(e.x), d + i * .05f, 2.2f); return d }
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(4 - i) + 24, .15f, pan(e.x), i * .13f)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)

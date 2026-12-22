@@ -8,13 +8,14 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
     Gift.TERMINAL -> Sign.TERMINAL; Gift.AVION -> Sign.PLANE; Gift.FERRY -> Sign.FERRY
     Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
     Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
+    Gift.CAMION -> Sign.TRUCK; Gift.GRUE -> Sign.CRANE; Gift.CARGO -> Sign.CARGO
 }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
@@ -55,6 +56,13 @@ object Picto {
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
             // Shinkansen de profil : long nez effile, bandeau de fenetres, voie.
             Sign.BULLET -> { p.moveTo(-12f, -5.6f); p.lineTo(-1f, -5.6f); p.quadTo(5.6f, -5.2f, 9f, -.6f); p.quadTo(12.4f, 2.4f, 12f, 4.6f); p.lineTo(-12f, 4.6f); p.close(); for (i in 0..2) box(-10.4f + i * 3.8f, -3f, -7.8f + i * 3.8f, -.4f, .5f); poly(1.6f, -3.2f, 4.6f, -.4f, 1.6f, -.4f); c.drawLine(-11f, 8.4f, 11f, 8.4f, line) }
+            // Camion porte-conteneur de profil.
+            Sign.TRUCK -> { box(-12f, -6.4f, 3.4f, 3.6f, .8f); for (i in 0..2) box(-9.6f + i * 4.2f, -4.2f, -8.2f + i * 4.2f, 1.4f, .3f); poly(4.8f, -4f, 9f, -4f, 12f, .6f, 12f, 5f, 4.8f, 5f); poly(6.4f, -2.4f, 8.2f, -2.4f, 10.2f, .8f, 6.4f, .8f); box(-12f, 4.4f, 4f, 5.6f, 0f); c.drawPath(p, fill); p.rewind(); dot(-7.4f, 7f, 2.5f); dot(-1.4f, 7f, 2.5f); dot(8f, 7f, 2.5f) }
+            // Portique de quai : pieds, fleche, cable et son conteneur.
+            Sign.CRANE -> { c.drawLine(-7f, -6f, -7f, 10f, line); c.drawLine(-1f, -6f, -1f, 10f, line); c.drawLine(-7f, 3f, -1f, 3f, line); c.drawLine(-11f, -6f, 11.4f, -6f, line); c.drawLine(-4f, -10.6f, 10.6f, -6f, line); c.drawLine(-4f, -10.6f, -7f, -6f, line); c.drawLine(7f, -6f, 7f, -1f, line); box(3f, -1f, 11.4f, 4.4f, .6f) }
+            Sign.CARGO -> { poly(-12f, 3f, 12f, 3f, 9f, 9.6f, -10f, 9.6f); box(-11f, -9.6f, -7.4f, 2f, .4f); for (i in 0..2) { box(-6f + i * 5.2f, -1.8f, -1.6f + i * 5.2f, 2f, .3f); if (i < 2) box(-6f + i * 5.2f, -6.4f, -1.6f + i * 5.2f, -2.6f, .3f) } }
+            // Entrepot : large toit, grande porte a lames.
+            Sign.DEPOT -> { poly(-12f, -3.4f, 0f, -10f, 12f, -3.4f, 12f, 9.6f, -12f, 9.6f); box(-7.4f, -.6f, 7.4f, 9.6f, .4f); c.drawPath(p, fill); p.rewind(); for (i in 0..2) box(-6f, 1.2f + i * 3f, 6f, 2.8f + i * 3f, .3f) }
             // Cabine suspendue a son cable.
             Sign.CABLE -> { c.drawLine(-11f, -7f, 11f, -10.4f, line); c.drawLine(0f, -8.6f, 0f, -3f, line); box(-8f, -3.4f, 8f, 9.6f, 2.8f); box(-5.8f, -.8f, -.9f, 3.8f, .8f); box(.9f, -.8f, 5.8f, 3.8f, .8f) }
             Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
@@ -95,6 +103,7 @@ object Picto {
             Sign.SUN -> { dot(0f, 0f, 4.6f); for (i in 0..7) { val a = i * PI.toFloat() / 4; c.drawLine(cos(a) * 7.8f, sin(a) * 7.8f, cos(a) * 10.2f, sin(a) * 10.2f, line) } }
             Sign.MOON -> { p.addArc(-9f, -9f, 9f, 9f, 40f, 250f); p.arcTo(-4.6f, -11.4f, 10.6f, 3.8f, 230f, -160f, false); p.close() }
             Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
+            Sign.CROWN -> { poly(-10f, 8f, -11f, -5f, -5f, 0f, 0f, -9f, 5f, 0f, 11f, -5f, 10f, 8f) }
             Sign.STAR -> { for (i in 0 until 10) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val r = if (i % 2 == 0) 10f else 4.4f; if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r) }; p.close() }
             Sign.DAY -> { c.drawCircle(0f, 0f, 8.6f, line); c.drawLine(0f, -4.6f, 0f, 0f, line); c.drawLine(0f, 0f, 3.4f, 2f, line) }
         }

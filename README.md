@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en deux jeux séparés : les **rails** (tracer des lignes entre des stations) et les **routes** (relier des maisons aux bâtiments de leur couleur). Jeu original du genre « construction de réseau » : villes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (décharger des navires et relier quais et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -13,19 +13,33 @@ Jeu Android de réseau de transport, en deux jeux séparés : les **rails** (tra
 
 ## Routes
 
+- Une seule entrée par maison et par bâtiment ; jamais un angle droit avec sa diagonale, ni deux diagonales en croix (`Sim.addRoad`).
 - Le doigt trace, la pastille de route passe à la gomme. Ponts sur l'eau et tunnels sous les collines sont comptés par ouvrage.
 - Autoroute : tendue entre deux points, par-dessus tout ; ses bouts se reprennent. Rond-point et feu tricolore se posent sur un carrefour.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
 
+## Port
+
+- Des navires, petits puis gros, accostent aux quais. Les grues déchargent leurs conteneurs, puis les chargent de ce que les usines exportent.
+- Trains et camions relient quais et usines ; chaque conteneur porte le signe de sa destination. Une grue de plus accélère un quai.
+- Rives et quais : `Shore` et `PORTS` (`Maps.kt`). Navires et objectifs : `Harbor.kt`. Animation des grues : `Cranes.kt`.
+
 ## Parties
 
-- Seize villes, relief et départ tirés au sort (`Maps.kt`). L'accueil est un plan : villes de gauche à droite, rails en haut, routes en bas. La somme des records des deux jeux ouvre les villes.
+- Seize villes et seize ports réels (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et le port.
+- Trois étoiles par ville et par jeu (`goals`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
 ## Équilibre
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
+
+Chaque port est joué de même, et `portsAreSafe` vérifie qu'aucun navire n'en aborde un autre.
+
+## Sources des cartes
+
+Rives relevées sur ESA WorldCover 2021 : © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0.
 
 ## Son et animations
 

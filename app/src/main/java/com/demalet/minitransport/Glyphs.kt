@@ -21,6 +21,7 @@ object Glyphs {
         Place.ETOILE to ring(10, 1.22f) { if (it % 2 == 0) 1f else .48f },
         Place.PENTAGONE to ring(5, 1.08f).map { V2(it.x, it.y + .06f) },
         Place.DEMI to (0..24).map { val a = PI * it / 24; V2((cos(a) * 1.1).toFloat(), (sin(a) * 1.1 - .5).toFloat()) },
+        Place.QUAI to ring(6, 1.06f, 0f),
     )
     fun of(k: Place) = shapes.getValue(k)
 }

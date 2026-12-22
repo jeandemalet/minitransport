@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -152,7 +154,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun play(state: GameState) {
-        game.start(Sim(state))
+        game.start(Sim(state)); deal = fresh()
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
     }
 
@@ -294,7 +296,7 @@ class MainActivity : ComponentActivity() {
         s.state.fleet.firstOrNull()?.let { s.addWagon(it); s.addWagon(it) }
     }
     /** La meme vitrine pour les routes : trois couleurs, leurs maisons, une autoroute. */
-    private fun suburb(id: String, seed: Long): Sim = Sim(id, seed, road = true).also { s ->
+    private fun suburb(id: String, seed: Long): Sim = Sim.of(Game.ROAD, id, seed).also { s ->
         s.state.run { bridges = 99; tunnels = 99; roadStock = 900; highwayStock = 1; time = Sim.DAY * 2.2f; day = 4 }
         var n = 0
         while ((s.state.houses.size < 12 || s.state.shops.size < 3) && n++ < 60) { s.state.nextHouse = 0f; s.step(.02f) }
@@ -302,38 +304,76 @@ class MainActivity : ComponentActivity() {
         s.state.houses.maxByOrNull { h -> s.state.shops.filter { it.color == h.color }.minOfOrNull { it.pos.dist(h.pos) } ?: 0f }?.let { h -> s.state.shops.firstOrNull { it.color == h.color }?.let { s.addHighway(h.cell, it.cell) } }
     }
 
+    /** Vitrine du port : deux trains, une route, des navires dont le premier est deja a quai. */
+    private fun haven(id: String, seed: Long): Sim = Sim.of(Game.PORT, id, seed).also { s ->
+        s.state.run { bridges = 99; lines = 3; trams = 5; wagons = 4; routes = 1; cranes = 1; time = Sim.DAY * 2.2f; day = 6 }
+        var n = 0
+        while (s.state.stations.size < 7 && n++ < 60) { s.state.nextStation = 0f; s.step(.02f) }
+        val docks = s.docks(); val left = s.state.stations.filter { it.kind != Place.QUAI }.toMutableList()
+        for (d in docks) { var end = d; var l: Line? = null
+            repeat(2) { val b = left.minByOrNull { it.pos.dist(end.pos) } ?: return@repeat; left -= b; if (l == null) l = s.open(end.id, b.id) else s.extend(l!!, true, b.id); end = b }
+            l?.let { x -> s.state.fleet.firstOrNull { it.line == x.id }?.let { s.addWagon(it) } } }
+        val f = s.state.stations.filter { it.kind != Place.QUAI }
+        if (f.size > 1) f.flatMap { a -> f.filter { it.id > a.id }.map { a to it } }.filter { (a, b) -> s.state.network.none { a.id in it.stops && b.id in it.stops } }.minByOrNull { (a, b) -> a.pos.dist(b.pos) }?.let { (a, b) -> s.open(a.id, b.id, TRUCKS) }
+        docks.firstOrNull()?.let { s.addCrane(it); it.nextShip = 0f }
+        n = 0
+        while (s.state.ships.none { it.phase == 1 } && n++ < 2500) { s.state.nextStation = 99f; s.state.time = Sim.DAY * 2.2f; s.state.stations.forEach { it.overload = 0f }; s.step(.02f) }
+        s.events.clear()
+    }
+
+    /** Vitrines deja construites : revenir sur une ville ou changer d'etage ne la fait jamais disparaitre. */
+    private val towns = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<Sim>>(32, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<Sim>>) = size > 18 }
+    private val studio = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private fun town(g: Game, i: Int, seed: Long) = cities(g)[i].id.let { id -> towns.getOrPut("$g $id $seed") { studio.async { when (g) { Game.RAIL -> postcard(id, seed); Game.ROAD -> suburb(id, seed); Game.PORT -> haven(id, seed) } } } }
+    private fun fresh() = System.nanoTime() % 1_000_000_007L
+    private var deal = fresh()
+
     /** Hauteur de la ligne dans chaque ville, en part d'ecran : elle monte et descend d'une ville a l'autre. */
     private fun level(i: Int, upright: Boolean) = if (upright) floatArrayOf(.80f, .735f, .825f, .75f, .81f, .73f)[i.mod(6)] else floatArrayOf(.72f, .62f, .74f, .64f, .73f, .60f)[i.mod(6)]
 
     @Composable private fun Home() {
         val scope = rememberCoroutineScope()
-        val saved = remember { listOf(false, true).associateWith { store.load(it) } }
+        val saved = remember { Game.entries.associateWith { store.load(it) } }
         val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp }
-        // Chaque retour a l'accueil retire les cartes au sort : celle qu'on voit est celle qu'on joue.
-        val draw = remember { System.nanoTime() % 1_000_000_007L }
+        // Chaque partie lancee retire les cartes au sort : celle qu'on voit est celle qu'on joue.
+        val draw = remember { deal }
         val total = remember { store.total() }
-        val pager = rememberPagerState(CITIES.indexOfFirst { it.id == (saved[store.road]?.city) }.coerceAtLeast(0)) { CITIES.size }
-        // 0 : les rails, en haut ; 1 : les routes, en bas.
-        val mode = remember { Animatable(if (store.road) 1f else 0f) }
-        fun go(road: Boolean) { store.road = road; scope.launch { mode.animateTo(if (road) 1f else 0f, spring(.85f, 170f)) } }
+        val pager = rememberPagerState(cities(store.game).indexOfFirst { it.id == (saved[store.game]?.city) }.coerceAtLeast(0)) { CITIES.size }
+        // Trois etages : rails, routes, port. On glisse vers le haut ou le bas pour en changer.
+        val mode = remember { Animatable(store.game.ordinal.toFloat()) }
+        fun go(k: Int) { val g = Game.entries[k.coerceIn(0, 2)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
+        // Les voisines se preparent d'avance, a cote puis au-dessus et au-dessous.
+        LaunchedEffect(Unit) { snapshotFlow { pager.targetPage to kotlin.math.round(mode.targetValue).toInt().coerceIn(0, 2) }.collect { (i, k) ->
+            town(Game.entries[k], i, draw)
+            for (j in listOf(i + 1, i - 1)) if (j in CITIES.indices) town(Game.entries[k], j, draw)
+            for (g in Game.entries) town(g, i, draw)
+        } }
         val wire = wire.current
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().pointerInput(Unit) {
-            var from = 0f
-            detectVerticalDragGestures(onDragStart = { from = mode.value }, onDragCancel = { go(mode.value > .5f) },
-                onDragEnd = { go(if (mode.value - from > .12f) true else if (from - mode.value > .12f) false else from > .5f) }) { c, d -> c.consume(); scope.launch { mode.snapTo((mode.value - d / size.height).coerceIn(0f, 1f)) } }
+            var from = 0f; val v = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            // Un geste bref suffit : c'est l'elan qui decide, sinon la distance.
+            detectVerticalDragGestures(onDragStart = { from = kotlin.math.round(mode.value); v.resetTracking() }, onDragCancel = { go(kotlin.math.round(mode.value).toInt()) },
+                onDragEnd = { val fling = -v.calculateVelocity().y / size.height; val d = mode.value - from
+                    go((from + if (d > .14f || fling > .6f && d > .01f) 1 else if (d < -.14f || fling < -.6f && d < -.01f) -1 else 0).toInt()) }) { c, d ->
+                c.consume(); v.addPosition(c.uptimeMillis, c.position)
+                // Au bout de la course, la carte resiste.
+                val x = mode.value - d / size.height * if (mode.value < 0f || mode.value > 2f) .3f else 1f
+                scope.launch { mode.snapTo(x.coerceIn(-.12f, 2.12f)) }
+            }
         }) {
             val high = maxHeight
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0) { i ->
                 Box(Modifier.fillMaxSize().clipToBounds()) {
-                    for (road in listOf(false, true)) {
-                        val near by remember { derivedStateOf { if (road) mode.value > .001f else mode.value < .999f } }
-                        if (near) Box(Modifier.fillMaxSize().graphicsLayer { translationY = ((if (road) 1f else 0f) - mode.value) * size.height }) {
-                            City(i, road, draw, upright, high, total, saved[road], pager.currentPage == i && store.road == road, { (pager.currentPage - i) + pager.currentPageOffsetFraction }, if (pager.currentPage == i && (mode.targetValue > .5f) == road) wire else { {} }) { go(!road) }
+                    for (game in Game.entries) key(game) {
+                        val k = game.ordinal
+                        val near by remember { derivedStateOf { abs(mode.value - k) < .999f } }
+                        if (near) Box(Modifier.fillMaxSize().graphicsLayer { translationY = (k - mode.value) * size.height }.clipToBounds()) {
+                            City(i, game, draw, upright, high, total, saved[game], pager.currentPage == i && store.game == game, { (pager.currentPage - i) + pager.currentPageOffsetFraction }, if (pager.currentPage == i && kotlin.math.round(mode.targetValue).toInt() == k) wire else { {} }) { go(it) }
                         }
                     }
                 }
             }
-            Text(if (upright) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = 1f - mode.value }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
+            Text(if (upright) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 UpdateButton()
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
@@ -342,18 +382,24 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Une ville : sa carte vivante, son nom, et la ligne qui traverse tout le plan avec ses arrets. */
-    @Composable private fun City(i: Int, road: Boolean, seed: Long, upright: Boolean, high: Dp, total: Int, saved: GameState?, live: Boolean, drift: () -> Float, wire: DrawScope.() -> Unit, flip: () -> Unit) {
-        val c = CITIES[i]
-        val open = total >= c.unlock
-        val best = store.best(c.id, road)
+    @Composable private fun City(i: Int, game: Game, seed: Long, upright: Boolean, high: Dp, total: Int, saved: GameState?, live: Boolean, drift: () -> Float, wire: DrawScope.() -> Unit, flip: (Int) -> Unit) {
+        val c = cities(game)[i]; val road = game == Game.ROAD
+        // Le jeu s'ouvre d'abord, puis ses villes, avec les memes voyageurs.
+        val allowed = remember { store.opened(game) }
+        val open = total >= c.unlock && allowed
+        val lack = maxOf(c.unlock, if (allowed) 0 else game.need) - total
+        val best = store.best(c.id, game)
         val mine = saved?.takeIf { it.city == c.id }
-        val col = hue((i + if (road) 3 else 0) % TRAMS)
+        val col = hue((i + 3 * game.ordinal) % TRAMS)
         val y = high * level(i, upright)
         val big = if (upright) 120.dp else 92.dp; val small = if (upright) 72.dp else 62.dp; val swap = if (upright) 58.dp else 46.dp
         // La vitrine se construit hors du fil d'affichage, puis apparait : le glissement d'une ville a l'autre reste fluide.
-        val sim by produceState<Sim?>(null) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { if (road) suburb(c.id, seed) else postcard(c.id, seed) } }
+        val job = town(game, i, seed)
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val sim by produceState(if (job.isCompleted) job.getCompleted() else null, job) { value = job.await() }
         val seen by animateFloatAsState(if (sim == null) 0f else if (open) 1f else .25f, tween(if (still) 0 else 320), label = "")
         val night = dark
+        Box(Modifier.fillMaxSize().background(Color(if (night) c.colors.groundNight else c.colors.groundDay)))
         sim?.let { town -> AndroidView({ x -> GameView(x, store, synth, demo = true).also { it.dark = night; it.start(town) } }, Modifier.fillMaxSize().graphicsLayer { alpha = seen }) { it.dark = night } }
         val run by if (still) remember { mutableFloatStateOf(-1f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(6200, easing = LinearEasing)), label = "")
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
@@ -365,15 +411,31 @@ class MainActivity : ComponentActivity() {
             val pts = listOf(V2(-40 * u, m + a + 40 * u * kotlin.math.sign(a)), V2(abs(a), m), V2(w - abs(b), m), V2(w + 40 * u, m + b + 40 * u * kotlin.math.sign(b)))
             val way = Track(rounded(pts, false, minOf(46 * u, 1.3f * (listOf(abs(a), abs(b)).filter { it > 0f }.minOrNull() ?: 46f))))
             fun line(p: List<V2>, col: Color, k: Float, fx: androidx.compose.ui.graphics.PathEffect? = null) = drawPath(Path().apply { p.forEachIndexed { n, v -> if (n == 0) moveTo(v.x, v.y) else lineTo(v.x, v.y) } }, col, style = Stroke(k * u, join = StrokeJoin.Round, pathEffect = fx))
-            // Correspondance entre les deux jeux, du bas des rails au haut des routes.
+            // Correspondances entre les jeux, d'un etage a l'autre.
             val x = w / 2
-            if (!road) line(listOf(V2(x, m), V2(x, size.height)), Ink, 12f)
-            else line(listOf(V2(x, -2f), V2(x, (if (upright) 76.dp else 46.dp).toPx())), Ink, 12f)
+            if (game != Game.PORT) line(listOf(V2(x, m), V2(x, size.height + 2f)), Ink, 12f)
+            if (game != Game.RAIL) line(listOf(V2(x, -2f), V2(x, (if (upright) 76.dp else 46.dp).toPx())), Ink, 12f)
             if (road) {
                 val edge = if (night) Color(0xFF14161A) else Color(0xFF9A968F)
                 line(way.pts, edge, 34f); line(way.pts, if (night) Color(0xFF565B66) else Color.White, 29f)
                 line(way.pts, edge, 2.4f, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(11 * u, 11 * u)))
+            } else if (game == Game.PORT) {
+                // Chenal : eau entre deux quais, clapot qui file.
+                val sea = lerp(hue(SEA), if (night) Color.Black else Cream, if (night) .35f else .3f)
+                line(way.pts, Ink, 46f); line(way.pts, sea, 37f)
+                line(way.pts, Cream.copy(alpha = .4f), 2f, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9 * u, 26 * u), run * -210 * u))
             } else line(way.pts, Ink, 12f)
+            /** Porte-conteneurs vu d'en haut, proue pointue. */
+            fun ship(s: Float, half: Float, tall: Float, coat: Color, n: Int) {
+                if (s < -half * u || s > way.length + half * u) return
+                val o = way.at(s.coerceIn(0f, way.length)); val d = way.dir(s.coerceIn(0f, way.length))
+                rotate(Math.toDegrees(atan2(d.y, d.x).toDouble()).toFloat(), Offset(o.x, o.y)) {
+                    fun hull(k: Float) = Path().apply { val h = (half - k) * u; val b = (tall - k) * u; moveTo(o.x - h, o.y - b); lineTo(o.x + h * .55f, o.y - b); quadraticTo(o.x + h * .9f, o.y - b * .7f, o.x + h, o.y); quadraticTo(o.x + h * .9f, o.y + b * .7f, o.x + h * .55f, o.y + b); lineTo(o.x - h, o.y + b); close() }
+                    drawPath(hull(0f), coat)
+                    drawRoundRect(Cream, Offset(o.x - (half - 5) * u, o.y - (tall - 4) * u), androidx.compose.ui.geometry.Size(5 * u, 2 * (tall - 4) * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
+                    for (q in 0 until n) drawRoundRect(hue(intArrayOf(0, 2, 4)[q % 3]), Offset(o.x + (-half + 14 + q * 15) * u, o.y - (tall - 4) * u), androidx.compose.ui.geometry.Size(13 * u, 2 * (tall - 4) * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
+                }
+            }
             fun car(s: Float, half: Float, tall: Float, hue: Color, nose: Boolean, side: Float = 0f, back: Boolean = false) {
                 if (s < 0f || s > way.length) return
                 val q = way.at(s); val d = way.dir(s) * if (back) -1f else 1f; val o = q + d.perp() * (side * u)
@@ -384,16 +446,18 @@ class MainActivity : ComponentActivity() {
                     else drawRoundRect(Cream, Offset(o.x - (half - 3.5f) * u, o.y - (tall - 3.5f) * u), androidx.compose.ui.geometry.Size(2 * (half - 3.5f) * u, 2 * (tall - 3.5f) * u), androidx.compose.ui.geometry.CornerRadius(2 * u))
                 }
             }
-            if (run >= 0f) if (road) for (n in 0..4) { val z = ((run + n * .23f) % 1f) * way.length; car(if (n % 2 == 0) z else way.length - z, 11f, 5.6f, hue(n), true, 7.4f, n % 2 == 1) }
+            if (run >= 0f) if (game == Game.PORT) { val z = run * (way.length + 300 * u) - 60 * u; ship(z, 42f, 12f, Dark, 3); ship(z - 124 * u, 25f, 9f, Dark, 1) }
+            else if (road) for (n in 0..4) { val z = ((run + n * .23f) % 1f) * way.length; car(if (n % 2 == 0) z else way.length - z, 11f, 5.6f, hue(n), true, 7.4f, n % 2 == 1) }
                 else { val z = run * (way.length + 160 * u); car(z, 21f, 11f, col, true); for (n in 1..2) car(z - n * 45 * u, 20f, 11f, col, false) }
         }
         // Le nom se pose autrement dans chaque ville, et glisse un peu moins vite que la carte.
         val side = if (!upright) 0 else i % 3
         Column(Modifier.fillMaxWidth().height(y - big / 2).graphicsLayer { translationX = drift() * size.width * .35f }.padding(horizontal = 22.dp).padding(bottom = if (upright) 6.dp else 0.dp),
             Arrangement.Bottom, if (side == 0) Alignment.Start else if (side == 1) Alignment.End else Alignment.CenterHorizontally) {
-            Text(c.name, fontSize = (if (!upright) 44 else if (c.name.length > 10) 46 else 52).sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
+            Text(c.name, fontSize = (if (!upright) 44 else if (c.name.length > 14) 38 else if (c.name.length > 10) 46 else 52).sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
             Row(Modifier.height(28.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-                if (!open || best > 0) { Icon(if (open) Sign.STAR else Sign.LOCK, 22.dp, Ink); Text("${if (open) best else c.unlock - total}", fontSize = 22.sp, fontFamily = Heavy) }
+                if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
+                else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy) }
             }
         }
         val plain = if (night) Paper else Cream
@@ -401,15 +465,21 @@ class MainActivity : ComponentActivity() {
             if (!open) Stop(Sign.LOCK, "Ville fermée", big * .8f, plain, Ink, Ink, 50, port = false) {}
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
-                Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, road) ?: Sim(c.id, seed, free = true, road = road).state) }
-                Stop(Sign.PLAY, if (mine != null) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(mine ?: Sim(c.id, seed, road = road).state) }
-                if (mine != null) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim(c.id, seed, road = road).state) } else Spacer(Modifier.width(small))
+                Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
+                Stop(Sign.PLAY, if (mine != null) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(mine ?: Sim.of(game, c.id, seed).state) }
+                if (mine != null) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed).state) } else Spacer(Modifier.width(small))
             }
         }
-        Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp), if (road) Alignment.TopCenter else Alignment.BottomCenter) {
-            Stop(if (road) Sign.TRAM else Sign.CAR, if (road) "Vers les rails" else "Vers les routes", swap, Ink, Paper, note = if (road) 69 else 57, go = flip)
+        Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp)) {
+            @Composable fun to(k: Int, at: Alignment) = Box(Modifier.align(at)) { Stop(face(Game.entries[k]), names[k], swap, Ink, Paper, note = 57 + 6 * k, port = false) { flip(k) } }
+            if (game != Game.RAIL) to(game.ordinal - 1, Alignment.TopCenter)
+            if (game != Game.PORT) to(game.ordinal + 1, Alignment.BottomCenter)
         }
     }
+    private val names = listOf("Vers les rails", "Vers les routes", "Vers le port")
+    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.CARGO }
+    /** Trois etoiles, pleines quand elles sont gagnees. */
+    @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) hue(2) else off) }
 
     /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
     @Composable private fun UpdateButton(always: Boolean = false) {
@@ -484,6 +554,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Gifts() {
         val s = game.sim ?: return
+        fun title(g: Gift) = if (g == Gift.POLE && s.state.port) "Entrepôt" else g.title
+        fun face(g: Gift) = if (g == Gift.POLE && s.state.port) Sign.DEPOT else sign(g)
         // Telephone couche : tout tient en hauteur.
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         val big = if (wide) 100.dp else 136.dp
@@ -507,36 +579,45 @@ class MainActivity : ComponentActivity() {
             Rail(Cream, Dark, big + 4.dp) {
                 s.state.gifts.forEachIndexed { i, g ->
                     Box(Modifier.enter(entrance(Conductor.GRID * (3 + 2 * i) + synth.latency), .3f)) {
-                        Stop(sign(g), g.title, big, tint = when (g) {
+                        Stop(face(g), title(g), big, tint = when (g) {
                             Gift.LIGNE -> hue(s.state.lines.coerceAtMost(TRAMS - 1))
                             Gift.METRO -> hue(TRAMS + s.state.metros.coerceIn(0, METROS - 1))
                             Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
+                            Gift.CAMION -> hue(TRUCKS + s.state.routes.coerceIn(0, ROUTES - 1))
                             else -> Dark
                         }, note = 65 + 4 * i) { s.choose(g); show(Panel.NONE) }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
     }
 
     @Composable private fun Over() {
         val s = game.sim ?: return
+        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         Stage(Alignment.End) {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }
             LaunchedEffect(Unit) { n.animateTo(s.state.delivered.toFloat(), tween(1300, easing = FastOutSlowInEasing)) }
-            Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = 112.sp, lineHeight = 116.sp, fontFamily = Heavy, color = Cream)
+            Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
+            // Les etoiles gagnees tombent une a une pendant que le compte monte.
+            if (!s.state.free) Row(Modifier.padding(horizontal = 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city).forEachIndexed { i, g ->
+                val won = s.state.delivered >= g
+                Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } } }
+            // Un jeu vient de s'ouvrir : il s'annonce.
+            val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
+            if (fresh != null) Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(face(fresh), 48.dp, hue(2)); Text(if (fresh == Game.ROAD) "Routes" else "Port", fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
             Row(Modifier.enter(entrance(1.2f)).padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
-                Icon(Sign.STAR, 30.dp, Cream); Text("${store.best(s.state.city, s.state.road)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
+                Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state.city, s.state.game)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))
                 Icon(Sign.DAY, 30.dp, Cream); Text("${s.state.day + 1}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
             }
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(if (wide) 8.dp else 36.dp))
             Rail(Cream, Dark, 128.dp) {
                 Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { show(Panel.HOME) }
-                Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L, road = s.state.road).state) }
-                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim(s.state.city, System.nanoTime() % 1_000_000_007L, s.state.layout, road = s.state.road).state) }
+                Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L).state) }
+                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.seed, s.state.layout).state) }
             }
         }
     }

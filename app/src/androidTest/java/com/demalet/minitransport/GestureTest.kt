@@ -38,7 +38,7 @@ class GestureTest {
 
     @Test fun gestures() {
         scene { act ->
-            ui(act) { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9 }) }
+            ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.bridges = 9 }) }
             Thread.sleep(2500)
             ui(act) { a ->
                 // L'image attend le son : le retard de la sortie audio est mesure, pas suppose.
@@ -104,7 +104,7 @@ class GestureTest {
     @Test fun otherModes() {
         scene { act ->
             ui(act) { a ->
-                val s = Sim("rocval", 5)
+                val s = Sim("londres", 5)
                 s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f)
                 s.state.stations += Station(901, Place.ETOILE, 1300f, 440f, 0f)
                 s.state.stations += Station(902, Place.CROIX, 800f, 130f, 0f)
@@ -152,7 +152,7 @@ class GestureTest {
     /** Shinkansen et telepherique : choisir la pastille, puis relier ; hors de portee, rien ne s'ouvre. */
     @Test fun specials() = scene { act ->
         ui(act) { a ->
-            val s = Sim("rocval", 5)
+            val s = Sim("londres", 5)
             s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f); s.state.stations += Station(901, Place.ETOILE, 1300f, 440f, 0f); s.state.stations += Station(902, Place.CROIX, 1300f, 640f, 0f)
             s.state.bullets = 1; s.state.cables = 1; s.state.bridges = 9; s.state.nextStation = 1e9f; s.state.time = Sim.DAY * 9; s.state.day = 9
             a.game.start(s)
@@ -181,16 +181,42 @@ class GestureTest {
     }
 
     /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
+    /** Port : tracer une voie, poser une seconde grue, ouvrir une route de camions. */
+    @Test fun harbour() = scene { act ->
+        ui(act) { a ->
+            val s = Sim.of(Game.PORT, "p_kobe", 5)
+            s.state.routes = 1; s.state.cranes = 1; s.state.nextStation = 1e9f; s.state.day = 3
+            a.game.start(s)
+        }
+        Thread.sleep(6000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val n = s.state.stations
+            fun at(x: Station) = v.cam.sx(x.pos) to v.cam.sy(x.pos)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(n[0]), at(n[1])))
+            assertEquals("la voie s'ouvre", 1, s.state.network.size)
+            assertEquals("une rame comme au metro", 0, s.state.fleet.single().wagons)
+            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.GRUE), at(n[0])))
+            assertEquals("la grue est posee", 2, n[0].cranes)
+            val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
+            fun f(o: Any, k: String) = o.javaClass.getDeclaredField(k).apply { isAccessible = true }.get(o)
+            val o = list.first { f(it!!, "kind") == null && f(it, "line") == TRUCKS }!!
+            stroke(v, TOOL_TYPE_FINGER, listOf(f(o, "x") as Float to f(o, "y") as Float))
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(n[1]), at(n[2])))
+            assertEquals("la route s'ouvre", 3, s.state.fleet.count { it.line == TRUCKS })
+            v.speed = 1
+        }
+        Thread.sleep(1500)
+    }
     @Test fun town() {
         scene { act ->
             var h = 0; var b = 0
             ui(act) { a ->
-                val s = Sim("brisemer", 5, road = true).apply { state.nextHouse = 1e9f; state.roadStock = 60; state.bridges = 9; state.highwayStock = 1; state.roundStock = 1; state.lightStock = 1
+                val s = Sim("bordeaux", 5, road = true).apply { state.nextHouse = 1e9f; state.roadStock = 60; state.bridges = 9; state.highwayStock = 1; state.roundStock = 1; state.lightStock = 1
                     state.shops.clear(); state.houses.clear(); state.cars.clear() }
                 val c = s.land.center
                 // Emplacement libre et au sec autour du centre.
-                search@ for (y in -4..4) for (x in -6..2) { val p = V2(c.x + x * 40f, c.y + y * 40f)
-                    if ((0..7).all { k -> (-2..2).all { l -> !s.land.water(p + V2(k * 40f, l * 40f), 30f) } }) { h = Cell.of(p); b = Cell.of(p + V2(200f, 0f)); break@search } }
+                search@ for (y in -4..4) for (x in -14..6) { val p = V2(c.x + x * 40f, c.y + y * 40f)
+                    if ((0..9).all { k -> (-2..2).all { l -> !s.land.water(p + V2(k * 40f, l * 40f), 30f) } }) { h = Cell.of(p); b = Cell.of(p + V2(280f, 0f)); break@search } }
                 assertTrue("place trouvee", h > 0)
                 s.state.shops += Shop(500, 0, b, 0, 0f, pins = 4); s.state.houses += House(510, 0, h, 0f); s.state.cars += Car(511, 510)
                 a.game.start(Sim(s.state))
@@ -239,7 +265,7 @@ class GestureTest {
     /** Attelage par glisser. */
     @Test fun train() {
         scene { act ->
-            ui(act) { it.game.start(Sim("brisemer", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.trams = 4; state.wagons = 2 }) }
+            ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.trams = 4; state.wagons = 2 }) }
             Thread.sleep(2500)
             ui(act) { a ->
                 val v = a.game; v.covered = false; v.speed = 0
@@ -300,7 +326,7 @@ class GestureTest {
     /** Decrocher un wagon le rend a la reserve ; puis l'ecran de fin, photographie. */
     @Test fun wagonAndOver() {
         scene { act ->
-            ui(act) { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
+            ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
             Thread.sleep(2500)
             ui(act) { a ->
                 val v = a.game

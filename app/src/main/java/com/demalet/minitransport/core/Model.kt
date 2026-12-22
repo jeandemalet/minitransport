@@ -2,11 +2,13 @@ package com.demalet.minitransport.core
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlin.math.max
 
 /** Formes de station. rare : une seule par partie, a partir du quatrieme jour. */
 enum class Place(val label: String, val rare: Boolean) {
     ROND("rond", false), CARRE("carré", false), TRIANGLE("triangle", false), LOSANGE("losange", false),
     CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true),
+    /** Le large : ce qu'un quai charge sur les navires. */ QUAI("quai", false),
 }
 
 /**
@@ -16,7 +18,8 @@ enum class Place(val label: String, val rare: Boolean) {
  */
 enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f),
     /** Tres rapide, mais seulement lance : gares eloignees, quatre au plus. */ SHINKANSEN(340f, 170f, 1.5f),
-    /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(74f, 90f, .3f) }
+    /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(74f, 90f, .3f),
+    /** Camions du port : vifs, deux conteneurs chacun, trois par route. */ CAMION(120f, 130f, .3f) }
 
 /** Lignes de tram, puis deux metros, puis la ligne aerienne. */
 const val TRAMS = 7
@@ -30,10 +33,14 @@ fun flies(line: Int) = line == AIR || line in SEA + 1..SEA + 5
 /** Shinkansen, puis deux telepheriques. */
 const val BULLET = SEA + 6
 const val CABLES = 2
-fun hangs(line: Int) = line > BULLET
+fun hangs(line: Int) = line in BULLET + 1..BULLET + CABLES
+/** Routes de camions du port. */
+const val TRUCKS = BULLET + CABLES + 1
+const val ROUTES = 3
+fun hauls(line: Int) = line >= TRUCKS
 /** Ligne tracee au doigt, de station en station. */
 fun laid(line: Int) = line < AIR || line >= BULLET
-fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == SEA) Mode.FERRY else if (line == BULLET) Mode.SHINKANSEN else if (line > BULLET) Mode.CABLE else Mode.AVION
+fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == SEA) Mode.FERRY else if (line == BULLET) Mode.SHINKANSEN else if (hangs(line)) Mode.CABLE else if (hauls(line)) Mode.CAMION else Mode.AVION
 
 /** Teintes d'affiche Bauhaus : pigments mats, meme force, aucun ne crie. */
 val LINE_COLORS = intArrayOf(
@@ -41,13 +48,16 @@ val LINE_COLORS = intArrayOf(
     0xFF4B8576.toInt(), 0xFFD49C94.toInt(), 0xFF96984B.toInt(),
     0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8C7A5B.toInt(), 0xFF3F7284.toInt(),
     0xFFB5654A.toInt(), 0xFF5B7F95.toInt(), 0xFF9B5A63.toInt(), 0xFF6F7F4A.toInt(), 0xFF7A6C8F.toInt(),
-    0xFF5A5FA0.toInt(), 0xFFA8527A.toInt(), 0xFFC77F3A.toInt())
+    0xFF5A5FA0.toInt(), 0xFFA8527A.toInt(), 0xFFC77F3A.toInt(),
+    0xFF4F5B66.toInt(), 0xFF8A4B3C.toInt(), 0xFF56703F.toInt())
 
 @Serializable
 class Station(
     val id: Int, val kind: Place, val x: Float, val y: Float, val born: Float,
     var hub: Boolean = false, val waiting: MutableList<Place> = mutableListOf(),
     var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false, var port: Boolean = false,
+    /** Port : grues, exports qui attendent un navire, prochain navire, instant ou la grue se libere. */
+    var cranes: Int = 1, var stock: Int = 0, var nextShip: Float = 0f, var busy: Float = 0f,
 ) { val pos get() = V2(x, y) }
 
 @Serializable
@@ -69,6 +79,8 @@ class Tram(
     var s: Float = 0f, var v: Float = 0f, var stopped: Boolean = true, var timer: Float = 0f, var idle: Float = 0f,
     /** Deux motrices : la seconde pousse en queue et porte tout le poids des wagons. */
     var locos: Int = 1,
+    /** Places d'un camion ; 0 pour une rame. */
+    val cargo: Int = 0,
 ) {
     @Transient var path: Track? = null
     /** Voies deja parcourues, la plus recente d'abord : la queue d'une longue rame y roule encore. */
@@ -76,17 +88,21 @@ class Tram(
     val cars get() = locos + wagons
     /** La voiture k est-elle une motrice ? */
     fun engine(k: Int) = k == 0 || locos > 1 && k == cars - 1
-    val capacity get() = SEATS * cars
+    val capacity get() = if (cargo > 0) cargo else SEATS * cars
+    /** Wagon d'origine : il ne vient pas de la reserve. */
+    val base get() = if (line in TRAMS until AIR) 1 else 0
     /** Wagons tires en plus de la composition normale : une rame de metro a deja le sien. */
-    val load get() = if (line < TRAMS) (if (locos > 1) 0 else wagons) else if (line < AIR) wagons - 1 else 0
-    companion object { /** Places par voiture : une rame ne vide jamais seule une station pleine. */ const val SEATS = 4 }
+    val load get() = if (line < TRAMS) (if (locos > 1) 0 else wagons - base) else if (line < AIR) wagons - 1 else 0
+    companion object { /** Places par voiture : une rame ne vide jamais seule une station pleine. */ const val SEATS = 4
+        const val TRUCK = 2 }
 }
 
 enum class Gift(val title: String) {
     LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"), METRO("Métro"),
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
-    SHINKANSEN("Shinkansen"), CABLE("Téléphérique");
+    SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
+    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo");
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
     val road get() = this in ROUTE..TUNNEL
 }
@@ -115,11 +131,13 @@ class GameState(
     /** Jeu de routes : maisons, voitures et ouvrages, sans aucun rail. */
     val road: Boolean = false,
     val lights: MutableList<Int> = mutableListOf(), var lightStock: Int = 0, var tunnels: Int = 0,
+    /** Jeu du port : usines, quais et navires. */
+    val port: Boolean = false, val ships: MutableList<Ship> = mutableListOf(), var routes: Int = 0, var cranes: Int = 0,
     /** Partie libre : tout le materiel, jamais de fin. */
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
     var novelty: Gift? = null,
-)
+) { val game get() = if (road) Game.ROAD else if (port) Game.PORT else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
@@ -149,6 +167,10 @@ sealed interface Event {
     data class NewShop(val id: Int, val x: Float) : Event
     /** Corne du ferry qui part. */
     data class Horn(val station: Int, val x: Float) : Event
+    /** Grue de quai : way -1 du navire (seat) vers le quai (slot), 1 dans l'autre sens. */
+    data class Lift(val station: Int, val x: Float, val ship: Int, val kind: Place, val way: Int, val seat: Int, val slot: Int) : Event
+    /** Etoile gagnee : 1, 2 ou 3. */
+    data class Medal(val rank: Int) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
     data class Alarm(val station: Int) : Event
