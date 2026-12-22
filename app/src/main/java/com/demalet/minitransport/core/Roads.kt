@@ -46,6 +46,8 @@ class Car(
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
 class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList()) {
     private val near = HashMap<Int, MutableList<Int>>()
+    // Avant init, qui les vide.
+    private val turns = HashMap<Triple<Int, Int, Int>, Turn>()
     private val trees = HashMap<Int, Pair<Map<Int, Float>, Map<Int, Int>>>()
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
     var dead: Set<Int> = emptySet(); set(v) { field = v; trees.clear() }
@@ -90,7 +92,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var version = 0; private set
     private fun refresh() {
         version++
-        near.clear(); trees.clear()
+        near.clear(); trees.clear(); turns.clear()
         for (k in edges + highways) { val (a, b) = Cell.ends(k); near.getOrPut(a) { ArrayList() } += b; near.getOrPut(b) { ArrayList() } += a }
         wet = edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
         dug = if (land.hills.isEmpty()) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.hill(it) } }
@@ -131,8 +133,33 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return generateSequence(b) { up[it] }.toList().reversed()
     }
 
+    // ---------------------------------------------------------------- ronds-points
+    /** Passage d'une branche a une autre par l'anneau, toujours dans le meme sens. w : longueurs nominales avant et apres le centre. */
+    private class Turn(val track: Track, val before: Float, val after: Float) { val rate = (before + after) / track.length }
+    fun round(c: Int) = c in rounds && meets(c)
+    private fun half(x: V2, y: V2) = min(x.dist(y), 57f) / 2
+    private fun turn(z: Int, a: Int, b: Int) = turns.getOrPut(Triple(z, a, b)) {
+        val o = Cell.pos(a); val u = (Cell.pos(z) - o).unit(); val v = (Cell.pos(b) - o).unit(); val before = half(Cell.pos(z), o); val after = half(o, Cell.pos(b))
+        val from = atan2(u.y, u.x); val pi2 = 2 * PI.toFloat(); val sweep = (from - atan2(v.y, v.x)).mod(pi2).let { if (it < .05f) pi2 else it }
+        val phi = min(.7f, sweep * .4f); val out = ArrayList<V2>()
+        fun on(t: Float) = o + V2(cos(t), sin(t)) * RING
+        fun bend(p: V2, q: V2, e: V2) { for (i in 0..5) { val t = i / 5f; out += p * ((1 - t) * (1 - t)) + q * (2 * t * (1 - t)) + e * (t * t) } }
+        val side = u.perp() * -LANE; bend(o + u * before + side, o + u * min(before - 2f, RING * .94f) + side, on(from - phi))
+        val n = max(2, ((sweep - 2 * phi) / .16f).toInt()); for (i in 1 until n) out += on(from - phi - (sweep - 2 * phi) * i / n)
+        val far = v.perp() * LANE; bend(on(from - sweep + phi), o + v * min(after - 2f, RING * .94f) + far, o + v * after + far)
+        Turn(Track(out), before, after)
+    }
+    /** Voiture engagee dans un anneau : son centre, le virage, et la distance deja faite dedans. */
+    private fun ring(c: Car): Triple<Int, Turn, Float>? {
+        val w = c.way; if (rounds.isEmpty() || c.i + 1 >= w.size) return null
+        if (c.i > 0 && round(w[c.i])) turn(w[c.i - 1], w[c.i], w[c.i + 1]).let { if (c.s < it.after) return Triple(w[c.i], it, (it.before + c.s) / it.rate) }
+        if (c.i + 2 < w.size && round(w[c.i + 1])) turn(w[c.i], w[c.i + 1], w[c.i + 2]).let { val s = c.s - (Cell.pos(w[c.i]).dist(Cell.pos(w[c.i + 1])) - it.before); if (s > 0f) return Triple(w[c.i + 1], it, s / it.rate) }
+        return null
+    }
+
     /** Position sur la chaussee : la voiture suit la meme courbe que la route dessinee, sur la voie de droite. */
     fun place(c: Car): Pair<V2, V2> {
+        ring(c)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
         val w = c.way
         val a = Cell.pos(w[c.i]); val b = Cell.pos(w[min(c.i + 1, w.size - 1)])
         val l = a.dist(b); val d = (b - a).unit()
@@ -141,7 +168,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val e = ((p1 - p0) * (1 - t) + (p2 - p1) * t).unit()
             return q + e.perp() * LANE to e
         }
-        fun half(x: V2, y: V2) = min(x.dist(y), 57f) / 2
         if (c.i > 0 && c.s < half(a, b)) {
             val z = Cell.pos(w[c.i - 1])
             return arc(a - (a - z).unit() * half(z, a), a, a + d * half(a, b), .5f + .5f * c.s / half(a, b))
@@ -170,6 +196,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             lanes.getOrPut(lane(c.way[c.i], c.way[c.i + 1])) { ArrayList() } += c
             if (c.s < CLEAR && crossing(c.way[c.i])) busy += c.way[c.i]
         }
+        // Dans les anneaux : qui y roule, et ou.
+        val inside = HashMap<Int, MutableList<Triple<Car, Float, Float>>>()
+        val rings = HashMap<Car, Triple<Int, Turn, Float>>()
+        fun angle(o: V2, p: V2) = atan2(p.y - o.y, p.x - o.x)
+        fun join(c: Car, r: Triple<Int, Turn, Float>) { rings[c] = r; val o = Cell.pos(r.first); val t = r.second.track; inside.getOrPut(r.first) { ArrayList() } += Triple(c, angle(o, t.at(r.third)), (t.length - r.third) / RING) }
+        if (rounds.isNotEmpty()) for (c in run) if (!c.stopped) ring(c)?.let { join(c, it) }
+        val full = 2 * PI.toFloat()
         fun left(c: Car) = Cell.pos(c.way[c.i]).dist(Cell.pos(c.way[c.i + 1])) - c.s
         for (c in run.filter { !it.stopped }.sortedBy { left(it) }) {
             val rest = left(c)
@@ -181,18 +214,33 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
                 if (rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
             }
+            val here = rings[c]
+            if (here != null) {
+                // Dans l'anneau, on suit la voiture de devant.
+                val mine = inside.getValue(here.first).first { it.first === c }
+                for ((o, a, _) in inside.getValue(here.first)) if (o !== c) { val d = (mine.second - a).mod(full); if (d < min(mine.third + .5f, 2.6f)) gap = min(gap, d * RING * 1.15f) }
+            } else if (c.i + 2 < c.way.size && round(c.way[c.i + 1])) {
+                // A l'entree, priorite a ceux qui tournent deja.
+                val node = c.way[c.i + 1]; val t = turn(c.way[c.i], node, c.way[c.i + 2])
+                if (rest < t.before + 9f) {
+                    val gate = angle(Cell.pos(node), Cell.pos(c.way[c.i])) - .5f
+                    if (inside[node].orEmpty().any { (_, a, more) -> val come = (a - gate).mod(full); val gone = (gate - a).mod(full); come < 1.45f && more > come || gone < 1.15f }) gap = min(gap, GAP + max(0f, rest - t.before - 1f) * .5f)
+                    else if (rest < t.before + 2f) join(c, Triple(node, t, 0f))
+                }
+            }
             // Bouchon noue : au bout d'un moment quelqu'un force le passage.
             if (c.stuck > 7f) gap = 1e9f
             val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) SPEED * FAST else SPEED)
             c.v = if (want < c.v) want else min(want, c.v + 120f * dt)
             c.stuck = if (c.v < 4f || c.stuck > 7f) c.stuck + dt else 0f
             if (c.stuck > 8.5f) c.stuck = 0f
-            c.s += c.v * dt
-            if (c.v * dt >= rest - .01f) {
+            val go = c.v * dt * (here?.second?.rate ?: 1f)
+            c.s += go
+            if (go >= rest - .01f) {
                 if (c.i + 2 < c.way.size) { c.i++; c.s = 0f } else { c.stopped = true; c.v = 0f; arrive(c) }
             }
         }
     }
 
-    companion object { const val LANE = 6f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
+    companion object { const val LANE = 6f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
 }

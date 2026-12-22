@@ -6,5 +6,5 @@ export MSYS_NO_PATHCONV=1
 P=com.demalet.minitransport
 ${ADB:-adb} shell am instrument -w -e class $P.MaterialTest $P.test/androidx.test.runner.AndroidJUnitRunner
 mkdir -p app/src/main/assets
-for m in solid clear water; do ${ADB:-adb} exec-out run-as $P cat files/$m.filamat > app/src/main/assets/$m.filamat; done
+for m in solid land clear water; do ${ADB:-adb} exec-out run-as $P cat files/$m.filamat > app/src/main/assets/$m.filamat; done
 ls -l app/src/main/assets

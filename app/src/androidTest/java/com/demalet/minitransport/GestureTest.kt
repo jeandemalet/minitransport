@@ -85,7 +85,9 @@ class GestureTest {
                 two { a1.x -= 12f; a2.x += 12f }
                 assertTrue("zoom", v.cam.scale > scale * 1.3f)
                 val was = V2(v.cam.cx, v.cam.cy)
-                two { a1.y -= 10f; a2.y -= 10f }
+                // A plat, glisser vers le haut deplace ; en maquette, cela incline, et glisser de cote deplace.
+                if (v.leaning) { val p = v.pitch; two { a1.y -= 10f; a2.y -= 10f }; assertTrue("inclinaison", v.pitch > p + .05f); two { a1.x -= 10f; a2.x -= 10f } }
+                else two { a1.y -= 10f; a2.y -= 10f }
                 assertTrue("deplacement", V2(v.cam.cx, v.cam.cy).dist(was) > 20f)
                 assertEquals("aucun geste a deux doigts ne modifie le reseau", 3, l.stops.size)
             }
@@ -356,5 +358,33 @@ class GestureTest {
                 java.io.File(a.filesDir, "over.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }
         }
+    }
+
+    /** En maquette : deux doigts font tourner la carte, l'inclinent, et le point tenu reste sous les doigts. */
+    @Test fun orbit() = scene { act ->
+        ui(act) { it.game.start(Sim("bordeaux", 5)); it.game.leaning = true }
+        Thread.sleep(2500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.speed = 0; val x = v.width / 2f; val y = v.height / 2f; val r = v.width.coerceAtMost(v.height) * .3f
+            fun two(at: (Float) -> List<Pair<Float, Float>>) {
+                val p = at(0f).mapIndexed { i, q -> P(i, TOOL_TYPE_FINGER, q.first, q.second) }
+                send(v, ACTION_DOWN, p.take(1)); send(v, ACTION_POINTER_DOWN or (1 shl ACTION_POINTER_INDEX_SHIFT), p)
+                for (i in 1..30) { at(i / 30f).forEachIndexed { k, q -> p[k].x = q.first; p[k].y = q.second }; send(v, ACTION_MOVE, p) }
+                send(v, ACTION_POINTER_UP or (1 shl ACTION_POINTER_INDEX_SHIFT), p); send(v, ACTION_UP, p.take(1))
+            }
+            val held = v.cam.world(x, y)
+            two { t -> val c = kotlin.math.cos(t); val s = kotlin.math.sin(t); listOf(x - r * c to y - r * s, x + r * c to y + r * s) }
+            assertTrue("rotation ${v.yaw}", v.yaw < -.7f && v.yaw > -1.02f)
+            assertTrue("le point tenu glisse de ${held.dist(v.cam.world(x, y))}", held.dist(v.cam.world(x, y)) < 6f)
+            assertEquals("un pivot n'incline pas", Camera.TILT, v.pitch, .001f)
+            val yaw = v.yaw
+            two { t -> listOf(x - r to y - 120 * t, x + r to y - 120 * t) }
+            assertTrue("inclinaison ${v.pitch}", v.pitch > Camera.TILT + .08f); assertEquals("une inclinaison ne tourne pas", yaw, v.yaw, .001f)
+            val z = v.zoom; two { t -> listOf(x - r * (.5f + t * .5f) to y, x + r * (.5f + t * .5f) to y) }
+            assertTrue("zoom", v.zoom > z * 1.4f); assertEquals("un zoom garde le cap", yaw, v.yaw, .001f)
+            v.homing = true
+        }
+        Thread.sleep(1500)
+        ui(act) { a -> assertEquals("retour au nord", 0f, a.game.yaw, 0f); assertEquals(Camera.TILT, a.game.pitch, 0f) }
     }
 }

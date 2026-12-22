@@ -1,0 +1,129 @@
+package com.demalet.minitransport.stage
+
+import com.demalet.minitransport.core.*
+import kotlin.math.*
+
+/**
+ * Le terrain de la maquette. Au centre, la carte du jeu ; autour, le pays continue a perte de vue : les fleuves font des meandres,
+ * la cote se prolonge, des champs puis des montagnes se levent. Tout est calcule depuis la carte et son tirage, rien n'est enregistre.
+ */
+class Relief(private val t: Terrain, seed: Long) {
+    private val s = (seed and 0xFFFF).toInt()
+    private fun hash(x: Int, y: Int): Float { var h = x * 374761393 + y * 668265263 + s * 1274126177; h = (h xor (h ushr 13)) * 1103515245; return ((h xor (h ushr 16)) and 0xFFFFFF) / 16777216f }
+    /** Bruit doux entre 0 et 1. */
+    fun noise(x: Float, y: Float): Float { val i = floor(x); val j = floor(y); val u = smooth(x - i); val v = smooth(y - j); val a = i.toInt(); val b = j.toInt()
+        return lerp(lerp(hash(a, b), hash(a + 1, b), u), lerp(hash(a, b + 1), hash(a + 1, b + 1), u), v) }
+
+    // Les eaux s'arretent peu apres la carte : on les etire jusqu'a l'horizon.
+    private fun far(v: Float, lo: Float, hi: Float) = if (v < lo) v + (v - lo) * 34f else if (v > hi) v + (v - hi) * 34f else v
+    private fun far(p: V2) = V2(far(p.x, -700f, 2300f), far(p.y, -700f, 1600f))
+    /** Un trace d'eau, coupe en troncons de quelques points : loin d'un troncon, on ne mesure rien. */
+    private class Water(val pts: List<V2>, val half: Float) { val frame = Frame(pts)
+        private val ring = if (half == 0f) pts + pts.first() else pts
+        private val runs = ring.indices.step(8).map { ring.subList(it, min(ring.size, it + 9)) }.filter { it.size > 1 }.map { it to Frame(it) }
+        fun dist(p: V2, range: Float): Float { var d = 1e9f; for ((l, f) in runs) if (f.near(p, min(d, range + half))) for (i in 1 until l.size) d = min(d, distToSegment(p, l[i - 1], l[i])); return d }
+    }
+    private val rivers = t.rivers.map { Water(it.pts.map(::far), it.width / 2) }
+    private val pools = t.lakes.map { Water(it.map(::far), 0f) }
+    /** Distance au rectangle de jeu. */
+    fun outside(p: V2) = hypot(max(0f, abs(p.x - 800f) - 940f), max(0f, abs(p.y - 450f) - 590f))
+    private fun warp(p: V2): V2 { val k = smooth(outside(p) / 520f) * 190f; return if (k == 0f) p else V2(p.x + k * (noise(p.x / 330f, p.y / 330f + 9f) * 2 - 1), p.y + k * (noise(p.x / 330f + 5f, p.y / 330f) * 2 - 1)) }
+
+    /** Rangees calculees sur tous les coeurs. */
+    private fun rows(n: Int, f: (Int) -> Unit) = java.util.stream.IntStream.range(0, n).parallel().forEach { f(it) }
+    /** Distance a la rive, negative dans l'eau, exacte jusqu'a range. */
+    fun shore(at: V2, range: Float = 140f): Float {
+        val p = warp(at); var d = 1e9f
+        for (r in rivers) if (r.frame.near(p, r.half + range)) d = min(d, r.dist(p, range) - r.half)
+        for (l in pools) { if (!l.frame.near(p, range)) continue
+            var e = l.dist(p, range); if (inside(p, l.pts)) e = -e
+            d = min(d, e) }
+        return d
+    }
+    /** Largeur de la plage : large par endroits au bord de la mer, un simple lisere le long des fleuves. d : distance a la rive. */
+    fun beach(p: V2, d: Float): Float { if (d > 45f || d < -30f) return 12f
+        val q = warp(p); val fresh = rivers.any { it.frame.near(q, it.half + 60f) && it.dist(q, 60f) - it.half < d + .5f }; val k = smooth((noise(p.x / 210f + 3f, p.y / 210f) - .34f) / .3f); return if (fresh) 6f + 9f * k else 9f + 27f * k }
+
+    fun hill(p: V2): Float {
+        var h = 0f
+        for ((k, l) in t.hills.withIndex()) if (t.brows[k].near(p, 0f) && inside(p, l)) {
+            var e = 1e9f; for (i in l.indices) e = min(e, distToSegment(p, l[i], l[(i + 1) % l.size]))
+            h = max(h, 52f * smooth(e / 62f) * (1f + .1f * sin(p.x * .09f) * cos(p.y * .11f)))
+        }
+        return h
+    }
+    private fun roll(p: V2, d: Float) = (36f * (noise(p.x / 430f, p.y / 430f) * 2 - 1) + 9f * (noise(p.x / 190f, p.y / 190f) * 2 - 1)) * smooth((d - 16f) / 150f)
+    /** Montagnes, de plus en plus hautes en s'eloignant. */
+    private fun peak(p: V2, d: Float): Float {
+        val o = outside(p); if (o < 40f) return 0f
+        val r = 1f - abs(2 * noise(p.x / 620f + 2f, p.y / 620f) - 1f); val q = 1f - abs(2 * noise(p.x / 240f, p.y / 240f + 4f) - 1f)
+        return smooth((o - 40f) / 1250f) * (30f + 430f * r * r * (.65f + .35f * q) + 40f * q) * smooth((d - 20f) / 260f)
+    }
+    private fun bank(d: Float, w: Float) = if (d <= EDGE) -26f * smooth((9f - d) / 22f) else if (d >= w) 0f else SEA * (1f - (d - EDGE) / (w - EDGE)).pow(1.7f)
+    /** Sol nu en un point quelconque : couteux, pour les constructions lointaines. */
+    fun height(p: V2): Float { val d = shore(p, 290f); return roll(p, d) + hill(p) + peak(p, d) + bank(d, beach(p, d)) }
+
+    // ---------------------------------------------------------------- grille du centre, calculee une fois
+    private val nx = ((X1 - X0) / G).toInt(); private val nz = ((Z1 - Z0) / G).toInt()
+    private val near = FloatArray((nx + 1) * (nz + 1)); private val sand = FloatArray(near.size); private val level = FloatArray(near.size)
+    init { rows(nz + 1) { j -> for (i in 0..nx) { val p = V2(X0 + i * G, Z0 + j * G); val k = j * (nx + 1) + i; val d = shore(p, 290f); near[k] = min(d, 400f); sand[k] = beach(p, d); level[k] = roll(p, d) } } }
+    private fun read(a: FloatArray, x: Float, z: Float): Float {
+        val u = ((x - X0) / G).coerceIn(0f, nx - .001f); val v = ((z - Z0) / G).coerceIn(0f, nz - .001f); val i = u.toInt(); val j = v.toInt(); val k = j * (nx + 1) + i
+        return lerp(lerp(a[k], a[k + 1], u - i), lerp(a[k + nx + 1], a[k + nx + 2], u - i), v - j)
+    }
+    /** Niveau du sol sous les voies et les rues : les collines a percer n'en sont pas. */
+    fun lift(x: Float, z: Float) = read(level, x, z)
+    fun dry(p: V2) = read(near, p.x, p.y)
+    fun strand(p: V2) = read(sand, p.x, p.y)
+
+    /** Une nappe de terrain et son eau. hole : partie deja couverte par une nappe plus fine. */
+    inner class Patch(private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float, private val g: Float, private val hole: FloatArray? = null) {
+        private val w = ((x1 - x0) / g).roundToInt(); private val h = ((z1 - z0) / g).roundToInt(); private val total = (w + 1) * (h + 1)
+        private val px = FloatArray(total); private val pz = FloatArray(total); private val y = FloatArray(total); private val d = FloatArray(total); private val b = FloatArray(total)
+        private fun gap(i: Int, j: Int) = hole != null && x0 + i * g >= hole[0] - .1f && x0 + (i + 1) * g <= hole[1] + .1f && z0 + j * g >= hole[2] - .1f && z0 + (j + 1) * g <= hole[3] + .1f
+        private val used = BooleanArray(total)
+        init {
+            for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val a = j * (w + 1) + i; used[a] = true; used[a + 1] = true; used[a + w + 1] = true; used[a + w + 2] = true }
+            val same = g == G && x0 == X0 && z0 == Z0; val still = BooleanArray(total) { true }
+            rows(h + 1) { j -> for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue; px[k] = x0 + i * g; pz[k] = z0 + j * g; d[k] = if (same) near[k] else shore(V2(px[k], pz[k]), 290f) } }
+            // Les sommets proches de la rive se posent dessus : le bord de l'eau est une courbe nette, pas un escalier.
+            for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f) continue
+                val gx = d[k + 1] - d[k - 1]; val gz = d[k + w + 1] - d[k - w - 1]; val l = hypot(gx, gz); if (l < g * .6f) continue
+                val m = (EDGE - d[k]).coerceIn(-g * .48f, g * .48f); px[k] += gx / l * m; pz[k] += gz / l * m; still[k] = false }
+            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); y[k] = roll(p, d[k]) + hill(p) + peak(p, d[k]) + bank(d[k], b[k]) } }
+        }
+        val land: Mesh.() -> Unit = {
+            val at = IntArray(total) { -1 }
+            for (j in 0..h) for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue
+                fun near(q: Int, inside: Boolean) = if (inside && used[q]) q else k
+                val l = near(k - 1, i > 0); val r = near(k + 1, i < w); val u = near(k - w - 1, j > 0); val o = near(k + w + 1, j < h)
+                val ax = (y[l] - y[r]) / max(1f, px[r] - px[l]); val az = (y[u] - y[o]) / max(1f, pz[o] - pz[u])
+                val v = .5f + .25f * (sin(px[k] * .011f + 2f * sin(pz[k] * .006f)) + sin(pz[k] * .013f + 1.7f * sin(px[k] * .007f)))
+                val wood = max(smooth(hill(V2(px[k], pz[k])) / 14f), smooth((y[k] - 34f) / 50f) * .8f); val beach = .5f - (d[k] - b[k] + 2f) / 30f
+                fun q(x: Float) = (255 * x).toInt().coerceIn(0, 255)
+                at[k] = vertex(px[k], y[k], pz[k], ax * 1.7f, 1f, az * 1.7f, (q(v) shl 16) or (q(wood) shl 8) or q(beach)) }
+            for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val k = j * (w + 1) + i
+                // Diagonale choisie le long de la rive.
+                if (abs(d[k] - d[k + w + 2]) < abs(d[k + 1] - d[k + w + 1])) quad(at[k], at[k + 1], at[k + w + 2], at[k + w + 1]) else quad(at[k + 1], at[k + w + 2], at[k + w + 1], at[k]) }
+            // Jupe : aucun jour entre deux nappes.
+            fun skirt(k: Int, m: Int) { val c = 0x808000; quad(vertex(px[k], y[k], pz[k], 0f, 1f, 0f, c), vertex(px[m], y[m], pz[m], 0f, 1f, 0f, c), vertex(px[m], y[m] - 40f, pz[m], 0f, 1f, 0f, c), vertex(px[k], y[k] - 40f, pz[k], 0f, 1f, 0f, c)) }
+            for (i in 0 until w) for (j in intArrayOf(0, h)) skirt(j * (w + 1) + i, j * (w + 1) + i + 1)
+            for (j in 0 until h) for (i in intArrayOf(0, w)) skirt(j * (w + 1) + i, (j + 1) * (w + 1) + i)
+        }
+        val water: Mesh.() -> Unit = {
+            val at = IntArray(total) { -1 }
+            fun v(k: Int): Int { if (at[k] < 0) at[k] = vertex(px[k], SEA, pz[k], 0f, 1f, 0f, ((255 * (.15f + .85f * (EDGE - d[k]) / 70f).coerceIn(0f, 1f)).toInt() shl 16)); return at[k] }
+            for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val k = j * (w + 1) + i; if (minOf(d[k], d[k + 1], d[k + w + 1], d[k + w + 2]) < EDGE + .5f) quad(v(k), v(k + 1), v(k + w + 2), v(k + w + 1)) }
+        }
+    }
+    fun centre() = Patch(X0, X1, Z0, Z1, G)
+    fun around() = Patch(-1300f, 2900f, -1250f, 2150f, 20f, floatArrayOf(X0, X1, Z0, Z1))
+    fun horizon() = Patch(-5300f, 6900f, -5250f, 6150f, 100f, floatArrayOf(-1300f, 2900f, -1250f, 2150f))
+
+    companion object {
+        const val X0 = -500f; const val X1 = 2100f; const val Z0 = -450f; const val Z1 = 1350f; const val G = 10f
+        /** Niveau de l'eau, et distance ou le sol le croise. */
+        const val SEA = -6.5f; const val EDGE = 1.83f
+        fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
+    }
+}

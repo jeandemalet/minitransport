@@ -8,10 +8,13 @@ class Mesh {
     var v = FloatArray(1024); var n = FloatArray(1024); var c = IntArray(342); var count = 0; private set
     var idx = IntArray(1024); var size = 0; private set
 
+    /** Relief sous la piece : chaque sommet monte avec le sol. */
+    var lift: ((Float, Float) -> Float)? = null
+
     fun vertex(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, col: Int): Int {
         if (count * 3 + 3 > v.size) { v = v.copyOf(v.size * 2); n = n.copyOf(n.size * 2); c = c.copyOf(v.size / 3 + 1) }
         val i = count * 3
-        v[i] = x; v[i + 1] = y; v[i + 2] = z
+        v[i] = x; v[i + 1] = y + (lift?.invoke(x, z) ?: 0f); v[i + 2] = z
         val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
         n[i] = nx / l; n[i + 1] = ny / l; n[i + 2] = nz / l; c[count] = col
         return count++
@@ -107,7 +110,9 @@ class Mesh {
     }
     /** Ruban le long d'un trace, a section trapezoidale. y : hauteur du dessus en fonction de la distance parcourue. */
     fun ribbon(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, off: Float = 0f, ends: Boolean = true, y: (Float) -> Float) {
-        val p = pts.filterIndexed { i, q -> i == 0 || q.dist(pts[i - 1]) > .05f }
+        var p = pts.filterIndexed { i, q -> i == 0 || q.dist(pts[i - 1]) > .05f }
+        // Sur un sol vallonne, un long segment se coupe en petits pour epouser le relief.
+        if (lift != null) { val o = ArrayList<V2>(); for (i in p.indices) { if (i > 0) { val a = p[i - 1]; val k = ceil(a.dist(p[i]) / 14f).toInt(); for (j in 1 until k) o += a + (p[i] - a) * (j / k.toFloat()) }; o += p[i] }; p = o }
         if (p.size < 2) return
         val h = w / 2; val chamfer = min(1f, thick * .35f); var s = 0f; var last: IntArray? = null
         for (i in p.indices) {

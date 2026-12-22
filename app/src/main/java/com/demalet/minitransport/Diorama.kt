@@ -11,152 +11,211 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private var land: Terrain? = null
     private var made = 0
     private var sea = 0
-    private var plants = emptyList<Plant>()
     private var plantKey: Any? = null
-    private class Plant(val p: V2, val kind: Int, val k: Float, val a: Float, val id: Int) { var y = 0f }
+    private class Plant(val p: V2, val kind: Int, val k: Float, val a: Float, val id: Int, val r: Float) { var y = 0f }
+    /** Tout ce qui depend du terrain seul, prepare a l'ecart. */
+    private class Scenery(val id: Int, val relief: Relief, val patches: List<Relief.Patch>, val plants: List<Plant>, val mills: List<V2>, val huts: Mesh.() -> Unit, val woods: Mesh.() -> Unit, val towns: Mesh.() -> Unit)
+    @Volatile private var sown: Scenery? = null
+    private var here: Scenery? = null
+    private fun smooth(x: Float) = Relief.smooth(x)
+    private val lift: (Float, Float) -> Float = { x, z -> here?.relief?.lift(x, z) ?: 0f }
+    /** Pente du sol dans une direction. */
+    private fun slope(p: V2, d: V2) = atan((lift(p.x + d.x * 8f, p.y + d.y * 8f) - lift(p.x - d.x * 8f, p.y - d.y * 8f)) / 16f)
 
-    /** Distance a la rive, negative dans l'eau ; sans interet au-dela de quarante. */
-    private fun shore(t: Terrain, p: V2): Float {
-        var d = 1e9f
-        for (r in t.rivers) if (r.frame.near(p, r.width / 2 + 40f)) for (i in 1 until r.pts.size) d = min(d, distToSegment(p, r.pts[i - 1], r.pts[i]) - r.width / 2)
-        for ((k, l) in t.lakes.withIndex()) {
-            if (!t.frames[k].near(p, 40f)) continue
-            var e = 1e9f
-            for (i in l.indices) e = min(e, distToSegment(p, l[i], l[(i + 1) % l.size]))
-            d = min(d, if (inside(p, l)) -e else e)
-        }
-        return d
-    }
-    private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
-    /** Hauteur d'une colline. */
-    private fun hill(t: Terrain, p: V2): Float {
-        var h = 0f
-        for ((k, l) in t.hills.withIndex()) if (t.brows[k].near(p, 0f) && inside(p, l)) {
-            var e = 1e9f
-            for (i in l.indices) e = min(e, distToSegment(p, l[i], l[(i + 1) % l.size]))
-            h = max(h, 52f * smooth(e / 62f) * (1f + .1f * sin(p.x * .09f) * cos(p.y * .11f)))
-        }
-        return h
-    }
-    private fun ground(t: Terrain): Mesh.() -> Unit = {
-        val nx = ((X1 - X0) / GRID).toInt(); val nz = ((Z1 - Z0) / GRID).toInt()
-        val h = FloatArray((nx + 1) * (nz + 1)); val far = FloatArray(h.size)
-        for (j in 0..nz) for (i in 0..nx) {
-            val p = V2(X0 + i * GRID, Z0 + j * GRID); val d = shore(t, p)
-            far[j * (nx + 1) + i] = d; h[j * (nx + 1) + i] = -26f * smooth((9f - d) / 22f) + hill(t, p)
-        }
-        fun at(i: Int, j: Int) = h[j.coerceIn(0, nz) * (nx + 1) + i.coerceIn(0, nx)]
-        for (j in 0..nz) for (i in 0..nx) {
-            val y = at(i, j); val d = far[j * (nx + 1) + i]
-            val px = X0 + i * GRID; val pz = Z0 + j * GRID
-            val v = .5f + .25f * (sin(px * .011f + 2f * sin(pz * .006f)) + sin(pz * .013f + 1.7f * sin(px * .007f))) + .1f * (sin(px * .7f + pz * 1.3f) * cos(pz * .9f - px * .4f))
-            // Le vert des collines monte en fondu, en multiple du sol : il suit donc la nuit.
-            val e = smooth(y / 16f); val b = if (d < 7f) .8f else .88f + .12f * v
-            fun q(k: Float) = (255 * b * lerp(1f, k, e)).toInt().coerceIn(0, 255)
-            val c = (q(.66f) shl 16) or (q(.8f) shl 8) or q(.6f)
-            vertex(X0 + i * GRID, y, Z0 + j * GRID, at(i - 1, j) - at(i + 1, j), 2 * GRID, at(i, j - 1) - at(i, j + 1), c)
-        }
-        for (j in 0 until nz) for (i in 0 until nx) { val a = j * (nx + 1) + i; quad(a, a + 1, a + nx + 2, a + nx + 1) }
-        // Tranche du socle.
-        val earth = Kit.own(0x9C7F62)
-        fun wall(x: Float, z: Float, y0: Float, u: Float, w: Float, y1: Float, ax: Float, az: Float) {
-            val a = vertex(x, y0, z, ax, 0f, az, earth); val b = vertex(u, y1, w, ax, 0f, az, earth)
-            val c = vertex(u, BASE, w, ax, 0f, az, earth); val d = vertex(x, BASE, z, ax, 0f, az, earth); quad(a, b, c, d)
-        }
-        for (i in 0 until nx) for (j in intArrayOf(0, nz)) wall(X0 + i * GRID, Z0 + j * GRID, at(i, j), X0 + (i + 1) * GRID, Z0 + j * GRID, at(i + 1, j), 0f, if (j == 0) -1f else 1f)
-        for (j in 0 until nz) for (i in intArrayOf(0, nx)) wall(X0 + i * GRID, Z0 + j * GRID, at(i, j), X0 + i * GRID, Z0 + (j + 1) * GRID, at(i, j + 1), if (i == 0) -1f else 1f, 0f)
-    }
-
-    private fun fix(n: String, key: Any, tint: Int = -1, rough: Float = .8f, glow: Float = 0f, cast: Boolean = true, make: Mesh.() -> Unit) { names += n; stage.fix(n, key, tint, rough, glow, cast, make) }
+    private fun fix(n: String, key: Any, tint: Int = -1, rough: Float = .8f, glow: Float = 0f, cast: Boolean = true, make: Mesh.() -> Unit) { names += n; stage.fix(n, key to made, tint, rough, glow, cast, make = make) }
     /** Cap de la carte a partir d'un angle d'ecran. */
-    private fun yaw(a: Float) = if (g.cam.upright) a - PI.toFloat() / 2 else a
+    private fun yaw(a: Float) = a + g.cam.angle
     private fun V2.yaw() = atan2(y, x)
 
     fun show(s: Sim) {
-        val n = g.night; names.clear(); names += "ground"
-        sea = g.mix(g.mix(g.waterNow, 0xFF6FA3B4.toInt(), .72f), 0xFF4C7F9C.toInt(), n)
-        val warm = g.mix(0xFFB08D66.toInt(), 0xFF3A3138.toInt(), n)
-        stage.light(n, .55f); stage.back(warm)
-        fix("table", 0, warm, .7f, cast = false) { face(Kit.tone(1f), -2600f, BASE, -2400f, -2600f, BASE, 3400f, 4200f, BASE, 3400f, 4200f, BASE, -2400f) }
-        stage.water(-6.5f, sea, g.clock, X0, X1, Z0, Z1, BASE)
-        scatter(s, n)
+        val n = g.night; names.clear(); stage.clock = g.clock
+        sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
+        sky(s, n); country(n); scatter(s, n)
         if (s.state.road) town(s, n) else rails(s, n)
         if (s.state.port) harbour(s, n)
-        balloons(s, n)
+        glows(s, n); balloons(s, n); air(s, n)
         stage.keep("", names); stage.end()
     }
 
-    // ================================================================ decor
-    /** Tout ce que le terrain pourrait porter, tire une fois par carte ; le reseau y fait ensuite sa place. */
-    private fun sow(t: Terrain, layout: Long, road: Boolean): List<Plant> {
-        val r = Random(layout + 7); val kept = ArrayList<Plant>()
-        for (i in 0 until 2600) {
-            val p = V2(X0 + 20f + r.nextFloat() * (X1 - X0 - 40f), Z0 + 20f + r.nextFloat() * (Z1 - Z0 - 40f)); val block = i % 5 < 3 && !road
-            val q = Plant(p, if (block) 10 + r.nextInt(BLOCKS.size) else r.nextInt(2), .95f + r.nextFloat() * .75f, r.nextFloat() * 6.28f, i)
-            // Les bosquets se groupent, les immeubles tiennent la ville.
-            if (if (!block) sin(p.x * .013f + layout % 7) + cos(p.y * .017f) < -.2f else sin(p.x * .009f + 1.3f) + cos(p.y * .012f + layout % 5) < -.5f) continue
-            if (kept.any { it.p.dist(p) < if (it.kind >= 10 && block) 37f else if (it.kind >= 10 || block) 28f else 11f }) continue
-            if (shore(t, p) < (if (block) 24f else 13f) + 6f || block && t.hill(p, 26f) || t.shores.any { x -> x.lights(t).any { it.dist(p) < 46f } }) continue
-            q.y = hill(t, p); kept += q
+    // ================================================================ lumiere
+    /** Le soleil fait sa course en un jour de jeu : aube, midi, heure doree. La nuit, la lune prend sa place. */
+    private fun sky(s: Sim, n: Float) {
+        val day = s.dayPart; val turn = if (g.cam.upright) -PI.toFloat() / 2 else 0f; val pi = PI.toFloat()
+        val sun = if (g.dark) 0f else g.ease(.955f, 1f, day) + 1f - g.ease(.68f, .77f, day)
+        val haze: Int; val az: Float; val el: Float; val power: Float; val warm: Float
+        if (sun > 0f) {
+            val t = if (day > .9f) 0f else day / .77f; val high = sin(pi * (.12f + .8f * t))
+            warm = 1f - smooth((high - .3f) / .5f); az = pi + .3f + (pi - .55f) * t; el = .3f + .72f * high; power = 2.5f * min(1f, sun)
+        } else {
+            val t = if (g.dark) day else ((day - .77f) / .185f).coerceIn(0f, 1f); warm = 0f
+            az = pi + .5f + (pi - 1f) * t; el = .62f + .3f * sin(pi * t); power = 1.7f * smooth(min(t, 1f - t) * 12f)
         }
-        return kept
+        haze = g.mix(g.mix(0xFFCADCE2.toInt(), 0xFFEBC6A0.toInt(), warm), 0xFF26303F.toInt(), n)
+        stage.light(n, az + turn, el, power, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
     }
-    /** Cases prises par les voies ou les rues : m, la distance a garder. */
-    private fun taken(s: Sim, m: Float): BooleanArray {
-        val out = BooleanArray(MW * MH); val r = (m / CELL).toInt() + 1
-        fun mark(p: V2) { val i = ((p.x - X0) / CELL).toInt(); val j = ((p.y - Z0) / CELL).toInt()
-            for (b in max(0, j - r)..min(MH - 1, j + r)) for (a in max(0, i - r)..min(MW - 1, i + r)) if (hypot(X0 + (a + .5f) * CELL - p.x, Z0 + (b + .5f) * CELL - p.y) < m) out[b * MW + a] = true }
-        for (l in s.state.network) if (laid(l.id)) for (t in l.tracks) { var q = 0f; while (q < t.length + 8f) { mark(t.at(min(q, t.length))); q += 8f } }
-        for (c in s.net.nodes) mark(Cell.pos(c))
-        for (k in s.state.highways) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); for (q in 0..40) mark(a + (b - a) * (q / 40f)) }
+    /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
+    private fun glows(s: Sim, n: Float) {
+        if (n < .05f) return
+        val spots = s.state.stations.filter { it.kind != Place.QUAI }.map { it.pos } + if (s.state.road) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) }.map { Cell.pos(it) } else emptyList()
+        val rail = !s.state.road; names += "halo"
+        stage.fix("halo", listOf(made, spots.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in spots) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
+    }
+    private fun lamp(p: V2, a: Float, h: Float, d: V2, n: Float) { if (n > .05f) stage.shine("beams", p.x, p.y, h + 1f, a, slope(p, d), LAMP, n * .5f, Kit.beams) }
+
+    // ================================================================ pays
+    private fun country(n: Float) {
+        val e = here ?: return
+        val soil = g.mix(g.mix(g.ground, 0xFFB4BC86.toInt(), .5f), 0xFF5C6A68.toInt(), n)
+        for (i in e.patches.indices) { names += "ground$i"; names += "water$i"
+            stage.later("ground$i", made, soil, .92f, kind = 1, cast = i < 2, make = e.patches[i].land); stage.later("water$i", made, sea, kind = 2, cast = false, make = e.patches[i].water) }
+        names += "huts"; names += "woods"; names += "towns"
+        stage.later("huts", made, g.mix(0xFFC4775A.toInt(), 0xFF6B5D62.toInt(), n), .85f, n * 1.6f, 3, false, e.huts)
+        stage.later("woods", made, g.mix(0xFF6F9468.toInt(), 0xFF44625A.toInt(), n), .95f, 0f, 3, false, e.woods)
+        stage.later("towns", made, g.mix(0xFFFFFFFF.toInt(), 0xFF9A9CA8.toInt(), n), .85f, n * 1.6f, 3, false, e.towns)
+        for ((i, p) in e.mills.withIndex()) {
+            val y = e.relief.height(p) - lift(p.x, p.y); val a = .5f + i; stage.put("mill", p.x, p.y, y, a, 1.25f, g.mix(-1, 0xFF9A9CA8.toInt(), n), n * 1.5f, make = Kit.mill)
+            stage.put("sails", p.x - sin(a) * 10f, p.y + cos(a) * 10f, y + 32.5f, a, 1.25f, pitch = g.clock * .5f + i, make = Kit.sails)
+        }
+    }
+    private fun sow(id: Int, t: Terrain, layout: Long, road: Boolean): Scenery {
+        val e = Relief(t, layout); val r = Random(layout + 7); val kept = ArrayList<Plant>(); val sizes = blocks.map { it.r }
+        fun free(p: V2, m: Float) = kept.none { it.p.dist(p) < it.r + m }
+        fun add(p: V2, kind: Int, k: Float, m: Float) { kept += Plant(p, kind, k, r.nextFloat() * 6.28f, kept.size, m).also { it.y = e.height(p) - e.lift(p.x, p.y) } }
+        val lights = t.shores.flatMap { it.lights(t) }
+        // La plage : parasols en petits groupes, palmiers au fond, rochers sur les rives nues.
+        for (i in 0 until 5200) {
+            val p = V2(X0 + 20f + r.nextFloat() * (X1 - X0 - 40f), Z0 + 20f + r.nextFloat() * (Z1 - Z0 - 40f)); val d = e.dry(p); val w = e.strand(p)
+            if (d < 7f || d > w + 8f || lights.any { it.dist(p) < 46f }) continue
+            if (w > 20f && d < w - 5f) { if (sin(p.x * .021f + layout % 5) + cos(p.y * .024f) > -.1f && free(p, 8f)) add(p, 3 + r.nextInt(4), 1f, 8f) }
+            else if (w > 20f && d > w - 2f) { if (i % 3 == 0 && free(p, 10f)) add(p, 7, .85f + r.nextFloat() * .4f, 9f) }
+            else if (w < 13f && i % 5 == 0 && free(p, 10f)) add(p, 2, .7f + r.nextFloat() * .7f, 6f)
+        }
+        for (i in 0 until 3600) {
+            val p = V2(X0 + 20f + r.nextFloat() * (X1 - X0 - 40f), Z0 + 20f + r.nextFloat() * (Z1 - Z0 - 40f)); val block = i % 5 < 3
+            if (block && road && p.x in 20f..1580f && p.y in 0f..900f) continue
+            // Les bosquets se groupent, les immeubles tiennent la ville : hauts au coeur des quartiers, bas a leur bord.
+            val v = if (!block) sin(p.x * .013f + layout % 7) + cos(p.y * .017f) + .2f else sin(p.x * .009f + 1.3f) + cos(p.y * .012f + layout % 5) + .5f
+            if (v < 0f) continue
+            val b = if (!block) 0 else if (r.nextInt(9) == 0) SPECIAL.random(r) else if (v > 1.25f) TALL.random(r) else LOW.random(r)
+            val k = if (block) 1f else .95f + r.nextFloat() * .75f; val m = if (block) sizes[b] + 1f else 9f * k * .7f; val d = e.dry(p)
+            if (d < max(e.strand(p) + 4f, 14f) + (if (block) sizes[b] else 0f) || !free(p, m) || block && t.hill(p, 26f) || lights.any { it.dist(p) < 30f + m }) continue
+            add(p, if (block) 10 + b else r.nextInt(2), k, m)
+        }
+        // Au loin : villages, faubourgs, bois et moulins.
+        val houses = ArrayList<FloatArray>(); val big = ArrayList<FloatArray>(); val trees = ArrayList<FloatArray>(); val mills = ArrayList<V2>()
+        fun spot(m: Float): V2 { while (true) { val p = V2(800f + (r.nextFloat() * 2 - 1) * (940f + m), 450f + (r.nextFloat() * 2 - 1) * (590f + m)); if (p.x < X0 - 30f || p.x > X1 + 30f || p.y < Z0 - 30f || p.y > Z1 + 30f) return p } }
+        fun clear(p: V2, m: Float) = p.x < X0 - m || p.x > X1 + m || p.y < Z0 - m || p.y > Z1 + m
+        for (v in 0 until 46) {
+            val c = spot(if (v < 14) 420f else 1500f); val town = v < 14; val n = if (town) 16 else 8 + r.nextInt(16); val a0 = r.nextFloat() * 3f
+            for (i in 0 until n) { val a = i * 2.4f; val q = c + V2(cos(a), sin(a)) * ((if (town) 32f else 21f) * sqrt(i + .3f)); if (!clear(q, 25f) || e.shore(q) < 34f) continue
+                val y = e.height(q); if (y > 90f) continue
+                if (town) big += floatArrayOf(q.x, y, q.y, (if (i < 6) TALL.random(r) else LOW.random(r)).toFloat(), a0) else houses += floatArrayOf(q.x, y, q.y, 0f, a0 + r.nextInt(3) * 1.57f) }
+        }
+        val built = houses + big
+        for (i in 0 until 9000) { if (trees.size > 2600) break; val p = spot(1500f); if (e.noise(p.x / 190f + 8f, p.y / 190f) < .56f || !clear(p, 12f) || e.shore(p) < 26f || built.any { hypot(it[0] - p.x, it[2] - p.y) < 26f }) continue
+            val y = e.height(p); if (y < 190f) trees += floatArrayOf(p.x, y, p.y, if (y > 60f || r.nextInt(3) == 0) 1f else 0f, 1f + r.nextFloat() * .9f) }
+        for (i in 0 until 60) { if (mills.size == 4) break; val p = spot(260f); if (e.shore(p) > 70f && e.height(p) < 40f && mills.none { it.dist(p) < 500f } && built.none { hypot(it[0] - p.x, it[2] - p.y) < 45f }) mills += p }
+        val hut = Mesh().apply(Kit.hut); val bush = Mesh().apply(Kit.bush); val fir = Mesh().apply(Kit.fir)
+        val sheets = listOf(e.centre(), e.around(), e.horizon())
+        return Scenery(id, e, sheets, kept, mills, { for (h in houses) stamp(hut, h[0], h[1], h[2], 1.1f, h[4]) }, { for (h in trees) stamp(if (h[3] > 0f) fir else bush, h[0], h[1], h[2], h[4], h[0]) }, { for (h in big) stamp(day[h[3].toInt()], h[0], h[1], h[2], 1f, h[4]) })
+    }
+    /** Distance de chaque case au bord de la voie ou de la rue la plus proche, jusqu'a une soixantaine. */
+    private fun ways(s: Sim): FloatArray {
+        val out = FloatArray(MW * MH) { 99f }; val r = (66f / CELL).toInt()
+        fun mark(p: V2, half: Float) { val i = ((p.x - X0) / CELL).toInt(); val j = ((p.y - Z0) / CELL).toInt()
+            for (b in max(0, j - r)..min(MH - 1, j + r)) for (a in max(0, i - r)..min(MW - 1, i + r)) { val k = b * MW + a; out[k] = min(out[k], hypot(X0 + (a + .5f) * CELL - p.x, Z0 + (b + .5f) * CELL - p.y) - half) } }
+        fun run(a: V2, b: V2, half: Float) { val n = ceil(a.dist(b) / 7f).toInt(); for (q in 0..n) mark(a + (b - a) * (q / n.toFloat()), half) }
+        for (l in s.state.network) if (laid(l.id)) for (t in l.tracks) { val half = if (hauls(l.id)) 14f else 9f; var q = 0f; while (q < t.length + 7f) { mark(t.at(min(q, t.length)), half); q += 7f } }
+        for (k in s.state.roads) { val (i, j) = Cell.ends(k); run(Cell.pos(i), Cell.pos(j), 17f) }
+        for (c in s.state.rounds) mark(Cell.pos(c), 31f)
+        for (k in s.state.highways) { val (i, j) = Cell.ends(k); run(Cell.pos(i), Cell.pos(j), 17f) }
         return out
     }
     private fun clearOf(s: Sim, q: Plant): Boolean {
-        val p = q.p; val m = if (q.kind >= 10) 24f else 13f
+        val p = q.p; val m = q.r + 4f
         for (x in s.state.stations) {
             val d = p - x.pos
-            if (x.kind == Place.QUAI && abs(d.x) < 112f && abs(d.y) < 62f || d.len < 42f + m || x.air && d.len < 86f) return false
+            if (x.kind == Place.QUAI && abs(d.x) < 104f + m && abs(d.y) < 52f + m || d.len < 40f + m || x.air && d.len < 80f + m) return false
             // La file des voyageurs garde sa place.
-            if (if (g.cam.upright) d.x in 0f..110f && abs(d.y) < 66f else d.x in 0f..150f && abs(d.y) < 48f) return false
+            if (if (g.cam.upright) d.x in -m..(104f + m) && abs(d.y) < 60f + m else d.x in -m..(145f + m) && abs(d.y) < 42f + m) return false
         }
-        return s.state.houses.none { it.pos.dist(p) < 36f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f }
+        return s.state.houses.none { it.pos.dist(p) < 24f + m } && s.state.shops.none { it.body.dist(p) < 52f + m || it.pos.dist(p) < 38f + m }
     }
     /** Le decor de la carte est pret : la camera peut se pencher. */
     fun prepare(s: Sim): Boolean {
         stage.begin()
         if (land !== s.land) {
-            land = s.land; made++; plantKey = null; plants = emptyList(); sown = null; val id = made; val layout = s.state.layout; val road = s.state.road; val t = s.land
-            stage.aside { val l = sow(t, layout, road); sown = id to l }
+            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val layout = s.state.layout; val road = s.state.road; val t = s.land
+            stage.lift = null; g.cam.rise = null; tiles = emptyMap(); shownIds.clear(); rising.clear(); grown = -1
+            stage.aside { sown = runCatching { sow(id, t, layout, road) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
-        stage.later("ground", made, g.mix(g.mix(g.ground, 0xFFB4BC86.toInt(), .5f), 0xFF46535A.toInt(), g.night), .92f, make = ground(s.land))
-        sown?.let { if (it.first == made && plants !== it.second) { plants = it.second; plantKey = null } }
-        if (!stage.has("ground") || plants !== sown?.second) return false
+        val e = sown ?: return false; if (e.id != made) return false
+        if (here !== e) { here = e; stage.lift = lift; g.cam.rise = { p -> lift(p.x, p.y) } }
+        if (!stage.has("ground0", made) || !stage.has("water0", made) || !stage.has("ground1", made) || !stage.has("water1", made)) { country(g.night); if (g.depth > 0f) names.clear(); return false }
         // Premiere image a blanc, sous le plan : la carte graphique prepare ses matieres sans que rien ne noircisse.
         if (!stage.warm()) { show(s); stage.draw(g.cam, System.nanoTime()); return false }
         return true
     }
-    @Volatile private var sown: Pair<Int, List<Plant>>? = null
     private var tiles = emptyMap<Int, List<Plant>>()
+    /** Batiments qui sortent de terre, et ceux qui y sont deja. */
+    private val rising = HashMap<Plant, Float>()
+    private val shownIds = HashSet<Int>()
+    private var grown = -1
     private fun scatter(s: Sim, n: Float) {
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.count { it.air }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() })
-        if (key != plantKey) {
-            plantKey = key; val near = taken(s, 25f); val wide = taken(s, 38f)
-            tiles = plants.filter { q -> val c = ((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt(); !(if (q.kind >= 10) wide else near)[c] && clearOf(s, q) }.groupBy { ((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt() }
+        val e = here ?: return; val now = g.clock
+        // La ville grandit avec les voyageurs transportes.
+        val top = if (s.state.free) 900 else goals(s.state.game, s.state.city).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
+        val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.count { it.air }, s.state.rounds.size, s.state.highways.size, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
+        if (key != plantKey || done.isNotEmpty()) {
+            val near = ways(s); val first = grown < 0; grown = size
+            val all = e.plants.filter { q -> (q.kind < 10 || q.id * 7 % 24 < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > q.r + 4f && clearOf(s, q) }
+            if (plantKey != key) for (q in all) if (q.kind >= 10 && shownIds.add(q.id) && !first) rising[q] = now + q.id % 7 * .12f
+            plantKey = key; tiles = all.filter { it !in rising }.groupBy { ((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt() }
         }
-        val leaf = g.mix(0xFF7FA06B.toInt(), 0xFF56786A.toInt(), n); val dark = g.mix(0xFF5E8A6C.toInt(), 0xFF3F6457.toInt(), n); val wall = g.mix(0xFFEDE6D8.toInt(), 0xFF7A7B84.toInt(), n)
-        for ((i, l) in tiles) for (kind in 0..2) {
-            val some = l.filter { min(it.kind, 2) == kind }; if (some.isEmpty()) continue
+        val leaf = g.mix(0xFF7FA06B.toInt(), 0xFF56786A.toInt(), n); val dark = g.mix(0xFF5E8A6C.toInt(), 0xFF3F6457.toInt(), n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
+        val late = n > .5f
+        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, if (q.a > 3.14f) PI.toFloat() / 2 else 0f, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), make = blocks[q.kind - 10].let { if (late) blocksNight[q.kind - 10].make else it.make })
+        for ((i, l) in tiles) for (kind in 0..3) {
+            val some = l.filter { (if (it.kind >= 10) 3 else if (it.kind == 1) 1 else if (it.kind == 0 || it.kind == 7) 0 else 2) == kind }; if (some.isEmpty()) continue
             val name = "scene$i.$kind"; names += name
-            stage.later(name, listOf(some.map { it.id }, made, kind == 2 && n > .5f), if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 2) .85f else .95f, if (kind == 2) n * 1.5f else 0f) {
-                for (q in some) if (kind == 2) stamp((if (n > .5f) dusk else day)[q.kind - 10], q.p.x, 0f, q.p.y, 1f, if (q.a > 3.14f) PI.toFloat() / 2 else 0f) else stamp(if (kind == 0) tree else pine, q.p.x, q.y - .5f, q.p.y, q.k, q.a)
+            stage.later(name, listOf(some.map { it.id }, made, kind == 3 && late), if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f) {
+                for (q in some) when (q.kind) { 0 -> stamp(tree, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 1 -> stamp(pine, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 2 -> stamp(rock, q.p.x, q.y, q.p.y, q.k, q.a); in 3..6 -> stamp(shades[q.kind - 3], q.p.x, q.y, q.p.y, 1f, q.a); 7 -> stamp(palm, q.p.x, q.y, q.p.y, q.k, q.a)
+                    else -> stamp((if (late) dusk else day)[q.kind - 10], q.p.x, q.y, q.p.y, 1f, if (q.a > 3.14f) PI.toFloat() / 2 else 0f) }
             }
         }
     }
     private val tree by lazy { Mesh().apply(Kit.tree) }
     private val pine by lazy { Mesh().apply(Kit.pine) }
+    private val palm by lazy { Mesh().apply(Kit.palm) }
+    private val rock by lazy { Mesh().apply(Kit.rock) }
+    private val shades by lazy { List(4) { Mesh().apply(Kit.parasol(it)) } }
     /** La nuit, les toits s'effacent derriere le reseau. */
-    private val day by lazy { blocks(0f) }; private val dusk by lazy { blocks(.62f) }
-    private fun blocks(n: Float) = BLOCKS.mapIndexed { i, (w, d, h) -> Mesh().apply(if (i < 3) Kit.block(w, d, h) else Kit.roofed(w, d, h, g.mix(ROOFS[i % ROOFS.size], 0x3A4456, n) and 0xFFFFFF)) }
+    private val blocks by lazy { Kit.city { it } }
+    private val blocksNight by lazy { Kit.city { g.mix(it, 0x3A4456, .5f) and 0xFFFFFF } }
+    private val day by lazy { blocks.map { Mesh().apply(it.make) } }
+    private val dusk by lazy { blocksNight.map { Mesh().apply(it.make) } }
+
+    // ================================================================ ciel
+    /** Nuages autour de la carte, jamais entre elle et la camera, et un vol d'oiseaux le jour. */
+    private fun air(s: Sim, n: Float) {
+        val a = g.cam.angle; val b = V2(-sin(a), cos(a)); val now = g.clock; val tint = g.mix(0xFFFFFFFF.toInt(), 0xFF5C6678.toInt(), n); val mid = V2(800f, 450f)
+        for (i in 0 until 16) {
+            val t = i * .3927f + now * .004f; val d = 1250f + (i * 37 % 11) * 95f; val p = mid + V2(cos(t) * d * 1.15f, sin(t) * d)
+            val front = (p - V2(g.cam.cx, g.cam.cy)).let { it.x * b.x + it.y * b.y }; val k = smooth((250f - front) / 350f) * (.9f + i % 4 * .22f)
+            if (k > .02f) stage.put("cloud${i % 4}", p.x, p.y, 300f + (i * 5 % 7) * 26f, i * 1.3f, k, tint, 0f, 1f, make = Kit.cloud(i % 4))
+        }
+        if (n < .6f) for (i in 0 until 9) {
+            val t = now * .09f; val c = mid + V2(cos(t) * 760f, sin(t * 1.3f) * 430f); val v = V2(-sin(t) * 760f, 1.3f * cos(t * 1.3f) * 430f).unit(); val row = (i + 1) / 2; val q = c - v * (row * 17f) + v.perp() * (row * 14f * if (i % 2 == 0) 1 else -1)
+            stage.put("bird", q.x, q.y, 95f + 4f * sin(now + i), v.yaw(), 1.1f * (1f - n), 0xFF4A4C55.toInt(), rough = .9f, ky = .15f + 1.1f * abs(sin(now * 5f + i * .7f)), make = Kit.bird)
+        }
+        // Feu d'artifice a chaque etoile.
+        for (i in 0..2) if (risen[i] >= 0f && now - risen[i] < 4.2f) for (w in 0..4) {
+            val age = now - risen[i] - w * .55f; if (age < 0f || age > 1.7f) continue
+            val o = V2(800f + (w * 7 % 5 - 2) * 230f, 450f + (w * 3 % 5 - 2) * 110f); val col = LINE_COLORS[(w * 2 + i) % 5]; val f = 1f - age / 1.7f
+            for (j in 0 until 34) { val y = 1f - 2f * (j + .5f) / 34; val r = sqrt(1 - y * y); val h = j * 2.4f; val u = 105f * (1f - exp(-age * 3.2f)); stage.put("spark", o.x + cos(h) * r * u, o.y + sin(h) * r * u, 190f + y * u - 34f * age * age, 0f, 1.5f * f, col, 5f, make = Kit.spark) }
+        }
+    }
 
     /** Chaque etoile gagnee lache une montgolfiere au-dessus de la ville, jusqu'a la fin de la partie. */
     private val risen = FloatArray(3)
@@ -164,7 +223,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun balloons(s: Sim, n: Float) {
         val won = if (s.state.free) 0 else stars(s.state.game, s.state.city, s.state.delivered); val now = g.clock
         if (risenOf !== s) { risenOf = s; posts.fill(null); spots.fill(null); look.fill(0f); for (i in 0..2) risen[i] = if (i < won) now - 60f else -1f }
-        val up = g.cam.upright; val drift = 175f * tan(Camera.TILT)
+        val a = g.cam.angle; val drift = V2(-sin(a), cos(a)) * (175f * tan(g.cam.tilt))
         for (i in 0 until min(3, won)) {
             if (risen[i] < 0f) risen[i] = now
             // Elle se poste au-dessus d'un coin vide, vu de la camera, et s'ecarte si la ville y pousse.
@@ -172,7 +231,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (post == null || now > look[i]) { look[i] = now + 3f + i; if (post == null || room(s, post, i) < 75f) posts[i] = (0 until 135).map { V2(100f + it % 15 * 100f, 60f + it / 15 * 97f) }.maxByOrNull { min(room(s, it, i), 140f) - it.dist(V2(800f, 450f)) * .04f } }
             val to = posts[i]!!; val was = spots[i] ?: to; val gap = to - was
             val at = if (gap.len < 1f) to else was + gap.unit() * min(gap.len, 40f * frame(now)); spots[i] = at
-            val u = smooth((now - risen[i]) / 9f); val sway = V2(9f * sin(now * .31f + i * 2f), 7f * cos(now * .23f + i)); val p = at + sway + if (up) V2(drift, 0f) else V2(0f, drift)
+            val u = smooth((now - risen[i]) / 9f); val sway = V2(9f * sin(now * .31f + i * 2f), 7f * cos(now * .23f + i)); val p = at + sway + drift
             stage.put("balloon", p.x, p.y, 175f * u + 5f * sin(now * .7f + i), now * .05f + i, .4f + .7f * u, LINE_COLORS[intArrayOf(2, 0, 4)[i]], .3f + n * (2.4f + sin(now * 3f + i)), .7f, make = Kit.balloon)
         }
         last = now
@@ -229,12 +288,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             }
             for (j in 1..m) { val q = t.length * j / (m + 1f); val a = t.at(q); stamp(py, a.x, 0f, a.y, 1.18f, t.dir(q).yaw()) }
         } else if (hauls(id)) {
-            ribbon(pts, w * 2f, 3f, Kit.tone(1f)) { y - 1f }; ribbon(pts, w * 1.55f, 1f, Kit.own(0x6E7076)) { y - .5f }
+            ribbon(pts, w * 2f, 9f, Kit.tone(1f), Kit.tone(.8f)) { y - 1f }; ribbon(pts, w * 1.55f, 1f, Kit.own(0x6E7076)) { y - .5f }
             var m = 8f
             while (m < t.length - 7f) { ribbon(listOf(t.at(m), t.at(m + 3.5f), t.at(m + 7f)), 1.5f, .4f, Kit.PAPER, ends = false) { y - .3f }; m += 15f }
         } else {
             // Ballast de la couleur de la ligne, traverses et deux rails.
-            ribbon(pts, w * (if (id >= TRAMS) 1.2f else 1f), 3.4f, Kit.tone(1f), Kit.tone(.8f)) { y }
+            ribbon(pts, w * (if (id >= TRAMS) 1.2f else 1f), 9f, Kit.tone(1f), Kit.tone(.8f)) { y }
             var m = 4f
             while (m < t.length) { val a = t.at(m); val d = t.dir(m).perp() * (w * .36f); beam(a.x - d.x, y + .05f, a.y - d.y, a.x + d.x, y + .05f, a.y + d.y, .9f, Kit.tone(.74f)); m += 6f }
             for (o in listOf(-2.7f, 2.7f)) ribbon(pts, .9f, 1f, Kit.own(if (id == BULLET) 0xF4EFE3 else 0xD5D3CE), off = o, ends = false) { y + .75f }
@@ -250,7 +309,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val over = x.overload.coerceIn(0f, 1f)
         stage.put(Kit.stationKey[i], x.x, x.y, y, 0f, k * w, g.mix(g.ink, 0xFFD23A28.toInt(), if (over > 0f) .3f + .7f * over else 0f), rough = .34f, ky = k, make = Kit.station(x.kind))
         if (x.air) {
-            val a = -PI.toFloat() / 4; stage.put("runway", x.x, x.y, 0f, a, 1f, glow = n * 2f, make = Kit.runway)
+            val a = -PI.toFloat() / 4; fix("runway${x.id}", x.pos, glow = n * 2f, make = Kit.runway(x.pos, V2(.7071f, -.7071f)))
             val m = x.pos - V2(.7071f, -.7071f).perp() * 43f; stage.put("terminal", m.x, m.y, 0f, a, 1f, glow = .1f + n * 1.4f, make = Kit.terminal)
         }
         if (x.kind == Place.QUAI) return
@@ -270,7 +329,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         return x.pos + if (up) V2(b, -a) else V2(a, b)
     }
     private fun token(k: Place, p: V2, h: Float, r: Float, tint: Int = g.ink, tall: Float = min(r, 7f) * .8f) {
-        if (r > 0f) stage.put(Kit.tokenKey[k.ordinal], p.x, p.y, h, if (g.cam.upright) -PI.toFloat() / 2 else 0f, r, tint, rough = .36f, ky = tall, make = Kit.token[k.ordinal])
+        if (r > 0f) stage.put(Kit.tokenKey[k.ordinal], p.x, p.y, h, g.cam.angle, r, tint, rough = .36f, ky = tall, make = Kit.token[k.ordinal])
     }
 
     private fun born(id: Int) = g.cars[id]?.let { g.spring((g.clock - it) / .4f) } ?: 1f
@@ -281,7 +340,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val (p, d) = g.carAt(s, t, k); val e = t.engine(k)
             val hop = g.bounce(g.clock - (g.hops[t.id] ?: -9f) - k * .07f); val z = born(t.id * 8 + k)
             val (key, make) = when { hang -> "cabin" to Kit.cabin; haul -> "truck" to Kit.truck; t.line == BULLET -> if (e) "bullet" to Kit.bullet else "coach" to Kit.coach; e -> "loco" to Kit.loco; else -> "wagon" to Kit.wagon }
-            stage.put(key, p.x, p.y, air + 9f * max(0f, hop), d.yaw() + (if (k > 0 && e) PI.toFloat() else 0f), z * (1f + .12f * hop), g.tint(t.line), .12f + n * 1.6f, .32f, make = make)
+            val back = k > 0 && e; val tip = slope(p, d)
+            stage.put(key, p.x, p.y, air + 9f * max(0f, hop), d.yaw() + (if (back) PI.toFloat() else 0f), z * (1f + .12f * hop), g.tint(t.line), .12f + n * 1.6f, .32f, pitch = if (hang) 0f else if (back) -tip else tip, make = make)
+            if (k == 0 && !hang) lamp(p, d.yaw(), 3.4f, d, n)
         }
         val top = air + if (hang) 1.6f else if (haul) 7.4f else 14.7f
         for ((j, r) in t.riders.withIndex()) if (g.walks.none { it.way == 1 && it.tram == t.id && it.seat == j }) {
@@ -338,7 +399,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun town(s: Sim, n: Float) {
         val q = s.state; val v = s.net.version
         val asphalt = g.mix(0xFF8B8C90.toInt(), 0xFF7E818C.toInt(), n); val edge = g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)
-        fix("kerb", v, edge) { for (w in curves(s)) ribbon(w, 28f, 2.4f, Kit.tone(1f)) { 1.5f } }
+        fix("kerb", v, edge) { for (w in curves(s)) ribbon(w, 28f, 9f, Kit.tone(1f), Kit.tone(.86f)) { 1.5f } }
         fix("road", v, asphalt, .9f) { for (w in curves(s)) ribbon(w, 23f, 1f, Kit.tone(1f)) { 1.9f } }
         fix("piers", v, rough = .8f) {
             for (k in s.net.wet) {
@@ -370,13 +431,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         fun pop(id: Int, d: Float): Float { var z = g.births[id]?.let { g.spring((g.clock - it) / d) } ?: 1f; for (e in g.hits) if (e.station == id) z *= 1f + e.amp * g.bounce(g.clock - e.t0); return max(0f, z) }
         for (h in q.houses) (h.id % 3).let { stage.put("house$it", h.pos.x, h.pos.y, 0f, yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()), pop(h.id, .5f), g.townColor(h.color), .08f + n * 1.7f, .6f, make = Kit.house(it)) }
-        for (b in q.shops) shop(b, pop(b.id, .55f), asphalt, n)
+        for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
         for (k in q.cars) {
             if (s.atHome(k)) continue
             val p = g.poses[k.id] ?: continue; val up = !k.stopped && k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1])
             if (!up && s.land.hill(p)) continue
             val z = 1.12f * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)); val h = 1.9f + if (up) over(s, p) else 0f
-            stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(s.house(k.home)?.color ?: continue), .15f + n * 2.2f, .28f, make = Kit.auto)
+            stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(s.house(k.home)?.color ?: continue), .15f + n * 2.2f, .28f, pitch = yaw(g.turns[k.id] ?: 0f).let { slope(p, V2(cos(it), sin(it))) }, make = Kit.auto)
+            if (!k.stopped) yaw(g.turns[k.id] ?: 0f).let { lamp(p, it, h + .6f, V2(cos(it), sin(it)), n) }
             if (k.loaded && g.pinFlies.none { it.car == k.id }) stage.put("load", p.x, p.y, h + 9.6f * z, 0f, .74f, Kit.PAPER, rough = .25f, make = LOAD)
         }
         for (f in g.pinFlies) {
@@ -392,15 +454,22 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         var x = 14f; while (x < l - 20f) { val x0 = x; ribbon(listOf(a + d * x, a + d * (x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 24f }
         x = 46f; while (x < l - 40f) { val c = a + d * x; if (y(x) > 12f) lathe(c.x, c.y, listOf(5f to -20f, 4f to y(x) - 3f, 9f to y(x) - 1.4f), 12) { Kit.STONE }; x += 64f }
     }
-    private fun shop(b: Shop, z: Float, asphalt: Int, n: Float) {
+    private fun shop(s: Sim, b: Shop, z: Float, asphalt: Int, n: Float) {
         val m = b.pos + b.way * 13f; val w = b.way.perp()
+        fix("rim${b.id}", 0, g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)) { ribbon(listOf(b.pos + b.way * -6f, b.pos + b.way * 30f), 51f, 9f, Kit.tone(1f), ends = false) { 1.7f } }
         fix("park${b.id}", 0, asphalt, .9f) {
-            ribbon(listOf(m - w * 36f, m + w * 36f), 27f, 2.4f, Kit.tone(1f), ends = false) { 1.8f }
-            for (i in -2..3) { val o = m + w * ((i - .5f) * 13f); ribbon(listOf(o + b.way * 1f, o + b.way * 12f), 1.2f, .4f, Kit.PAPER, ends = false) { 2.1f } }
+            ribbon(listOf(b.pos + b.way * -3.4f, b.pos + b.way * 30f), 47.6f, 2.4f, Kit.tone(1f), ends = false) { 2f }
+            for (i in -1..1) { val o = m + w * (i * 12.4f); ribbon(listOf(o + b.way * 1f, o + b.way * 12f), 1.2f, .4f, Kit.PAPER, ends = false) { 2.3f } }
+        }
+        // Relie : la route entre franchement, un seuil a la couleur du magasin. Sinon le trottoir reste ferme.
+        val to = s.net.around(b.cell).firstOrNull()?.let { (Cell.pos(it) - b.pos).unit() }
+        if (to != null) {
+            fix("mouth${b.id}", to, asphalt, .9f) { ribbon(listOf(b.pos + b.way * 4f, b.pos, b.pos + to * 27f), 23f, 1f, Kit.tone(1f), ends = false) { 2.05f } }
+            fix("sill${b.id}", to, g.townColor(b.color), .6f, .15f + n) { val c = b.pos + to * 25f; for (i in 0..1) { val o = c - to * (i * 8f); ribbon(listOf(o + to.perp() * 7f, o - to * 5f, o - to.perp() * 7f), 3f, .6f, Kit.tone(1f), ends = false) { 2.5f } } }
         }
         // Le batiment rougit au battement quand il deborde ; entre deux, sa couleur reste lisible.
         val col = g.mix(g.townColor(b.color), 0xFFD23A28.toInt(), b.overload.coerceIn(0f, 1f) * .4f * g.beat())
-        stage.put("shop", b.body.x, b.body.y, 0f, 0f, z, col, .1f + n * 1.6f, .55f, make = Kit.shop)
+        (b.id % 3).let { stage.put("shop$it", b.body.x, b.body.y, 0f, 0f, z, col, .1f + n * 1.6f, .55f, make = Kit.shop(it)) }
         for (i in 0 until min(12, b.pins)) {
             val u = if (i == b.pins - 1) g.spring((g.clock - (g.pinAt[b.id] ?: -9f)) / .35f) else 1f; val p = pin(b, i)
             stage.put("pin", p.x, p.y, 28.2f * z, 0f, u, if (i >= Sim.SHOP_ROOM) Kit.INK else Kit.PAPER, rough = .25f, make = Kit.pin)
@@ -459,11 +528,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
 
     companion object {
-        const val X0 = -260f; const val X1 = 1860f; const val Z0 = -220f; const val Z1 = 1120f; const val GRID = 10f; const val BASE = -62f
+        const val X0 = -260f; const val X1 = 1860f; const val Z0 = -220f; const val Z1 = 1120f
         private const val CELL = 10f; private const val MW = 213; private const val MH = 135
         private const val LINE = 11f
         private val LOAD: Mesh.() -> Unit = { ball(0f, 4.4f, 0f, 4.6f, Kit.tone(1f), 1f, 14) }
-        private val BLOCKS = listOf(Triple(15f, 11f, 22f), Triple(11f, 11f, 34f), Triple(11f, 15f, 27f), Triple(13f, 8.5f, 13f), Triple(11f, 9f, 17f), Triple(17f, 8f, 11f), Triple(10f, 8f, 13f), Triple(14f, 9f, 16f), Triple(12f, 8f, 10f))
-        private val ROOFS = intArrayOf(0xB9694B, 0xC67B57, 0x737A84, 0xA95C46)
+        /** Rangs dans Kit.city : maisons, immeubles, batiments singuliers. */
+        private val LOW = listOf(0, 1, 2, 3, 4, 5, 18, 8); private val TALL = listOf(6, 7, 8, 9, 10, 11, 12, 13, 14); private val SPECIAL = listOf(15, 16, 17, 19)
+        private val LAMP = 0xFFFFDFA0.toInt()
     }
 }

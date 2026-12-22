@@ -482,7 +482,7 @@ class Sim(val state: GameState) {
     }
 
     /** Case de stationnement devant le batiment. */
-    private fun bay(s: Shop, c: Car): V2 { val n = state.cars.filter { it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way * 14f + s.way.perp() * ((n % 5 - 2) * 13f) }
+    private fun bay(s: Shop, c: Car): V2 { val n = state.cars.filter { it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way * 14f + s.way.perp() * ((n % 4 - 1.5f) * 12.4f) }
     fun atHome(c: Car) = c.stopped && c.to < 0
     fun carPos(c: Car): Pair<V2, V2> = if (!c.stopped && c.way.size >= 2) net.place(c)
         else shop(c.to)?.let { bay(it, c) to it.way } ?: ((house(c.home)?.pos ?: V2(0f, 0f)) to V2(1f, 0f))
@@ -856,7 +856,27 @@ class Sim(val state: GameState) {
         return listOf(listOf(a, a + diag, b), listOf(a, a + flat, b))
     }
 
+    /** Quand route et rails se partagent le port : des detours a deux coudes de plus, pour ne jamais rouler l'un sur l'autre. */
+    private fun detours(a: V2, b: V2): List<List<V2>> {
+        val d = b - a; val m = min(abs(d.x), abs(d.y)); val diag = V2(sign(d.x) * m, sign(d.y) * m); val flat = d - diag
+        if (m >= 8f && flat.len >= 8f) return listOf(listOf(a, a + flat * .5f, a + flat * .5f + diag, b), listOf(a, a + diag * .5f, a + diag * .5f + flat, b))
+        val u = d.unit(); val k = min(34f, d.len * .24f)
+        return listOf(1f, -1f).map { e -> val v = u.perp() * e; listOf(a, a + (u + v) * k, b + (v - u) * k, b) }
+    }
+    /** Longueur ou un trace en longe un autre de trop pres, loin des arrets. */
+    private fun rubs(q: List<V2>, o: List<V2>, gap: Float): Float {
+        var n = 0
+        for (i in 1 until q.size) { val l = q[i].dist(q[i - 1]); val u = (q[i] - q[i - 1]).unit(); var m = 6f
+            while (m < l) { val p = q[i - 1] + u * m; m += 12f
+                if (p.dist(q.first()) < 30f || p.dist(q.last()) < 30f) continue
+                for (j in 1 until o.size) { val v = (o[j] - o[j - 1]).unit(); if (abs(u.x * v.x + u.y * v.y) > .85f && distToSegment(p, o[j - 1], o[j]) < gap) { n++; break } } } }
+        return n * 12f
+    }
+
     private fun bend(from: Int, out: Int) = if (from < 0) 0f else TURN[((out - from + 8) % 8).let { min(it, 8 - it) }]
+
+    /** Place d'une ligne dans un faisceau : une route est deux fois plus large qu'une voie. */
+    private fun width(line: Int): Double = if (hauls(line)) LANE * 2.15 else LANE.toDouble()
 
     /** Le shinkansen ne prend que des courbes amples. */
     private fun radius(line: Int) = if (line == BULLET) 110f else RADIUS
@@ -881,6 +901,7 @@ class Sim(val state: GameState) {
         val ports = HashMap<Int, IntArray>()
         fun port(s: Int) = ports.getOrPut(s) { IntArray(8) }
         val chosen = HashMap<Pair<Int, Int>, List<V2>>()
+        val beds = ArrayList<Pair<List<V2>, Boolean>>()
         for (l in state.network) {
             val n = l.stops.size
             if (l.mode == Mode.AVION) {
@@ -904,20 +925,23 @@ class Sim(val state: GameState) {
                 val key = min(from, to) to max(from, to)
                 val a = station(from).pos; val b = station(to).pos
                 val known = chosen[key]?.let { if (from < to) it else it.reversed() }
-                val pts = known ?: shapes(a, b).withIndex().minBy { (_, q) ->
+                val road = hauls(l.id)
+                val pts = known ?: (shapes(a, b) + if (state.port) detours(a, b) else emptyList()).withIndex().minBy { (_, q) ->
                     val out = heading(q[1] - q[0]); val back = heading(q[q.size - 2] - q.last())
                     bend(arriving, out) + 4f * port(from)[out] + 4f * port(to)[back] +
                         // La droite de la station est reservee aux voyageurs qui attendent.
-                        (if (out == 0) 1.3f else 0f) + (if (back == 0) 1.3f else 0f) + (if (state.port) (if (out == 4) 1.3f else 0f) + (if (back == 4) 1.3f else 0f) else 0f)
+                        (if (out == 0) 1.3f else 0f) + (if (back == 0) 1.3f else 0f) + (if (state.port) (if (out == 4) 1.3f else 0f) + (if (back == 4) 1.3f else 0f) else 0f) +
+                        .7f * (q.size - 2) + beds.sumOf { (o, r) -> (rubs(q, o, if (r != road) 22f else if (road) 24f else 10f) * if (r != road) .09f else .02f).toDouble() }.toFloat()
                 }.value
                 if (known == null) {
                     chosen[key] = if (from < to) pts else pts.reversed()
+                    beds += pts to road
                     port(from)[heading(pts[1] - pts[0])]++
                     port(to)[heading(pts[pts.size - 2] - pts.last())]++
                 }
                 arriving = heading(pts.last() - pts[pts.size - 2])
                 val ids = shared.getValue(key)
-                val off = (if (from < to) 1f else -1f) * (ids.indexOf(l.id) - (ids.size - 1) / 2f) * LANE
+                val off = (if (from < to) 1f else -1f) * (ids.takeWhile { it != l.id }.sumOf(::width) + width(l.id) / 2 - ids.sumOf(::width) / 2).toFloat()
                 lane(pts, off, radius(l.id))
             }
             // Le metro passe dessous : ni pont, ni berge ecartee.

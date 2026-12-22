@@ -22,15 +22,45 @@ class MaterialTest {
         MaterialBuilder.init()
         // Alpha du sommet : 1 couleur propre, 0 multiple de la teinte, entre les deux une fenetre qui s'allume.
         make("solid") {
-            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow")
-            material("""void material(inout MaterialInputs material) {
+            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow"); specularAntiAliasing(true)
+            material(NOISE + """void material(inout MaterialInputs material) {
                 prepareMaterial(material);
                 vec4 v = getColor(); vec3 own = pow(v.rgb, vec3(2.2));
                 float lamp = step(0.25, v.a) * step(v.a, 0.75);
                 vec3 c = v.a < 0.25 || (lamp > 0.0 && v.r > 0.999 && v.b > 0.999) ? own * materialParams.tint.rgb : own;
-                material.baseColor = vec4(c, 1.0);
+                material.baseColor = vec4(c * shade(getUserWorldPosition().xz), 1.0);
                 material.roughness = mix(materialParams.rough, 0.2, lamp); material.metallic = 0.0; material.reflectance = 0.42;
                 material.emissive = vec4(c * lamp * materialParams.glow, 0.0);
+            }""")
+        }
+        // Terrain : la couleur vient de la hauteur, de la pente et de la place sur la carte. Sommet : r nuance, g colline boisee, b plage.
+        make("land") {
+            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow")
+            material(NOISE + """void material(inout MaterialInputs material) {
+                prepareMaterial(material);
+                vec4 v = getColor(); highp vec3 p = getUserWorldPosition(); vec3 t = materialParams.tint.rgb;
+                float wide = noise(p.xz * 0.55); float fine = noise(p.xz * 6.0);
+                vec3 c = t * (0.84 + 0.2 * v.r) * (0.95 + 0.1 * wide) * (0.97 + 0.06 * fine);
+                c = mix(c, t * vec3(0.46, 0.66, 0.4), v.g);
+                // Au loin, des champs : parcelles de travers, une teinte chacune, une haie entre deux.
+                highp vec2 e = max(abs(p.xz - vec2(8.0, 4.5)) - vec2(8.6, 5.4), 0.0);
+                float out_ = smoothstep(0.6, 3.0, length(e)) * smoothstep(0.42, 0.56, noise(p.xz * 0.16 + 7.0)) * (1.0 - smoothstep(0.5, 1.3, p.y));
+                highp vec2 q = mat2(0.82, 0.57, -0.57, 0.82) * p.xz / vec2(2.3, 1.5); q.x += 0.5 * mod(floor(q.y), 2.0);
+                highp vec2 id = floor(q); vec2 f = fract(q); float h = hash(id);
+                vec3 crop = h < 0.3 ? vec3(1.08, 0.98, 0.62) : h < 0.55 ? vec3(0.66, 0.86, 0.5) : h < 0.8 ? vec3(0.86, 1.0, 0.72) : vec3(0.92, 0.78, 0.6);
+                float w = 0.02 + length(fwidth(q)); vec2 g = min(f, 1.0 - f); float hedge = 1.0 - smoothstep(0.03, 0.03 + w, min(g.x * 1.5, g.y));
+                c = mix(c, mix(t * crop, t * vec3(0.42, 0.6, 0.38), hedge * 0.7), out_ * 0.85);
+                // Relief lisible d'un coup d'oeil : les hauteurs plus chaudes, les creux plus frais, et de fines courbes de niveau.
+                c *= mix(vec3(0.86, 0.97, 0.9), vec3(1.1, 1.02, 0.88), smoothstep(-0.3, 0.38, p.y));
+                highp float q8 = p.y / 0.085; float w8 = fwidth(q8); float line = (1.0 - smoothstep(0.03 + w8 * 0.5, 0.03 + w8 * 1.6, abs(fract(q8) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, w8));
+                c *= 1.0 - 0.13 * line * (1.0 - smoothstep(1.0, 1.6, p.y));
+                // Plage, roche des pentes, neige des sommets.
+                float lum = dot(t, vec3(0.333));
+                c = mix(c, vec3(1.72, 1.45, 1.05) * lum * (0.94 + 0.1 * fine) * mix(0.72, 1.0, smoothstep(-0.062, -0.045, p.y)), smoothstep(0.35, 0.65, v.b + 0.12 * (fine - 0.5)) * 0.95);
+                float steep = 1.0 - getWorldGeometricNormalVector().y;
+                c = mix(c, vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), smoothstep(0.1, 0.26, steep) * smoothstep(0.8, 1.6, p.y));
+                c = mix(c, vec3(2.0, 2.05, 2.15) * lum, smoothstep(2.2, 2.9, p.y + 0.5 * wide - steep));
+                material.baseColor = vec4(c * shade(p.xz), 1.0); material.roughness = materialParams.rough; material.metallic = 0.0; material.reflectance = 0.35;
             }""")
         }
         make("clear") {
@@ -40,19 +70,37 @@ class MaterialTest {
                 float a = getColor().a; material.baseColor = vec4(materialParams.tint.rgb * a * a * materialParams.tint.a * 0.5, 0.0);
             }""")
         }
+        // Eau. Sommet r : distance a la rive, 0 au bord, 1 au large. La houle est calee sur la carte, jamais sur la camera.
         make("water") {
-            shading(Shading.LIT); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "clock")
-            material("""void material(inout MaterialInputs material) {
-                vec3 p = getWorldPosition(); float t = materialParams.clock;
-                float flat_ = step(0.5, getWorldGeometricNormalVector().y);
-                vec2 g = vec2(cos(p.x * 5.1 + p.z * 1.7 + t * 0.9) * 0.5 + cos(p.x * 11.0 - p.z * 7.3 + t * 1.4) * 0.35 + cos(p.x * 23.0 + p.z * 19.0 - t * 2.1) * 0.18,
-                              cos(p.z * 6.3 - p.x * 2.1 + t * 0.8) * 0.5 + cos(p.z * 13.0 + p.x * 8.1 - t * 1.2) * 0.35 + cos(p.z * 27.0 - p.x * 16.0 + t * 1.9) * 0.18);
-                material.normal = normalize(vec3(g * 0.05 * flat_, 1.0));
+            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, ParameterPrecision.HIGH, "clock")
+            material(NOISE + """void material(inout MaterialInputs material) {
+                highp vec2 p = getUserWorldPosition().xz; highp float t = materialParams.clock; float deep = (getColor().r - 0.15) / 0.85;
+                // Vue de loin, une vague plus petite que le pixel s'efface au lieu de scintiller.
+                float px = length(fwidth(p)); float a1 = 1.0 - smoothstep(0.1, 0.35, px); float a2 = 1.0 - smoothstep(0.05, 0.16, px);
+                highp vec2 q = p + 0.12 * vec2(sin(p.y * 2.1 + t * 0.5), cos(p.x * 1.7 - t * 0.4));
+                vec2 g = 0.5 * vec2(cos(q.x * 5.1 + q.y * 1.7 + t * 0.9), cos(q.y * 6.3 - q.x * 2.1 + t * 0.8))
+                       + 0.4 * a1 * vec2(cos(q.x * 9.0 - q.y * 7.3 + t * 1.4), cos(q.y * 10.0 + q.x * 8.1 - t * 1.2))
+                       + 0.25 * a2 * vec2(cos(q.x * 19.0 + q.y * 15.0 - t * 2.1), cos(q.y * 21.0 - q.x * 14.0 + t * 1.9));
+                material.normal = normalize(vec3(g * 0.055, 1.0));
                 prepareMaterial(material);
-                float crest = smoothstep(0.62, 1.0, g.x * g.y * 1.6 + 0.3);
-                material.baseColor = vec4(materialParams.tint.rgb * (0.92 + 0.12 * crest * flat_), 1.0);
-                material.roughness = 0.22; material.metallic = 0.0; material.reflectance = 0.5;
+                vec3 c = materialParams.tint.rgb; vec3 shallow = c * vec3(1.35, 1.3, 1.16) + 0.02;
+                c = mix(shallow, c * (0.93 + 0.1 * noise(p * 0.5 + t * 0.03)), smoothstep(0.0, 0.55, deep));
+                // Deux lisieres d'ecume viennent mourir sur la plage.
+                float d = deep * 7.0; float w = max(0.12, 0.8 * fwidth(d)); float n = noise(p * 4.0 + t * 0.2);
+                float s1 = 0.35 + 0.18 * sin(t * 0.8 + 3.0 * noise(p * 0.8)); float s2 = 1.15 + 0.35 * sin(t * 0.55 + 4.0 * noise(p * 0.6 + 3.0));
+                float foam = (1.0 - smoothstep(s1, s1 + w, d)) * 0.75 + (1.0 - smoothstep(0.05, 0.05 + w, abs(d - s2))) * 0.4 * smoothstep(0.35, 0.6, n);
+                float lum = dot(materialParams.tint.rgb, vec3(0.333)); c = mix(c, vec3(2.3) * lum + 0.05, clamp(foam, 0.0, 1.0) * 0.8);
+                material.baseColor = vec4(c * shade(p), 1.0); material.roughness = mix(0.2, 0.55, foam); material.metallic = 0.0; material.reflectance = 0.55;
             }""")
         }
+    }
+    private companion object {
+        /** Bruit doux et ombre des nuages qui passent. Calculs en pleine precision : la demi precision des telephones se voit sur les grandes cartes. */
+        const val NOISE = """
+            highp float hash(highp vec2 p) { highp vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+            float noise(highp vec2 p) { highp vec2 i = floor(p); highp vec2 f = p - i; f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+            float shade(highp vec2 p) { highp vec2 q = p * 0.13 - vec2(0.018, 0.007) * getUserTime().x; float n = noise(q) * 0.65 + noise(q * 2.3 + 5.0) * 0.35; return 1.0 - 0.26 * smoothstep(0.54, 0.72, n); }
+        """
     }
 }

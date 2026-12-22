@@ -17,7 +17,7 @@ object Kit {
     val tokenKey = Array(Place.entries.size) { "token$it" }
     val stationKey = Array(Place.entries.size) { "station$it" }; val plinthKey = Array(Place.entries.size) { "plinth$it" }
     fun station(k: Place): Mesh.() -> Unit = { extrude(Glyphs.of(k).map { it * 22f }, 3f, 15f, 2.6f, tone(.86f), tone(1f), k == Place.ROND) }
-    fun plinth(k: Place): Mesh.() -> Unit = { extrude(Glyphs.of(k).map { it * 28.5f }, -1f, 4.4f, 1.4f, tone(.9f), tone(1f), k == Place.ROND) }
+    fun plinth(k: Place): Mesh.() -> Unit = { extrude(Glyphs.of(k).map { it * 28.5f }, -9f, 4.4f, 1.4f, tone(.9f), tone(1f), k == Place.ROND) }
 
     private fun nose(m: Float): List<V2> { val h = 10.6f + m; val out = ArrayList<V2>()
         out += V2(-18.5f - m, h - 2f); out += V2(-18.5f - m, -h + 2f); out += V2(-16.5f - m, -h)
@@ -105,7 +105,7 @@ object Kit {
     // ================================================================ ville
     fun house(v: Int): Mesh.() -> Unit = {
         val y = 10f + v * 2f
-        pill(-14f, 14f, -17f, 17f, 2f, -1f, 1f, .4f, own(0xB9BE93)); box(-10f, 10f, -13f, 13f, 0f, y, .3f, PAPER)
+        pill(-14f, 14f, -17f, 17f, 2f, -6f, 1f, .4f, own(0xB9BE93)); box(-10f, 10f, -13f, 13f, 0f, y, .3f, PAPER)
         val e = 12f; val w = 15f; val t = y + 10f; val g = 5f
         slope(tone(1f), e, y, -w, e, y, w, 0f, t, g, 0f, t, -g); slope(tone(1f), -e, y, w, -e, y, -w, 0f, t, -g, 0f, t, g)
         slope(tone(1f), e, y, w, -e, y, w, 0f, t, g); slope(tone(1f), -e, y, -w, e, y, -w, 0f, t, -g)
@@ -113,10 +113,15 @@ object Kit {
         box(-6f, -2.6f, 4f, 7.4f, y + 2f, t + 3f, .3f, own(0xA8705A)); box(9.6f, 10.5f, -2.4f, 2.4f, 0f, 6.6f, .1f, own(0x6A4A3A))
         for (z in listOf(-8.4f, 8.4f)) box(9.7f, 10.4f, z - 2f, z + 2f, 4f, 8f, 0f, WINDOW); for (s in intArrayOf(-1, 1)) for (x in listOf(-5f, 4f)) box(x - 1.8f, x + 1.8f, s * 13f - .35f, s * 13f + .35f, 4f, 8f, 0f, WINDOW)
     }
-    val shop: Mesh.() -> Unit = {
-        pill(-36f, 36f, -36f, 36f, 6f, -1f, 1.4f, .5f, STONE); pill(-29f, 29f, -29f, 29f, 4f, 1f, 22f, .8f, PAPER)
-        for (r in 0..1) for (i in 0..5) for (s in intArrayOf(-1, 1)) { val p = -22f + i * 8.8f; val y = 5f + r * 8f; box(p - 2.6f, p + 2.6f, s * 29f - .4f, s * 29f + .4f, y, y + 5f, 0f, WINDOW); box(s * 29f - .4f, s * 29f + .4f, p - 2.6f, p + 2.6f, y, y + 5f, 0f, WINDOW) }
+    /** Trois batiments, un meme toit plat ou attendent les demandes. */
+    fun shop(v: Int): Mesh.() -> Unit = {
+        pill(-36f, 36f, -36f, 36f, 6f, -9f, 1.4f, .5f, STONE); val wall = if (v == 2) own(0xD9C3A5) else PAPER
+        pill(-29f, 29f, -29f, 29f, 4f, 1f, 22f, .8f, wall)
+        if (v == 1) { pill(-29.6f, 29.6f, -29.6f, 29.6f, 4f, 1.4f, 9f, .2f, GLASS); for (i in -3..3) for (s in intArrayOf(-1, 1)) { box(i * 8f - .6f, i * 8f + .6f, s * 29.8f - .5f, s * 29.8f + .5f, 1.4f, 9f, 0f, wall); box(s * 29.8f - .5f, s * 29.8f + .5f, i * 8f - .6f, i * 8f + .6f, 1.4f, 9f, 0f, wall) }; pill(-33f, 33f, -33f, 33f, 5f, 9f, 10.6f, .5f, tone(1f)) }
+        for (r in (if (v == 1) 1 else 0)..1) for (i in 0..5) for (s in intArrayOf(-1, 1)) { val p = -22f + i * 8.8f; val y = 5f + r * 8f; box(p - 2.6f, p + 2.6f, s * 29f - .4f, s * 29f + .4f, y, y + 5f, 0f, WINDOW); box(s * 29f - .4f, s * 29f + .4f, p - 2.6f, p + 2.6f, y, y + 5f, 0f, WINDOW) }
         pill(-31f, 31f, -31f, 31f, 5f, 22f, 28f, 1.6f, tone(1f)); pill(-26f, 26f, -26f, 26f, 3f, 27.6f, 28.4f, .2f, tone(.84f))
+        if (v == 2) for (q in 0..1) { val x = -25f + q * 9f; lathe(x, -26f, listOf(3.4f to 26f, 2.5f to 50f), 14) { own(0xB5705A) }; lathe(x, -26f, listOf(3f to 47f, 3f to 50f, 0f to 50f), 14) { PAPER } }
+        if (v == 1) { lathe(25f, -25f, listOf(8f to 1f, 8f to 40f), 20) { GLASS }; for (y in 0..5) lathe(25f, -25f, listOf(8.6f to 5f + y * 7f, 8.6f to 6.6f + y * 7f), 20) { PAPER }; lathe(25f, -25f, listOf(8.8f to 40f, 7f to 43f, 0f to 44f), 20) { tone(1f) } }
     }
     val pin: Mesh.() -> Unit = { lathe(0f, 0f, listOf(.7f to 0f, .7f to 5f), 8) { STEEL }; ball(0f, 8.6f, 0f, 4.6f, tone(1f), 1f, 14) }
     val signal: Mesh.() -> Unit = { lathe(0f, 0f, listOf(2f to 0f, 1f to 1.6f, .9f to 20f), 10) { INK }; pill(-3f, 3f, -3f, 3f, 1.6f, 19f, 29f, 1f, INK) }
@@ -125,25 +130,85 @@ object Kit {
     val portal: Mesh.() -> Unit = {
         for (s in intArrayOf(-1, 1)) box(-7f, 5f, s * 17f - 4f, s * 17f + 4f, 0f, 24f, .8f, STONE); box(-7f, 5f, -21f, 21f, 22f, 32f, 1.4f, STONE); box(-1f, 1f, -14f, 14f, 1.2f, 23f, 0f, own(0x17171A))
     }
-    val tree: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.5f to 0f, 1.1f to 7f), 7) { WOOD }; ball(0f, 11.5f, 0f, 6.6f, tone(1f), 1.05f, 8); ball(3.4f, 9.4f, 2.6f, 4.4f, tone(.9f), 1f, 7); ball(-3.4f, 10f, -1.8f, 4.6f, tone(.94f), 1f, 7) }
-    val pine: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.3f to 0f, 1f to 5f), 6) { WOOD }; for (i in 0..2) lathe(0f, 0f, listOf(6.4f - i * 1.5f to 4f + i * 4.6f, 0f to 12f + i * 4.6f), 8) { tone(.78f + .1f * i) } }
-    /** Immeuble de carton clair, comme sur une maquette d'architecte. */
-    /** Petit immeuble a toit en pente : tuile ou ardoise. */
-    private fun Mesh.pane(x: Float, z: Float, y: Float, h: Float, nx: Int, nz: Int) { val a = 1.1f; if (nz != 0) face(WINDOW, x - a * nz, y, z, x + a * nz, y, z, x + a * nz, y + h, z, x - a * nz, y + h, z) else face(WINDOW, x, y, z + a * nx, x, y, z - a * nx, x, y + h, z - a * nx, x, y + h, z + a * nx) }
-    fun roofed(w: Float, d: Float, h: Float, tile: Int): Mesh.() -> Unit = {
-        box(-w, w, -d, d, -3f, h, 0f, tone(1f)); val e = 1.6f; val y = h - .6f; val p = h + d * .72f; val c = own(tile)
-        slope(c, -w - e, y, -d - e, -w - e, p, 0f, w + e, p, 0f, w + e, y, -d - e); slope(c, -w - e, y, d + e, w + e, y, d + e, w + e, p, 0f, -w - e, p, 0f)
-        for (s in intArrayOf(-1, 1)) face(tone(.96f), s * w, h, d * s, s * w, h, -d * s, s * w, p - 1f, 0f)
-        box(w * .4f, w * .4f + 3f, -d * .5f - 1.5f, -d * .5f + 1.5f, h, p + 2f, 0f, own(0xA9705A))
-        for (s in intArrayOf(-1, 1)) { var x = -w + 3.4f; while (x < w - 3f) { var q = 3f; while (q < h - 4f) { pane(x, s * (d + .2f), q, 3.4f, 0, s); q += 7f }; x += 5.4f } }
+    val tree: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.7f to -4f, 1.1f to 7f), 7) { WOOD }; ball(0f, 11.5f, 0f, 6.6f, tone(1f), 1.05f, 8); ball(3.4f, 9.4f, 2.6f, 4.4f, tone(.9f), 1f, 7); ball(-3.4f, 10f, -1.8f, 4.6f, tone(.94f), 1f, 7) }
+    val pine: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.5f to -4f, 1f to 5f), 6) { WOOD }; for (i in 0..2) lathe(0f, 0f, listOf(6.4f - i * 1.5f to 4f + i * 4.6f, 0f to 12f + i * 4.6f), 8) { tone(.78f + .1f * i) } }
+    // ---------------------------------------------------------------- la ville autour du reseau
+    private fun Mesh.pane(x: Float, z: Float, y: Float, h: Float, nx: Int, nz: Int, a: Float = 1.1f) { if (nz != 0) face(WINDOW, x - a * nz, y, z, x + a * nz, y, z, x + a * nz, y + h, z, x - a * nz, y + h, z) else face(WINDOW, x, y, z + a * nx, x, y, z - a * nx, x, y + h, z - a * nx, x, y + h, z + a * nx) }
+    /** Corps d'immeuble : murs perces de fenetres, certaines eteintes. */
+    private fun Mesh.walls(cx: Float, cz: Float, w: Float, d: Float, y0: Float, y1: Float, col: Int, row: Float = 5.4f, step: Float = 4.4f, high: Float = 2.6f) {
+        box(cx - w, cx + w, cz - d, cz + d, if (y0 == 0f) -6f else y0, y1, .5f, col); var y = y0 + 2f; var r = 0
+        while (y + high < y1 - .8f) {
+            var x = -w + 2.8f; while (x < w - 2f) { if ((x * 7 + r * 13 + y1).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(cx + x, cz + s * (d + .2f), y, high, 0, s); x += step }
+            var z = -d + 2.8f; while (z < d - 2f) { if ((z * 5 + r * 11 + w).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(cx + s * (w + .2f), cz + z, y, high, s, 0); z += step }
+            y += row; r++ }
     }
-    fun block(w: Float, d: Float, h: Float): Mesh.() -> Unit = {
-        box(-w, w, -d, d, 0f, h, .5f, tone(.97f), tone(1f)); val n = (h / 5.4f).toInt()
-        for (r in 0 until n) { val y = 2f + r * 5.4f
-            var x = -w + 3.4f; while (x < w - 2f) { if ((x * 7 + r * 13 + h).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(x, s * (d + .2f), y, 2.6f, 0, s); x += 4.4f }
-            var z = -d + 3.4f; while (z < d - 2f) { if ((z * 5 + r * 11 + w).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(s * (w + .2f), z, y, 2.6f, s, 0); z += 4.4f } }
-        box(-w * .3f, w * .2f, -d * .3f, d * .3f, h, h + 2.4f, .3f, tone(.88f))
+    private fun Mesh.gable(cx: Float, cz: Float, w: Float, d: Float, h: Float, tile: Int, wall: Int, rise: Float = .72f) {
+        box(cx - w, cx + w, cz - d, cz + d, -6f, h, 0f, wall); val e = 1.4f; val y = h - .6f; val p = h + d * rise
+        slope(tile, cx - w - e, y, cz - d - e, cx - w - e, p, cz, cx + w + e, p, cz, cx + w + e, y, cz - d - e); slope(tile, cx - w - e, y, cz + d + e, cx + w + e, y, cz + d + e, cx + w + e, p, cz, cx - w - e, p, cz)
+        for (s in intArrayOf(-1, 1)) face(wall, cx + s * w, h, cz + d * s, cx + s * w, h, cz - d * s, cx + s * w, p - 1f, cz)
+        for (s in intArrayOf(-1, 1)) { var x = -w + 3f; while (x < w - 2.4f) { var q = 3f; while (q < h - 3.6f) { pane(cx + x, cz + s * (d + .2f), q, 3f, 0, s); q += 6.4f }; x += 5f } }
     }
+    class Built(val r: Float, val make: Mesh.() -> Unit)
+    private val CREAM = own(0xEFE7D6); private val OCHRE = own(0xE0C08E); private val ROSE = own(0xD8A692); private val BRICK = own(0xB4705A); private val SLATE = own(0xB7C2CA); private val SAGE = own(0xB9C4A6)
+    /** Vingt batiments differents. dim : assombrit les toits la nuit, pour que le reseau reste devant. */
+    fun city(dim: (Int) -> Int): List<Built> {
+        val tile = own(dim(0xB9694B)); val clay = own(dim(0xC67B57)); val slate = own(dim(0x737A84)); val rust = own(dim(0xA95C46)); val green = own(dim(0x7F9F68)); val zinc = own(dim(0xA9B0B5)); val flat = own(dim(0xD9D2C4))
+        fun house(w: Float, d: Float, h: Float, t: Int, c: Int) = Built(hypot(w, d)) { gable(0f, 0f, w, d, h, t, c); box(w * .4f, w * .4f + 2.6f, -d * .5f - 1.3f, -d * .5f + 1.3f, h, h + d * .72f + 2f, 0f, BRICK) }
+        fun slab(w: Float, d: Float, h: Float, c: Int) = Built(hypot(w, d)) { walls(0f, 0f, w, d, 0f, h, c); box(-w + 1f, w - 1f, -d + 1f, d - 1f, h - .4f, h + .2f, 0f, flat); box(-w * .3f, w * .2f, -d * .3f, d * .3f, h, h + 2.6f, .3f, CREAM) }
+        return listOf(
+            house(13f, 8.5f, 13f, tile, CREAM), house(11f, 9f, 17f, clay, OCHRE), house(17f, 8f, 11f, slate, CREAM), house(10f, 8f, 13f, rust, ROSE), house(14f, 9f, 16f, tile, SAGE), house(12f, 8f, 10f, clay, CREAM),
+            slab(15f, 11f, 22f, CREAM), slab(11f, 11f, 34f, SLATE), slab(11f, 15f, 27f, OCHRE), slab(17f, 8f, 19f, ROSE), slab(12f, 9f, 25f, BRICK),
+            // Tour a gradins, avec sa fleche.
+            Built(15f) { walls(0f, 0f, 11.5f, 11.5f, 0f, 24f, CREAM); walls(0f, 0f, 8.4f, 8.4f, 24f, 38f, CREAM); walls(0f, 0f, 5.4f, 5.4f, 38f, 48f, CREAM); lathe(0f, 0f, listOf(4f to 48f, 1f to 55f, .4f to 64f, 0f to 64f), 8) { zinc } },
+            // Tour ronde de verre.
+            Built(13f) { lathe(0f, 0f, listOf(11f to -6f, 11f to 38f), 24) { GLASS }; for (y in 0..7) lathe(0f, 0f, listOf(11.7f to 1f + y * 5f, 11.7f to 2.8f + y * 5f, 11f to 2.8f + y * 5f), 24) { CREAM }; lathe(0f, 0f, listOf(11.8f to 37f, 11.8f to 39f, 0f to 39.6f), 24) { flat }; lathe(3f, 2f, listOf(3f to 39f, 3f to 42f, 0f to 42f), 12) { CREAM } },
+            // Tour de bureaux, vitree d'un bloc.
+            Built(14f) { box(-9f, 9f, -9f, 9f, -6f, 44f, .6f, SLATE); for (y in 0..7) for (s in intArrayOf(-1, 1)) { val q = 2f + y * 5.2f; for (i in -2..2) { pane(i * 3.4f, s * 9.2f, q, 3.8f, 0, s, 1.45f); pane(s * 9.2f, i * 3.4f, q, 3.8f, s, 0, 1.45f) } }; box(-5f, 5f, -5f, 5f, 44f, 47f, .4f, flat) },
+            // Immeuble en L et sa cour plantee.
+            Built(20f) { walls(-9f, 0f, 6f, 15f, 0f, 20f, CREAM); walls(6f, -9f, 9f, 6f, 0f, 20f, CREAM); box(-14.4f, -3.6f, -14.4f, 14.4f, 19.8f, 20.4f, 0f, green); box(-3.6f, 14.4f, -14.4f, -3.6f, 19.8f, 20.4f, 0f, green); for (p in listOf(V2(4f, 4f), V2(10f, 9f))) ball(p.x, 4f, p.y, 4.4f, green, 1.1f, 8) },
+            // Eglise.
+            Built(20f) { gable(4f, 0f, 14f, 7.4f, 13f, slate, CREAM, 1.05f); walls(-13f, 0f, 5f, 5f, 0f, 28f, CREAM, 9f, 5f, 4.6f); lathe(-13f, 0f, listOf(7f to 28f, 0f to 46f), 4) { slate }; beam(-13f, 45f, 0f, -13f, 51f, 0f, .7f, INK); beam(-13f, 48.6f, -1.8f, -13f, 48.6f, 1.8f, .7f, INK) },
+            // Atelier a sheds.
+            Built(21f) { box(-17f, 17f, -11f, 11f, -6f, 9f, 0f, BRICK); for (i in 0..3) { val x = -17f + i * 8.5f; slope(zinc, x, 15f, -11f, x + 8.5f, 9f, -11f, x + 8.5f, 9f, 11f, x, 15f, 11f); face(WINDOW, x, 9f, 11f, x, 15f, 11f, x, 15f, -11f, x, 9f, -11f); for (s in intArrayOf(-1, 1)) face(BRICK, *(if (s > 0) floatArrayOf(x, 9f, 11f, x + 8.5f, 9f, 11f, x, 15f, 11f) else floatArrayOf(x, 15f, -11f, x + 8.5f, 9f, -11f, x, 9f, -11f))) }; lathe(13f, -7f, listOf(2.2f to 8f, 1.7f to 30f, 0f to 30f), 12) { BRICK } },
+            // Halle a coupole.
+            Built(17f) { box(-13f, 13f, -13f, 13f, -6f, 9f, .4f, CREAM); for (i in -2..2) for (s in intArrayOf(-1, 1)) { pane(i * 4.8f, s * 13.2f, 1.4f, 5.4f, 0, s, 1.5f); pane(s * 13.2f, i * 4.8f, 1.4f, 5.4f, s, 0, 1.5f) }; lathe(0f, 0f, listOf(10.4f to 9f, 10.4f to 12f), 22) { CREAM }; lathe(0f, 0f, (0..6).map { val a = it / 6f * PI.toFloat() / 2; 10f * cos(a) to 12f + 9f * sin(a) }, 22) { own(dim(0x7FA79B)) }; lathe(0f, 0f, listOf(1.6f to 20.6f, 1.6f to 24f, 0f to 26f), 10) { CREAM } },
+            // Rangee de maisons de ville, chacune sa couleur.
+            Built(19f) { for ((i, c) in listOf(ROSE, CREAM, OCHRE, SLATE).withIndex()) { val x = -13.5f + i * 9f; val h = 14f + (i * 5 % 3) * 2.4f; walls(x, 0f, 4.4f, 7f, 0f, h, c, 5f, 3.4f); slope(if (i % 2 == 0) tile else slate, x - 4.4f, h, -7.6f, x - 4.4f, h + 5f, 0f, x + 4.4f, h + 5f, 0f, x + 4.4f, h, -7.6f); slope(if (i % 2 == 0) tile else slate, x - 4.4f, h, 7.6f, x + 4.4f, h, 7.6f, x + 4.4f, h + 5f, 0f, x - 4.4f, h + 5f, 0f); for (s in intArrayOf(-1, 1)) face(c, *(if (s > 0) floatArrayOf(x + 4.4f, h, 7f, x + 4.4f, h, -7f, x + 4.4f, h + 5f, 0f) else floatArrayOf(x - 4.4f, h, -7f, x - 4.4f, h, 7f, x - 4.4f, h + 5f, 0f))) } },
+            // Chateau d'eau.
+            Built(9f) { lathe(0f, 0f, listOf(3.4f to -6f, 2.4f to 20f, 8.4f to 27f, 8.4f to 34f, 0f to 37f), 18) { if (it < 2) CREAM else if (it == 2) own(dim(0xC4705A)) else zinc } },
+        )
+    }
+    /** Maison lointaine, en quelques faces. */
+    val hut: Mesh.() -> Unit = { val c = own(0xEFE7D6); box(-8f, 8f, -6f, 6f, -8f, 9f, 0f, c); slope(tone(1f), -9f, 8.6f, -7f, -9f, 14f, 0f, 9f, 14f, 0f, 9f, 8.6f, -7f); slope(tone(1f), -9f, 8.6f, 7f, 9f, 8.6f, 7f, 9f, 14f, 0f, -9f, 14f, 0f); for (s in intArrayOf(-1, 1)) { face(c, s * 8f, 9f, 6f * s, s * 8f, 9f, -6f * s, s * 8f, 13.4f, 0f); for (x in intArrayOf(-4, 3)) pane(x.toFloat(), s * 6.2f, 3f, 3f, 0, s, 1.3f) } }
+    val bush: Mesh.() -> Unit = { lathe(0f, 0f, listOf(4f to -4f, 7f to 5f, 5.4f to 12f, 0f to 16f), 6) { tone(1f - it * .04f) } }
+    val fir: Mesh.() -> Unit = { lathe(0f, 0f, listOf(6.6f to -3f, 2.4f to 11f), 6) { tone(.86f) }; lathe(0f, 0f, listOf(4.8f to 9f, 0f to 23f), 6) { tone(1f) } }
+
+    // ---------------------------------------------------------------- plage
+    /** Parasol raye, sa serviette et son ballon. */
+    fun parasol(v: Int): Mesh.() -> Unit = {
+        val c = own(intArrayOf(0xC4452F, 0x2F6FA8, 0xE2AB3C, 0x3F8F7A)[v]); beam(0f, -3f, 0f, .8f, 10f, 0f, .7f, PAPER)
+        for (i in 0..9) { val a = 2 * PI.toFloat() * i / 10; val b = 2 * PI.toFloat() * (i + 1) / 10; slope(if (i % 2 == 0) c else PAPER, .8f, 11.6f, 0f, .8f + 6.6f * cos(a), 8f, 6.6f * sin(a), .8f + 6.6f * cos(b), 8f, 6.6f * sin(b)) }
+        box(3f, 6.4f, -1f, 6f, -2f, .7f, .1f, own(intArrayOf(0x4E93B8, 0xE8C25A, 0xD9705C, 0xF0E6D2)[v])); if (v == 1) ball(-5f, 1.4f, 4f, 1.6f, own(0xD9604C), 1f, 8)
+    }
+    val palm: Mesh.() -> Unit = {
+        for (i in 0..4) { val a = i * 1.1f; val b = (i + 1) * 1.1f; beam(a * a * .12f, i * 4f - 2f, 0f, b * b * .12f, i * 4f + 2.2f, 0f, 1.5f - i * .12f, WOOD) }
+        for (i in 0..6) { val a = i * .9f; val c = cos(a); val s = sin(a); val x = 3.4f; for (q in intArrayOf(-1, 1)) { slope(tone(.95f), x, 18.6f, 0f, x + c * 6f - s * 1.6f * q, 19.6f, s * 6f + c * 1.6f * q, x + c * 6f, 20.4f, s * 6f); slope(tone(.95f), x + c * 6f - s * 1.6f * q, 19.6f, s * 6f + c * 1.6f * q, x + c * 11f, 15f, s * 11f, x + c * 6f, 20.4f, s * 6f) } }
+    }
+    val rock: Mesh.() -> Unit = { ball(0f, .6f, 0f, 4f, STONE, .7f, 6); ball(4f, 0f, 2f, 2.6f, own(0xB5AEA0), .7f, 6) }
+
+    // ---------------------------------------------------------------- campagne et ciel
+    val mill: Mesh.() -> Unit = { lathe(0f, 0f, listOf(7f to -8f, 4.6f to 26f), 14) { PAPER }; lathe(0f, 0f, listOf(5.4f to 26f, 0f to 34f), 14) { own(0x8A4F3E) }; for (y in listOf(5f, 14f)) box(-1.2f, 1.2f, 5.4f - y * .05f, 6.4f - y * .05f, y, y + 3f, 0f, WINDOW); beam(0f, 26f, 3f, 0f, 26f, 8f, 1.4f, WOOD) }
+    /** Ailes : elles tournent dans leur plan. */
+    val sails: Mesh.() -> Unit = { for (i in 0..3) { val a = i * PI.toFloat() / 2; val c = cos(a); val s = sin(a); beam(0f, 0f, 0f, c * 22f, s * 22f, 0f, .9f, WOOD); for (sg in intArrayOf(1, -1)) { val q = floatArrayOf(c * 5f, s * 5f, .2f * sg, c * 21f, s * 21f, .2f * sg, c * 21f - s * 5f, s * 21f + c * 5f, .2f * sg, c * 5f - s * 5f, s * 5f + c * 5f, .2f * sg); if (sg > 0) face(PAPER, *q) else face(PAPER, *FloatArray(12) { q[(3 - it / 3) * 3 + it % 3] }) } } }
+    fun cloud(v: Int): Mesh.() -> Unit = { val r = java.util.Random(v * 31L + 7); ball(0f, 0f, 0f, 52f, tone(1f), .62f, 16); for (i in 0..6) { val a = i * .9f + r.nextFloat(); val d = 34f + r.nextFloat() * 44f; ball(cos(a) * d * 1.7f, r.nextFloat() * 16f - 10f, sin(a) * d * .8f, 26f + r.nextFloat() * 20f, tone(1f), .62f, 14) } }
+    /** Oiseau : deux ailes ; il bat en changeant d'echelle en hauteur. */
+    val bird: Mesh.() -> Unit = { for (s in intArrayOf(-1, 1)) for (u in intArrayOf(-1, 1)) { val q = floatArrayOf(2.4f, 0f, 0f, -.6f, 2.6f, s * 7f, -2f, 0f, 0f); if (s * u > 0) face(tone(1f), *q) else face(tone(1f), q[6], q[7], q[8], q[3], q[4], q[5], q[0], q[1], q[2]) } }
+    val spark: Mesh.() -> Unit = { ball(0f, 0f, 0f, 2.6f, (tone(1f) and 0xFFFFFF) or (0x80 shl 24), 1f, 6) }
+    /** Nappe de lumiere au sol : blanche au centre, rien au bord. */
+    fun Mesh.pool(x: Float, z: Float, r: Float, y: Float) { val c = vertex(x, y, z, 0f, 1f, 0f, -1); var p = -1; var q = -1
+        for (i in 0..18) { val a = 2 * PI.toFloat() * i / 18; val m = vertex(x + cos(a) * r * .5f, y, z + sin(a) * r * .5f, 0f, 1f, 0f, (0x88 shl 24) or 0xFFFFFF); val o = vertex(x + cos(a) * r, y, z + sin(a) * r, 0f, 1f, 0f, 0xFFFFFF); if (p >= 0) { tri(c, p, m); quad(p, q, o, m) }; p = m; q = o } }
+    /** Phares : un eventail devant la voiture. */
+    val beams: Mesh.() -> Unit = { val a = vertex(9f, 0f, -2f, 0f, 1f, 0f, -1); val b = vertex(9f, 0f, 2f, 0f, 1f, 0f, -1); val c = vertex(28f, 0f, 9f, 0f, 1f, 0f, (0x80 shl 24) or 0xFFFFFF); val d = vertex(28f, 0f, -9f, 0f, 1f, 0f, (0x80 shl 24) or 0xFFFFFF); quad(a, b, c, d); val e = vertex(54f, 0f, 15f, 0f, 1f, 0f, 0xFFFFFF); val f = vertex(54f, 0f, -15f, 0f, 1f, 0f, 0xFFFFFF); quad(d, c, e, f) }
 
     /** Montgolfiere : une etoile gagnee. */
     val balloon: Mesh.() -> Unit = {
@@ -170,7 +235,7 @@ object Kit {
     val spreader: Mesh.() -> Unit = { box(-8f, 8f, -5.6f, -4.2f, 7.8f, 9.4f, .2f, INK); box(-8f, 8f, 4.2f, 5.6f, 7.8f, 9.4f, .2f, INK); box(-2f, 2f, -5.6f, 5.6f, 7.8f, 10f, .2f, own(0xE2AB3C)) }
     val cable: Mesh.() -> Unit = { for (x in intArrayOf(-3, 3)) beam(x.toFloat(), 0f, 0f, x.toFloat(), 1f, 0f, .55f, INK) }
     val quay: Mesh.() -> Unit = { box(-94f, 94f, -37f, 29f, -24f, 1.6f, 1f, STONE); box(-94f, 94f, 26f, 30f, -20f, 2.6f, .5f, own(0x8C867B)); for (z in listOf(8f, 5f)) box(-90f, 90f, z - .5f, z + .5f, 1.4f, 2.4f, 0f, STEEL); for (i in -4..4) lathe(i * 21f, 24f, listOf(1.6f to 1.6f, 1.2f to 4f, 2f to 4.6f, 0f to 5.2f), 8) { INK } }
-    val runway: Mesh.() -> Unit = { ribbon(listOf(V2(-64f, 0f), V2(64f, 0f)), 24f, 1.6f, own(0x5E6066), ends = false) { 1.2f }; for (i in intArrayOf(-3, -2, 2, 3)) box(i * 17f - 4f, i * 17f + 4f, -1.4f, 1.4f, 1f, 1.5f, 0f, PAPER); for (i in -4..4) for (s in intArrayOf(-1, 1)) ball(i * 15f, 1.6f, s * 13.4f, .8f, WINDOW, 1f, 6) }
+    fun runway(p: V2, d: V2): Mesh.() -> Unit = { ribbon(listOf(p - d * 64f, p + d * 64f), 24f, 3f, own(0x5E6066), ends = false) { 1.8f }; for (i in intArrayOf(-3, -2, 2, 3)) ribbon(listOf(p + d * (i * 17f - 4f), p + d * (i * 17f + 4f)), 2.8f, .5f, PAPER, ends = false) { 2.1f }; for (i in -4..4) for (s in intArrayOf(-1, 1)) (p + d * (i * 15f) + d.perp() * (s * 13.4f)).let { ball(it.x, 2f, it.y, .8f, WINDOW, 1f, 6) } }
     val terminal: Mesh.() -> Unit = { pill(-26f, 26f, -9f, 9f, 4f, 0f, 9f, .6f, GLASS); pill(-28f, 28f, -11f, 11f, 5f, 9f, 12.6f, 1.6f, PAPER); lathe(19f, 0f, listOf(3f to 12f, 2.4f to 30f, 5f to 32f, 5.4f to 37f, 0f to 39f), 14) { if (it == 2) GLASS else PAPER } }
     val pylon: Mesh.() -> Unit = { beam(0f, 0f, 0f, 0f, 34f, 0f, 3.6f, STEEL); beam(0f, 34f, -8f, 0f, 34f, 8f, 2.6f, tone(1f)); disc(V2(0f, 0f), 5f, 1.6f, 2f, STONE) }
 }

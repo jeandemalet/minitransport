@@ -33,7 +33,12 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Maquette 3D
 
-- Le cube, sous le menu de la partie, penche la caméra : le plan devient une maquette miniature, dans les trois jeux. Mêmes règles, mêmes gestes, même tableau de bord ; le choix est gardé.
+- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les trois jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
+- Deux doigts : pincer pour zoomer, pivoter pour tourner, glisser côte à côte vers le haut ou le bas pour incliner. Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
+- `stage/Relief` : le terrain. La carte au centre, le pays autour jusqu'à l'horizon (relief, plages, fleuves prolongés, champs, montagnes), calculé depuis le tirage de la partie. Tout ce qui est posé suit le sol (`Stage.lift`, `Camera.rise`).
+- La journée de jeu fait tourner le soleil : aube, midi, heure dorée, nuit. En thème sombre, la nuit reste. La ville pousse avec les voyageurs transportés.
+- La définition est celle de l'écran ; elle ne baisse d'un cran que si le téléphone ne suit plus (`Stage.pace`).
+- Matières : `MaterialTest` puis `tools/materials.sh`. Planches de vues : `ViewTest`.
 - `GameView` reste maîtresse des règles, des gestes et des animations ; `Diorama` lit son état et pose les pièces ; `stage/Stage` les rend avec Filament ; `stage/Kit` contient les modèles, construits en code (`stage/Mesh`).
 - `Camera.tilt` : la même caméra sert au plan (0) et à la maquette, donc le doigt vise juste dans les deux (`CoreTest.tiltedCamera`, `GestureTest` avec l'argument `maquette`).
 - Terrain et décor se construisent à part, par tuiles. Le plan reste affiché tant que la maquette n'est pas prête.

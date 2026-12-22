@@ -613,12 +613,52 @@ class CoreTest {
 
     /** De biais comme a la verticale, le doigt retrouve le point de la carte qu'il montre. */
     @Test fun tiltedCamera() {
-        for (tilt in listOf(0f, .3f, Camera.TILT)) for (up in listOf(false, true)) {
-            val c = Camera(); c.w = if (up) 1080f else 2340f; c.h = if (up) 2340f else 1080f; c.scale = 1.1f; c.tilt = tilt; c.upright = up
+        for (tilt in listOf(0f, .3f, Camera.TILT, Camera.MOST)) for (up in listOf(false, true)) for (yaw in listOf(0f, .5f, -2.4f)) for (hills in listOf(false, true)) {
+            val c = Camera(); c.w = if (up) 1080f else 2340f; c.h = if (up) 2340f else 1080f; c.scale = 1.1f; c.tilt = tilt; c.upright = up; c.yaw = yaw; if (hills) c.rise = { p -> 12f * kotlin.math.sin(p.x / 130f) * kotlin.math.cos(p.y / 150f) }
             for (x in 100..1500 step 200) for (y in 50..850 step 200) {
                 val p = V2(x.toFloat(), y.toFloat()); val q = c.world(c.sx(p), c.sy(p))
                 assertEquals("$tilt $up $p", 0f, p.dist(q), .5f)
             }
         }
+    }
+
+    /** Rond-point : jamais sur l'ilot, toujours dans le meme sens, sans se toucher ni se bloquer. */
+    @Test fun roundabout() {
+        val o = Cell.of(V2(800f, 440f)); val arms = listOf(1, 64, -1, -64); val edges = ArrayList<Int>()
+        for (d in arms) for (i in 0..5) edges += Cell.key(o + d * i, o + d * (i + 1))
+        val net = Roads(edges, Terrain(V2(800f, 450f), emptyList(), emptyList()), ArrayList(), arrayListOf(o)); val c = Cell.pos(o)
+        fun way(a: Int, b: Int) = (6 downTo 0).map { o + arms[a] * it } + (1..6).map { o + arms[b] * it }
+        val cars = ArrayList<Car>(); var done = 0; var close = 0; var id = 0
+        for (step in 0 until 60 * 60) {
+            if (step % 70 == 0 && id < 40) { val a = id % 4; val b = (a + 1 + id / 4 % 3) % 4; cars += Car(id++, 0, 0, way = way(a, b), stopped = false) }
+            val was = cars.filter { !it.stopped }.associateWith { net.place(it).first }
+            net.flow(cars, 1 / 60f, { done++ }, { error("perdue") })
+            for ((k, p) in was) if (!k.stopped) {
+                val q = net.place(k).first; assertTrue("sur l'ilot : ${q.dist(c)}", q.dist(c) > 15f); assertTrue("saut de ${q.dist(p)}", q.dist(p) < 3.2f)
+                if (q.dist(c) < 21f) { val turn = (p.x - c.x) * (q.y - c.y) - (p.y - c.y) * (q.x - c.x); assertTrue("a contresens", turn < 1f) }
+            }
+            val on = cars.filter { !it.stopped }.map { net.place(it).first }.filter { it.dist(c) < 21f }
+            for (i in on.indices) for (j in 0 until i) if (on[i].dist(on[j]) < 13f) close++
+        }
+        println("rond-point : $done arrivees, $close contacts"); assertEquals(40, done); assertTrue("contacts $close", close < 30)
+    }
+
+    /** Au port, une route et une voie ne se recouvrent jamais, sauf a croiser. */
+    @Test fun roadsAndRailsApart() {
+        var worst = 0f
+        for (seed in 1..12) for (c in cities(Game.PORT).take(3)) {
+            val s = Sim(c.id, seed.toLong(), port = true); s.state.bridges = 99
+            val n = s.state.stations.filter { it.kind != Place.QUAI }.map { it.id } + s.state.stations.filter { it.kind == Place.QUAI }.map { it.id }
+            if (n.size < 3) continue
+            fun put(id: Int, a: Int, b: Int) { s.state.network += Line(id, listOf(a, b), mode = modeOf(id)) }
+            put(0, n[0], n[1]); put(1, n[1], n[2]); put(TRUCKS, n[0], n[1]); put(TRUCKS + 1, n[0], n[2])
+            Sim::class.java.getDeclaredMethod("rebuild").apply { isAccessible = true }.invoke(s)
+            for (r in s.state.network.filter { hauls(it.id) }) for (l in s.state.network.filter { !hauls(it.id) }) for (t in r.tracks) for (o in l.tracks) {
+                var over = 0f; var m = 40f
+                while (m < t.length - 40f) { val p = t.at(m); if (o.dist(p) < 14f) over += 5f; m += 5f }
+                if (over > worst) { worst = over; println("graine $seed ${c.id} : $over") }
+            }
+        }
+        assertTrue("recouvrement de $worst", worst < 75f)
     }
 }

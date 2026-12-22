@@ -32,7 +32,9 @@ class Stage(context: Context) : SurfaceView(context) {
     private var chain: SwapChain? = null
     private val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private fun load(name: String) = context.assets.open("$name.filamat").use { it.readBytes() }.let { b -> val q = ByteBuffer.allocateDirect(b.size).order(ByteOrder.nativeOrder()); q.put(b).flip(); Material.Builder().payload(q, q.remaining()).build(engine) }
-    private val solid = load("solid"); private val clear = load("clear"); private val wave = load("water")
+    private val solid = load("solid"); private val clear = load("clear"); private val wave = load("water"); private val soil = load("land")
+    /** Relief du sol : chaque piece posee le suit. */
+    var lift: ((Float, Float) -> Float)? = null
     private val models = HashMap<Any, Model>()
     private val pools = HashMap<Any, Pool>()
     private val fixed = HashMap<String, Pair<Node, Any>>()
@@ -52,20 +54,34 @@ class Stage(context: Context) : SurfaceView(context) {
         }
         helper.attachTo(this)
         view.scene = scene; view.camera = lens
-        view.setShadowingEnabled(true); view.setShadowType(View.ShadowType.PCSS)
-        view.softShadowOptions = View.SoftShadowOptions().apply { penumbraScale = 1.6f }
-        view.antiAliasing = View.AntiAliasing.FXAA
+        view.setShadowingEnabled(true); view.setShadowType(View.ShadowType.PCF)
+        view.softShadowOptions = View.SoftShadowOptions().apply { penumbraScale = 1.4f }
+        view.antiAliasing = View.AntiAliasing.NONE
         view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
-        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.MEDIUM; upsampling = View.QualityLevel.HIGH }
-        // Le telephone garde sa cadence : la definition s'ajuste si une image tarde.
-        view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = true; homogeneousScaling = true; minScale = .6f; maxScale = 1f; quality = View.QualityLevel.HIGH }
-        view.bloomOptions = View.BloomOptions().apply { enabled = true; strength = .1f; threshold = true }
-        view.vignetteOptions = View.VignetteOptions().apply { enabled = true; midPoint = .62f; roundness = .4f; feather = .85f; color = floatArrayOf(.09f, .08f, .11f, 1f) }
+        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.HIGH; lowPassFilter = View.QualityLevel.HIGH; upsampling = View.QualityLevel.HIGH }
+        fine(1f)
+        view.bloomOptions = View.BloomOptions().apply { enabled = true; strength = .14f; threshold = true }
+        view.vignetteOptions = View.VignetteOptions().apply { enabled = true; midPoint = .74f; roundness = .4f; feather = .9f; color = floatArrayOf(.09f, .08f, .11f, 1f) }
         view.colorGrading = ColorGrading.Builder().toneMapper(ToneMapper.PBRNeutralToneMapper()).contrast(1.05f).saturation(1.08f).build(engine)
         lens.setExposure(1f)
         LightManager.Builder(LightManager.Type.SUN).color(1f, .95f, .86f).intensity(2.6f).direction(.62f, -.78f, .36f).castShadows(true)
-            .shadowOptions(LightManager.ShadowOptions().apply { mapSize = 4096; shadowCascades = 1; stable = false; screenSpaceContactShadows = false; shadowBulbRadius = .06f; constantBias = .012f; normalBias = 2.2f }).build(engine, sun)
+            .shadowOptions(LightManager.ShadowOptions().apply { mapSize = 4096; shadowCascades = 1; stable = true; screenSpaceContactShadows = false; shadowBulbRadius = .06f; constantBias = .012f; normalBias = 2.2f }).build(engine, sun)
         scene.addEntity(sun)
+    }
+
+    // ================================================================ finesse
+    /** Part de la definition de l'ecran. Pleine d'ordinaire ; un cran plus bas seulement si le telephone ne suit plus. */
+    private var grain = 0f
+    private fun fine(k: Float) { if (k == grain) return; grain = k
+        view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = k < 1f; homogeneousScaling = true; minScale = k; maxScale = k; sharpness = .6f; quality = View.QualityLevel.HIGH } }
+    private var seen = 0L; private var slow = 0f; private var count = 0
+    /** Essais : definition fixe, meme sur une machine lente. */
+    var steady = false
+    private fun pace(ns: Long) {
+        if (steady) return
+        val d = (ns - seen) / 1e6f; seen = ns; if (d > 200f) return
+        slow += ((if (d > 20f) 1f else 0f) - slow) * .02f; count++
+        if (count > 240 && slow > .45f && grain > .75f) { fine(if (grain > .9f) .86f else .74f); count = 0; slow = 0f }
     }
 
     // ================================================================ modeles
@@ -103,22 +119,23 @@ class Stage(context: Context) : SurfaceView(context) {
 
     // ================================================================ mise en scene
     fun begin() {
-        for (p in pools.values) p.used = 0
+        for (p in pools.values) p.used = 0; for (p in shines.values) p.used = 0
         while (true) { val d = done.poll() ?: break; if (wanted[d.name] != d.key) continue
             fixed.remove(d.name)?.let { free(it.first); drop(it.first.model!!) }
-            if (d.mesh.size > 0) fixed[d.name] = node(upload(d.mesh), solid, true) to d.key }
+            if (d.mesh.size > 0) fixed[d.name] = node(upload(d.mesh), if (d.kind == 1) soil else if (d.kind == 2) wave else solid, d.cast) to d.key }
     }
     // Les grands decors se construisent a cote, pour que l'image ne s'arrete jamais ; l'ancien reste en place d'ici la.
-    private class Built(val name: String, val key: Any, val mesh: Mesh)
+    private class Built(val name: String, val key: Any, val mesh: Mesh, val kind: Int, val cast: Boolean)
     private val done = java.util.concurrent.ConcurrentLinkedQueue<Built>()
     private val wanted = HashMap<String, Any>()
     private val works = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "maquette").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     fun aside(work: () -> Unit) { works.execute(work) }
-    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, make: Mesh.() -> Unit) {
-        if (wanted[name] != key) { wanted[name] = key; works.execute { done += Built(name, key, Mesh().apply(make)) } }
-        fixed[name]?.let { dress(it.first, tint, glow, rough) }
+    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, make: Mesh.() -> Unit) {
+        // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur.
+        if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
+        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough) }
     }
-    fun has(name: String) = name in fixed
+    fun has(name: String, key: Any) = fixed[name]?.second == key
     private var fence: Fence? = null
     private var warm = false
     /** Une image complete est sortie de la carte graphique. */
@@ -139,7 +156,7 @@ class Stage(context: Context) : SurfaceView(context) {
         m[0] = c * cp * kx; m[1] = sp * kx; m[2] = s * cp * kx; m[3] = 0f
         m[4] = -c * sp * ky; m[5] = cp * ky; m[6] = -s * sp * ky; m[7] = 0f
         m[8] = -s * k; m[9] = 0f; m[10] = c * k; m[11] = 0f
-        m[12] = x * U; m[13] = h * U; m[14] = z * U; m[15] = 1f
+        m[12] = x * U; m[13] = (h + (lift?.invoke(x, z) ?: 0f)) * U; m[14] = z * U; m[15] = 1f
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)
     }
@@ -150,32 +167,26 @@ class Stage(context: Context) : SurfaceView(context) {
         if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
     }
     /** Grande piece unique, refaite seulement quand key change : terrain, voies, routes, foret. */
-    fun fix(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, cast: Boolean = true, make: Mesh.() -> Unit) {
+    fun fix(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, cast: Boolean = true, light: Boolean = false, make: Mesh.() -> Unit) {
         val old = fixed[name]
         val n = if (old == null || old.second != key) {
             old?.let { free(it.first); drop(it.first.model!!) }
-            val g = Mesh().apply(make)
+            val g = Mesh().also { it.lift = lift }.apply(make)
             if (g.size == 0) { fixed.remove(name); return }
-            node(upload(g), solid, cast).also { fixed[name] = it to key }
+            node(upload(g), if (light) clear else solid, cast && !light).also { fixed[name] = it to key }
         } else old.first
-        dress(n, tint, glow, rough)
+        // Lumiere posee au sol : glow est sa force.
+        if (light) { n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), glow); if (!n.shown) { n.shown = true; scene.addEntity(n.entity) } }
+        else dress(n, tint, glow, rough)
     }
     fun unfix(name: String) { wanted.remove(name); fixed.remove(name)?.let { free(it.first); drop(it.first.model!!) } }
     /** Tout ce qui n'a pas ete reaffirme cette image, et dont le nom commence ainsi, disparait. */
     fun keep(prefix: String, names: Set<String>) { for (k in fixed.keys.filter { it.startsWith(prefix) && it !in names }) unfix(k) }
 
-    private var sea: Node? = null
-    fun water(y: Float, tint: Int, clock: Float, x0: Float, x1: Float, z0: Float, z1: Float, base: Float) {
-        val n = sea ?: node(upload(Mesh().apply {
-            // Marge d'un cheveu : la tranche de l'eau ne se confond pas avec celle du socle.
-            val a = x0 + .3f; val b = x1 - .3f; val c = z0 + .3f; val d = z1 - .3f
-            val q = intArrayOf(vertex(a, y, c, 0f, 1f, 0f, -1), vertex(a, y, d, 0f, 1f, 0f, -1), vertex(b, y, d, 0f, 1f, 0f, -1), vertex(b, y, c, 0f, 1f, 0f, -1)); quad(q[0], q[1], q[2], q[3])
-            fun side(px: Float, pz: Float, qx: Float, qz: Float, nx: Float, nz: Float) {
-                val e = intArrayOf(vertex(px, y, pz, nx, 0f, nz, -1), vertex(qx, y, qz, nx, 0f, nz, -1), vertex(qx, base, qz, nx, 0f, nz, -1), vertex(px, base, pz, nx, 0f, nz, -1)); quad(e[0], e[1], e[2], e[3])
-            }
-            side(a, c, b, c, 0f, -1f); side(a, d, b, d, 0f, 1f); side(a, c, a, d, -1f, 0f); side(b, c, b, d, 1f, 0f)
-        }), wave, false).also { sea = it; scene.addEntity(it.entity) }
+    var clock = 0f
+    private fun sea(n: Node, tint: Int) {
         n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), 1f); n.paint.setParameter("clock", clock)
+        if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
     }
     /** Piece qui bascule autour de son pied : la fleche d'une grue. up : angle au-dessus de l'horizontale. */
     fun swing(key: String, x: Float, z: Float, h: Float, a: Float, up: Float, k: Float, tint: Int, make: Mesh.() -> Unit) {
@@ -184,6 +195,18 @@ class Stage(context: Context) : SurfaceView(context) {
         android.opengl.Matrix.setIdentityM(m, 0)
         m[0] = c * k; m[5] = cu * k; m[6] = -su * c * k; m[9] = su * k; m[10] = cu * c * k; m[12] = x * U; m[13] = h * U; m[14] = z * U
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
+    }
+    /** Lumiere projetee au sol par une piece mobile : phares d'une voiture. */
+    private val shines = HashMap<Any, Pool>()
+    fun shine(key: String, x: Float, z: Float, h: Float, a: Float, pitch: Float, color: Int, power: Float, make: Mesh.() -> Unit) {
+        val pool = shines.getOrPut(key) { Pool() }
+        if (pool.used == pool.nodes.size) pool.nodes += node(models.getOrPut(key) { upload(Mesh().apply(make)) }, clear, false)
+        val n = pool.nodes[pool.used++]; val c = cos(a); val s = sin(a); val cp = cos(pitch); val sp = sin(pitch)
+        android.opengl.Matrix.setIdentityM(m, 0); m[0] = c * cp; m[1] = sp; m[2] = s * cp; m[4] = -c * sp; m[5] = cp; m[6] = -s * sp; m[8] = -s; m[10] = c
+        m[12] = x * U; m[13] = (h + (lift?.invoke(x, z) ?: 0f)) * U; m[14] = z * U
+        engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
+        n.paint.setParameter("tint", lin(color shr 16), lin(color shr 8), lin(color), power)
+        if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
     }
     /** Faisceau de lumiere, sans matiere. */
     private val rays = Pool()
@@ -199,46 +222,54 @@ class Stage(context: Context) : SurfaceView(context) {
         rays.used = max(rays.used, i + 1)
     }
     fun end() {
-        for (p in pools.values) for (i in p.used until p.nodes.size) p.nodes[i].let { if (it.shown) { it.shown = false; scene.removeEntity(it.entity) } }
+        for (p in pools.values + shines.values) for (i in p.used until p.nodes.size) p.nodes[i].let { if (it.shown) { it.shown = false; scene.removeEntity(it.entity) } }
         for (i in rays.used until rays.nodes.size) rays.nodes[i].let { if (it.shown) { it.shown = false; scene.removeEntity(it.entity) } }
         rays.used = 0
     }
 
     // ================================================================ lumiere et prise de vue
     private val eye = DoubleArray(16)
-    fun light(night: Float, blur: Float) {
-        val key = (night * 60).toInt()
+    /**
+     * Astre du moment. az, el : cap et hauteur en radians ; power : force ; warm : 0 plein jour, 1 soleil rasant ; night : 1 clair de lune.
+     * haze : couleur de l'air au loin, ou le pays se perd.
+     */
+    fun light(night: Float, az: Float, el: Float, power: Float, warm: Float, haze: Int, start: Float, depth: Float) {
+        engine.lightManager.let { l -> val i = l.getInstance(sun); l.setIntensity(i, power); l.setDirection(i, cos(az) * cos(el), -sin(el), sin(az) * cos(el))
+            fun c(day: Float, low: Float, moon: Float) = (day + (low - day) * warm).let { it + (moon - it) * night }
+            l.setColor(i, c(1f, 1f, .72f), c(.95f, .7f, .8f), c(.86f, .4f, 1f)) }
+        val key = (night * 60).toInt() * 100 + (warm * 60).toInt()
         if (key != skyOf) {
-            skyOf = key; val d = 1f - night
-            engine.lightManager.let { l -> val i = l.getInstance(sun); l.setIntensity(i, .95f + 1.35f * d); l.setColor(i, .62f + .38f * d, .72f + .23f * d, 1f - .16f * d) }
-            sky?.let { engine.destroyIndirectLight(it) }
-            // Ciel doux : bleute d'en haut, chaud par le reflet du sol.
-            val e = .3f + .28f * d
-            sky = IndirectLight.Builder().irradiance(2, floatArrayOf(.92f * e, .96f * e, 1.06f * e, .16f * e, .19f * e, .26f * e, 0f, 0f, 0f, 0f, 0f, 0f)).intensity(1f).build(engine)
+            skyOf = key; sky?.let { engine.destroyIndirectLight(it) }
+            // Ciel doux : bleute d'en haut, dore au couchant, bleu profond la nuit.
+            val e = .5f + .12f * (1f - night)
+            fun k(day: Float, low: Float, dark: Float) = ((day + (low - day) * warm).let { it + (dark - it) * night }) * e
+            sky = IndirectLight.Builder().irradiance(2, floatArrayOf(k(.92f, 1.02f, .78f), k(.96f, .88f, .92f), k(1.06f, .92f, 1.12f), .16f * e, .19f * e, .26f * e, 0f, 0f, 0f, 0f, 0f, 0f)).intensity(1f).build(engine)
             scene.indirectLight = sky
         }
-        view.depthOfFieldOptions = View.DepthOfFieldOptions().apply { enabled = blur > .02f; cocScale = blur; maxApertureDiameter = .12f }
+        val h = floatArrayOf(lin(haze shr 16), lin(haze shr 8), lin(haze))
+        view.fogOptions = View.FogOptions().apply { enabled = true; distance = start * U; density = 2.4f / (depth * U); maximumOpacity = 1f; heightFalloff = 0f; height = 0f; color = h; fogColorFromIbl = false }
+        renderer.clearOptions = Renderer.ClearOptions().apply { clear = true; clearColor = floatArrayOf(h[0], h[1], h[2], 1f) }
     }
-    fun back(color: Int) { renderer.clearOptions = Renderer.ClearOptions().apply { clear = true; clearColor = floatArrayOf(lin(color shr 16), lin(color shr 8), lin(color), 1f) } }
 
     fun draw(c: Camera, ns: Long) {
         val sc = chain ?: return
         if (!helper.isReadyToRender) return
         val t = c.tilt; val d = c.far * U; val ct = cos(t); val st = sin(t)
-        val f = (c.scale * c.far).toDouble(); val near = d * .25; val far = d * 4.0
+        val f = (c.scale * c.far).toDouble(); val near = d * .3; val far = d * (cos(t) / cos(min(1.42f, t + .29f))) * 1.06 + 3.0
         val p = DoubleArray(16)
         p[0] = 2 * f / c.w; p[5] = 2 * f / c.h; p[9] = 2.0 * c.oy / c.h; p[10] = -(far + near) / (far - near); p[11] = -1.0; p[14] = -2 * far * near / (far - near)
         lens.setCustomProjection(p, near, far)
-        // Axes : droite, haut, arriere. En portrait la carte est couchee d'un quart de tour.
-        val r = if (c.upright) floatArrayOf(0f, 0f, -1f) else floatArrayOf(1f, 0f, 0f); val b = if (c.upright) floatArrayOf(1f, 0f, 0f) else floatArrayOf(0f, 0f, 1f)
+        // Axes sur la carte : vers la droite de l'ecran, et vers son bas.
+        val ca = cos(c.angle); val sa = sin(c.angle); val r = floatArrayOf(ca, 0f, sa); val b = floatArrayOf(-sa, 0f, ca)
         val k = floatArrayOf(r[0], r[1], r[2], 0f, -b[0] * ct, st, -b[2] * ct, 0f, b[0] * st, ct, b[2] * st, 0f, c.cx * U + b[0] * st * d, ct * d, c.cy * U + b[2] * st * d, 1f)
-        lens.setModelMatrix(k); lens.setFocusDistance(d)
+        lens.setModelMatrix(k)
+        pace(ns)
         if (renderer.beginFrame(sc, ns)) { renderer.render(view); renderer.endFrame(); if (!warm && fence == null) fence = engine.createFence() }
     }
     fun close() {
         works.shutdownNow(); helper.detach()
-        for (p in pools.values) p.nodes.forEach(::free)
-        fixed.values.forEach { free(it.first); drop(it.first.model!!) }; sea?.let(::free); rays.nodes.forEach(::free)
+        for (p in pools.values + shines.values) p.nodes.forEach(::free)
+        fixed.values.forEach { free(it.first); drop(it.first.model!!) }; rays.nodes.forEach(::free)
         models.values.forEach(::drop); engine.destroy()
     }
 

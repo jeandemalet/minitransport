@@ -30,44 +30,65 @@ object Picto {
     /** Silhouette d'avion, nez vers la droite. */
     val PLANE = floatArrayOf(20f, 0f, 16f, -3f, 6f, -3.4f, -3f, -18f, -8f, -18f, -4f, -3.4f, -12f, -3f, -16f, -8f, -19f, -8f, -17f, 0f)
 
+    // ---------------------------------------------------------------- vehicules : une seule silhouette, fondue puis percee
+    private val shapes = HashMap<Sign, Path>()
+    private fun one(body: Path.() -> Unit, holes: Path.() -> Unit): Path {
+        val a = Path().apply(body); val b = Path().apply(holes); val out = Path()
+        // Les morceaux se fondent un a un : aucun joint, aucun recouvrement.
+        out.op(a, Path(), Path.Op.UNION); out.op(b, Path.Op.DIFFERENCE); return out
+    }
+    private fun Path.round(l: Float, t: Float, r: Float, b: Float, k: Float) = addRoundRect(l, t, r, b, k, k, Path.Direction.CW)
+    private fun Path.wheel(x: Float, y: Float, r: Float) = addCircle(x, y, r, Path.Direction.CW)
+    private fun Path.shape(vararg v: Float) { moveTo(v[0], v[1]); for (i in 2 until v.size step 2) lineTo(v[i], v[i + 1]); close() }
+    private fun vehicle(s: Sign) = shapes.getOrPut(s) { when (s) {
+        // Locomotive a vapeur : le toit deborde, la chaudiere porte dome et cheminee, le chasse-pierres ferme l'avant.
+        Sign.TRAM -> one({
+            moveTo(-11.2f, 5.4f); lineTo(-11.2f, -7.4f); lineTo(-12.2f, -7.4f); lineTo(-12.2f, -8.6f); quadTo(-7f, -11.4f, -1.4f, -8.6f); lineTo(-1.4f, -7.4f); lineTo(-2.4f, -7.4f); lineTo(-2.4f, -3.6f)
+            lineTo(-.4f, -3.6f); quadTo(-.2f, -6.2f, 1.6f, -6.2f); quadTo(3.4f, -6.2f, 3.6f, -3.6f); lineTo(5.2f, -3.6f); lineTo(4.4f, -9.8f); lineTo(9.4f, -9.8f); lineTo(8.6f, -3.6f)
+            quadTo(11.4f, -3.2f, 11.4f, -.2f); lineTo(11.4f, 3.4f); lineTo(12.4f, 8.6f); lineTo(9.6f, 8.6f); lineTo(7.4f, 5.4f); close()
+            wheel(-6.8f, 6.2f, 3.9f); wheel(1.4f, 6.2f, 3.9f); wheel(7.4f, 7.5f, 2.6f)
+        }, { round(-9f, -6.2f, -4.6f, -1.8f, .8f); wheel(-6.8f, 6.2f, 1.4f); wheel(1.4f, 6.2f, 1.4f); wheel(7.4f, 7.5f, .9f) })
+        // Voiture de voyageurs : toit a lanterneau qui deborde, fenetres, deux bogies et un attelage a chaque bout.
+        Sign.WAGON -> one({
+            shape(-10.8f, 4.4f, -10.8f, -4.8f, -11.8f, -4.8f, -11.8f, -6.6f, -9.4f, -7.8f, -7.6f, -7.8f, -7.6f, -9.8f, 7.6f, -9.8f, 7.6f, -7.8f, 9.4f, -7.8f, 11.8f, -6.6f, 11.8f, -4.8f, 10.8f, -4.8f, 10.8f, 4.4f)
+            round(-12.8f, 1.8f, 12.8f, 4.4f, .8f); for (s in intArrayOf(-1, 1)) { shape(s * 9.6f, 4f, s * 8.6f, 6.6f, s * 3f, 6.6f, s * 2f, 4f); wheel(s * 8f, 6.6f, 2.3f); wheel(s * 3.6f, 6.6f, 2.3f) }
+        }, { for (i in 0..3) round(-8.9f + i * 4.7f, -4.2f, -5.3f + i * 4.7f, -.2f, .5f); for (x in floatArrayOf(-8f, -3.6f, 3.6f, 8f)) wheel(x, 6.6f, .8f) })
+        // Ferry : etrave elancee, deux ponts et la cheminee d'un seul tenant.
+        Sign.FERRY -> one({
+            moveTo(-11.6f, 1f); lineTo(-7.4f, 1f); lineTo(-7.4f, -3.8f); lineTo(-3.8f, -3.8f); lineTo(-3.8f, -9.6f); lineTo(.4f, -9.6f); lineTo(.4f, -3.8f); lineTo(4f, -3.8f); quadTo(6.2f, -3.6f, 6.6f, 1f); lineTo(12.4f, 0f)
+            quadTo(11f, 6f, 7.6f, 8.8f); lineTo(-8.6f, 8.8f); quadTo(-11f, 6f, -11.6f, 1f); close()
+        }, { for (i in 0..3) wheel(-5f + i * 3.1f, -1f, 1f); round(-3.8f, -7.4f, .4f, -6.2f, 0f) })
+        // Camion : cabine et caisse sur un meme chassis.
+        Sign.TRUCK -> one({
+            round(-12f, -7f, 3.6f, 5.4f, .9f); shape(4.6f, -4.2f, 8.4f, -4.2f, 11.6f, .2f, 12f, 5.4f, 4.6f, 5.4f); round(-12f, 3f, 12f, 5.4f, .6f); wheel(-7.6f, 6.2f, 2.9f); wheel(-1.2f, 6.2f, 2.9f); wheel(7.8f, 6.2f, 2.9f)
+        }, { shape(6.2f, -2.6f, 7.7f, -2.6f, 9.8f, .5f, 6.2f, .5f); for (i in 0..2) round(-9.4f + i * 4.2f, -4.6f, -8.2f + i * 4.2f, .8f, .4f); wheel(-7.6f, 6.2f, 1.1f); wheel(-1.2f, 6.2f, 1.1f); wheel(7.8f, 6.2f, 1.1f) })
+        // Porte-conteneurs : chateau, pile et coque fondus ; de fins joints separent les conteneurs.
+        else -> one({
+            moveTo(-11.4f, 2.4f); lineTo(-11.4f, -9.6f); lineTo(-6.8f, -9.6f); lineTo(-6.8f, -6.4f); lineTo(4.6f, -6.4f); lineTo(4.6f, -2f); lineTo(9.4f, -2f); lineTo(9.4f, 2.4f); lineTo(12.4f, 2.4f); quadTo(11.4f, 7.6f, 8.4f, 9.6f); lineTo(-9.6f, 9.6f); quadTo(-11.6f, 7f, -11.4f, 2.4f); close()
+        }, { round(-10f, -7.8f, -8.2f, -6f, .3f); for (x in floatArrayOf(-6.9f, -1.3f, 4.1f)) round(x, if (x > 4f) -2.1f else -6.5f, x + .9f, 2f, 0f); round(-6.9f, -2.4f, 4.7f, -1.5f, 0f); round(-6.9f, 1.6f, 9.4f, 2.5f, 0f) })
+    } }
+
     /** size : cote de la grille en pixels. */
     fun draw(c: Canvas, s: Sign, x: Float, y: Float, size: Float, color: Int) {
         fill.color = color; line.color = color
         p.rewind(); p.fillType = Path.FillType.EVEN_ODD
         c.save(); c.translate(x, y); c.scale(size / 24f, size / 24f)
         when (s) {
-            // Vehicules : vus de cote sur rails, de face sur route.
-            // Locomotive de profil : cabine, chaudiere, cheminee, grandes roues.
-            Sign.TRAM -> {
-                box(-11.5f, -9.5f, -2.6f, 3.4f, 1.2f); box(-9.4f, -7f, -4.8f, -2.6f, .6f)
-                box(-1.4f, -3.4f, 11f, 3.4f, 2.6f); poly(3.6f, -10f, 9.4f, -10f, 8f, -4.6f, 5f, -4.6f)
-                dot(-7.4f, 7.8f, 3.4f); dot(.6f, 7.8f, 3.4f); dot(8f, 8.6f, 2.6f)
-            }
-            // Wagon : une benne sur deux roues, ses voyageurs qui depassent, un attelage a chaque bout.
-            Sign.WAGON -> {
-                dot(-5.8f, -5.6f, 2.7f); box(-2.4f, -8f, 2.4f, -3f, .2f); poly(5.8f, -8.6f, 8.8f, -3f, 2.8f, -3f)
-                poly(-10.4f, -2f, 10.4f, -2f, 8.8f, 5f, -8.8f, 5f)
-                dot(-5f, 8.2f, 2.8f); dot(5f, 8.2f, 2.8f)
-                c.drawLine(-12.4f, 3.2f, -9f, 3.2f, line); c.drawLine(9f, 3.2f, 12.4f, 3.2f, line)
-            }
-            Sign.FERRY -> { poly(-12f, 1.4f, 12f, 1.4f, 8f, 8.6f, -8.6f, 8.6f); box(-6.4f, -4.4f, 5f, .2f, 1f); box(-2f, -10f, 1.6f, -5.6f, .5f) }
+            Sign.TRAM, Sign.WAGON, Sign.FERRY, Sign.TRUCK, Sign.CARGO -> c.drawPath(vehicle(s), fill)
             // Autoroute : deux voies qui filent, doubles chevrons.
             Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
             // Shinkansen de profil : long nez effile, bandeau de fenetres, voie.
             Sign.BULLET -> { p.moveTo(-12f, -5.6f); p.lineTo(-1f, -5.6f); p.quadTo(5.6f, -5.2f, 9f, -.6f); p.quadTo(12.4f, 2.4f, 12f, 4.6f); p.lineTo(-12f, 4.6f); p.close(); for (i in 0..2) box(-10.4f + i * 3.8f, -3f, -7.8f + i * 3.8f, -.4f, .5f); poly(1.6f, -3.2f, 4.6f, -.4f, 1.6f, -.4f); c.drawLine(-11f, 8.4f, 11f, 8.4f, line) }
-            // Camion porte-conteneur de profil.
-            Sign.TRUCK -> { box(-12f, -6.4f, 3.4f, 3.6f, .8f); for (i in 0..2) box(-9.6f + i * 4.2f, -4.2f, -8.2f + i * 4.2f, 1.4f, .3f); poly(4.8f, -4f, 9f, -4f, 12f, .6f, 12f, 5f, 4.8f, 5f); poly(6.4f, -2.4f, 8.2f, -2.4f, 10.2f, .8f, 6.4f, .8f); box(-12f, 4.4f, 4f, 5.6f, 0f); c.drawPath(p, fill); p.rewind(); dot(-7.4f, 7f, 2.5f); dot(-1.4f, 7f, 2.5f); dot(8f, 7f, 2.5f) }
             // Portique de quai : pieds, fleche, cable et son conteneur.
             Sign.CRANE -> { c.drawLine(-7f, -6f, -7f, 10f, line); c.drawLine(-1f, -6f, -1f, 10f, line); c.drawLine(-7f, 3f, -1f, 3f, line); c.drawLine(-11f, -6f, 11.4f, -6f, line); c.drawLine(-4f, -10.6f, 10.6f, -6f, line); c.drawLine(-4f, -10.6f, -7f, -6f, line); c.drawLine(7f, -6f, 7f, -1f, line); box(3f, -1f, 11.4f, 4.4f, .6f) }
-            Sign.CARGO -> { poly(-12f, 3f, 12f, 3f, 9f, 9.6f, -10f, 9.6f); box(-11f, -9.6f, -7.4f, 2f, .4f); for (i in 0..2) { box(-6f + i * 5.2f, -1.8f, -1.6f + i * 5.2f, 2f, .3f); if (i < 2) box(-6f + i * 5.2f, -6.4f, -1.6f + i * 5.2f, -2.6f, .3f) } }
             // Entrepot : large toit, grande porte a lames.
             Sign.DEPOT -> { poly(-12f, -3.4f, 0f, -10f, 12f, -3.4f, 12f, 9.6f, -12f, 9.6f); box(-7.4f, -.6f, 7.4f, 9.6f, .4f); c.drawPath(p, fill); p.rewind(); for (i in 0..2) box(-6f, 1.2f + i * 3f, 6f, 2.8f + i * 3f, .3f) }
             // Cabine suspendue a son cable.
             Sign.CABLE -> { c.drawLine(-11f, -7f, 11f, -10.4f, line); c.drawLine(0f, -8.6f, 0f, -3f, line); box(-8f, -3.4f, 8f, 9.6f, 2.8f); box(-5.8f, -.8f, -.9f, 3.8f, .8f); box(.9f, -.8f, 5.8f, 3.8f, .8f) }
             Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
             // Aerogare : un toit en aile, trois portes, la tour.
-            Sign.TERMINAL -> { poly(-11.5f, 1f, 6f, -4.4f, 6f, 9f, -11.5f, 9f); for (i in 0..2) box(-9.4f + i * 5f, 4f, -6.4f + i * 5f, 9f, .4f); box(8f, -4f, 11f, 9f, .4f); poly(6.6f, -10f, 12.4f, -10f, 11.2f, -5f, 7.8f, -5f) }
+            Sign.TERMINAL -> { poly(-11.5f, 1f, 6f, -4.4f, 6f, 9f, -11.5f, 9f); for (i in 0..2) box(-9.4f + i * 5f, 4f, -6.4f + i * 5f, 9f, .4f); box(8f, -4f, 11f, 9f, .4f); poly(6.6f, -10f, 12.4f, -10f, 11.2f, -4f, 7.8f, -4f); box(6f, 6.4f, 8f, 9f, 0f) }
             Sign.LIGHT -> { box(-5f, -11f, 5f, 8f, 3f); dot(0f, -6.4f, 2.3f); dot(0f, -.8f, 2.3f); dot(0f, 4.6f, 2.3f); c.drawLine(0f, 8.4f, 0f, 11f, line) }
             // Tunnel : une voute sombre dans la colline.
             Sign.TUNNEL -> { p.moveTo(-12f, 9f); p.quadTo(-8f, -10f, 0f, -10f); p.quadTo(8f, -10f, 12f, 9f); p.close(); p.moveTo(-5.4f, 9f); p.lineTo(-5.4f, 2f); p.arcTo(-5.4f, -3.4f, 5.4f, 7.4f, 180f, 180f, false); p.lineTo(5.4f, 9f); p.close(); box(-.8f, 3f, .8f, 6f, .3f) }
