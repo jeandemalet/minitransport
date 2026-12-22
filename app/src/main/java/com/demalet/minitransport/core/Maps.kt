@@ -76,12 +76,12 @@ class Pen(val r: Random) {
 }
 
 private fun c(v: Long) = v.toInt()
-private val AZUR = Palette(c(0xFFF6F8FB), c(0xFFCFE2F0), c(0xFF121A33), c(0xFF1F2E55))
-private val MAUVE = Palette(c(0xFFF7F6FA), c(0xFFDAD8EF), c(0xFF1A1630), c(0xFF2D2752))
-private val LAGON = Palette(c(0xFFF7F8F9), c(0xFFCDE5E6), c(0xFF131C26), c(0xFF213A47))
-private val ACIER = Palette(c(0xFFF4F5F7), c(0xFFCDD7E2), c(0xFF11141D), c(0xFF232C3F))
-private val ROSE = Palette(c(0xFFFAF6F8), c(0xFFEAD6E0), c(0xFF21151F), c(0xFF3D2739))
-private val GLACE = Palette(c(0xFFF3F8FA), c(0xFFC4E0EC), c(0xFF0E1A24), c(0xFF1A3446))
+private val AZUR = Palette(c(0xFFF3EFE5), c(0xFFC9D6D8), c(0xFF23262D), c(0xFF323B45))
+private val MAUVE = Palette(c(0xFFF2EDE6), c(0xFFD3CDD6), c(0xFF26242C), c(0xFF3A3642))
+private val LAGON = Palette(c(0xFFF1EFE4), c(0xFFC3D5CD), c(0xFF212829), c(0xFF30403F))
+private val ACIER = Palette(c(0xFFF0EEE8), c(0xFFCBCFD1), c(0xFF222428), c(0xFF33383E))
+private val ROSE = Palette(c(0xFFF5EDE4), c(0xFFE2CFC6), c(0xFF2A2424), c(0xFF41363A))
+private val GLACE = Palette(c(0xFFEFF0EA), c(0xFFC4D7DC), c(0xFF20272C), c(0xFF2F3F48))
 
 val CITIES = listOf(
     City("brisemer", "Brisemer", 0, AZUR, 2, 1f) { coast(g(740, 800)); vertical(g(480, 680), 56) },

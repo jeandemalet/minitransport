@@ -232,6 +232,8 @@ class Conductor(private val synth: Synth) {
                 return d
             }
             is Event.Unlocked -> for (i in 0..7) synth.play(Timbre.VERRE, tone(i) + 12, .12f, delay = i * GRID / 2)
+            is Event.Milestone -> for (i in 0..5) synth.play(Timbre.CORDE, tone(i) + 12, .16f, delay = i * GRID / 2)
+            is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(4 - i) + 24, .15f, pan(e.x), i * .13f)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)
             is Event.Grab -> synth.play(Timbre.BOIS, tone(0) + 24, .06f, pan(e.x))
             is Event.Placed -> {

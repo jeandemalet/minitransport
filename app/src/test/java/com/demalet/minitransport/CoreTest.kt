@@ -20,7 +20,7 @@ class CoreTest {
         fun act() {
             if (st.phase == Phase.CHOICE) {
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
-                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.BUS, Gift.POLE, Gift.PONT)
+                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.BUS, Gift.POLE, Gift.ROUTE, Gift.PONT)
                 s.choose((if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
                 return
             }
@@ -47,7 +47,11 @@ class CoreTest {
         /** Bus la ou ca deborde, metro et avion entre les stations chargees et eloignees. */
         private fun others() {
             val full = st.stations.sortedByDescending { it.waiting.size + it.overload * 10 }
-            while (s.busFree() > 0) if (s.addBus(full[0].id) == null) break
+            // Routes : les paires de formes differentes les plus proches, tant qu'il reste des troncons.
+            for ((a, b) in st.stations.flatMap { a -> st.stations.filter { it.id > a.id && it.kind != a.kind && it.pos.dist(a.pos) < 260f }.map { a to it } }.sortedBy { (a, b) -> a.pos.dist(b.pos) }) {
+                if (s.road(a.id, b.id) == null) pave(s, a.id, b.id)
+            }
+            full.firstOrNull { s.onRoad(it.id) }?.let { x -> while (s.busFree() > 0) if (s.addBus(x.id) == null) break }
             if (full[0].waiting.size > 6 && st.buses.none { it.home == full[0].id }) s.callBus(full[0].id)
             s.metroFree()?.let { m ->
                 val picks = full.take(6).toMutableList()
@@ -87,6 +91,17 @@ class CoreTest {
                 }
             }
             for (o in opts.sortedBy { it.first }.take(6)) if (o.second()) return
+        }
+    }
+
+    companion object {
+        /** Route directe entre deux stations, si la reserve suffit et sans traverser l'eau. */
+        fun pave(s: Sim, a: Int, b: Int): Boolean {
+            val end = Cell.of(s.station(b).pos)
+            val way = generateSequence(Cell.of(s.station(a).pos)) { if (it == end) null else Cell.toward(it, end) }.toList()
+            if (way.zipWithNext().count { (x, y) -> !s.net.has(x, y) } > s.roadsFree()) return false
+            if (way.zipWithNext().any { (x, y) -> (0..4).any { s.land.water(Cell.pos(x) + (Cell.pos(y) - Cell.pos(x)) * (it / 4f), 4f) } }) return false
+            return way.zipWithNext().all { (x, y) -> s.addRoad(x, y) }
         }
     }
 
@@ -199,12 +214,20 @@ class CoreTest {
     }
 
     /** Le bus transporte sans aucune ligne, et repond a l'appel. */
-    @Test fun busWorksAlone() {
+    /** Quatre stations espacees, des routes en etoile, aucune ligne. */
+    private fun village(): Sim {
         val s = Sim("rocval", 3)
+        s.state.stations.clear(); s.state.nextStation = 1e9f
+        s.state.roadStock = 60
+        for ((i, k) in listOf(Place.ROND, Place.CARRE, Place.TRIANGLE, Place.LOSANGE).withIndex()) s.state.stations += Station(900 + i, k, 160f + 160f * (i % 2), 320f + 160f * (i / 2), 0f)
+        for (i in 1..3) assertTrue(pave(s, 900, 900 + i))
+        return s
+    }
+
+    @Test fun busWorksAlone() {
+        val s = village()
         s.state.busStock = 1
-        val st = s.state.stations
-        val a = st.first { x -> st.any { it !== x && s.road(x.id, it.id) != null } }
-        val o = st.first { it !== a && s.road(a.id, it.id) != null }
+        val a = s.station(900); val o = s.station(901)
         val b = s.addBus(a.id)!!
         assertNull("un seul bus en reserve", s.addBus(a.id))
         a.waiting.clear(); repeat(4) { a.waiting += o.kind }
@@ -213,6 +236,42 @@ class CoreTest {
         assertTrue(s.callBus(o.id))
         repeat(600) { s.step(dt) }
         assertEquals(o.id, b.home)
+    }
+
+    @Test fun carsDriveThemselves() {
+        val s = village()
+        for (x in s.state.stations) repeat(3) { x.waiting += if (x.kind == Place.ROND) Place.LOSANGE else Place.ROND }
+        repeat(1500) {
+            s.step(dt)
+            // Jamais deux voitures l'une sur l'autre dans la meme file.
+            val run = s.state.cars.filter { !it.stopped }
+            for (c in run) for (d in run) if (c.id < d.id && c.stuck < 6f && d.stuck < 6f && c.i > 0 && d.i > 0 && c.way[c.i] == d.way[d.i] && c.way[c.i + 1] == d.way[d.i + 1])
+                assertTrue("collision", abs(c.s - d.s) > 9f)
+        }
+        assertEquals(8, s.state.cars.size)
+        assertTrue("livres : ${s.state.delivered}", s.state.delivered >= 6)
+        // Route coupee en pleine course : rien ne se perd, plus personne ne roule.
+        for (k in s.state.roads.toList()) Cell.ends(k).let { (a, b) -> s.dropRoad(a, b) }
+        repeat(60) { s.step(dt) }
+        assertTrue(s.state.cars.isEmpty())
+        assertEquals(s.state.roadStock, s.roadsFree())
+    }
+
+    @Test fun wagonsSlowTheLoco() {
+        fun lap(w: Int): Float {
+            val s = Sim("rocval", 3)
+            s.state.stations.clear(); s.state.nextStation = 1e9f; s.state.wagons = 3
+            s.state.stations += Station(900, Place.ROND, 200f, 440f, 0f); s.state.stations += Station(901, Place.ROND, 600f, 440f, 0f)
+            s.open(900, 901)
+            val t = s.state.fleet[0]
+            repeat(w) { assertTrue(s.addWagon(t)) }
+            var n = 0
+            while (t.from == 900) { s.step(dt); n++ }
+            repeat(w) { assertTrue(s.dropWagon(t)) }
+            assertFalse(s.dropWagon(t)); assertEquals(3, s.wagonsFree())
+            return n * dt
+        }
+        assertTrue(lap(3) > lap(0) * 1.15f)
     }
 
     @Test fun metroNeedsNoBridge() {

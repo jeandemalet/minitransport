@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 /** Gestes envoyes a la vraie vue : S Pen, paume, doigt, deux doigts. */
 @RunWith(AndroidJUnit4::class)
 class GestureTest {
+    init { still = true }
     private class P(val id: Int, val tool: Int, var x: Float, var y: Float)
 
     private fun send(v: GameView, action: Int, ps: List<P>, button: Int = 0) {
@@ -98,7 +99,7 @@ class GestureTest {
                 val s = Sim("rocval", 5)
                 s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f)
                 s.state.stations += Station(901, Place.ETOILE, 1300f, 440f, 0f)
-                s.state.busStock = 1; s.state.metros = 1; s.state.airports = 2; s.state.lines = 0
+                s.state.busStock = 1; s.state.metros = 1; s.state.airports = 2; s.state.lines = 0; s.state.roadStock = 60; s.state.bridges = 9; s.state.nextStation = 1e9f
                 a.game.start(s)
                 // Toute la carte a l'ecran.
                 s.state.time = Sim.DAY * 9; s.state.day = 9
@@ -119,9 +120,23 @@ class GestureTest {
                 }
                 fun above(id: Int) = at(id).let { it.first to it.second + 30 * dp }
 
+                // La route se trace case par case, revenir en arriere l'efface.
+                val near = s.state.stations.filter { it.id < 900 }.minByOrNull { it.pos.dist(s.station(900).pos) }!!
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.ROUTE)))
+                stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(near.id), at(900)))
+                assertEquals("aller-retour : rien", 0, s.state.roads.size)
+                stroke(v, TOOL_TYPE_STYLUS, listOf(at(900), at(near.id)))
+                assertNotNull("la route relie les deux stations", s.road(900, near.id))
+                val laid = s.state.roads.size
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.ROUTE)))
+                val (i, j) = Cell.ends(s.state.roads[laid / 2]); val m = (Cell.pos(i) + Cell.pos(j)) * .5f
+                stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(m) to v.cam.sy(m)))
+                assertEquals("la gomme retire un troncon", laid - 1, s.state.roads.size)
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.ROUTE)))
+                assertTrue(s.addRoad(i, j))
+
                 stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.BUS), above(900)))
                 assertEquals("le bus se pose", 900, s.state.buses.single().home)
-                val near = s.state.stations.filter { it.id < 900 && s.road(900, it.id) != null }.first()
                 val q = at(near.id)
                 stroke(v, TOOL_TYPE_FINGER, listOf(q, q))
                 assertEquals("toucher une station appelle le bus", near.id, s.state.buses.single().home)
@@ -136,6 +151,39 @@ class GestureTest {
                 assertNotNull("les deux aeroports ouvrent la liaison", s.line(AIR))
             }
             Thread.sleep(1500)
+        }
+    }
+
+    /** Decrocher un wagon le rend a la reserve ; puis l'ecran de fin, photographie. */
+    @Test fun wagonAndOver() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            sc.onActivity { it.game.start(Sim("brisemer", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
+            Thread.sleep(2500)
+            sc.onActivity { a ->
+                val v = a.game
+                v.covered = false; v.speed = 0
+                val s = v.sim!!
+                val n = s.state.stations.map { it.id }
+                val l = s.open(n[0], n[1])!!
+                val t = s.state.fleet[0]
+                assertTrue(s.addWagon(t))
+                // Rame en pleine voie, loin des poignees.
+                val half = l.tracks[0].length / 2
+                var guard = 0
+                while (guard++ < 2000 && (t.stopped || t.s < half + 20f)) s.step(1 / 60f)
+                fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+                stroke(v, TOOL_TYPE_FINGER, listOf(at(s.car(t, 1).first), 40f to v.height * .55f))
+                assertEquals("le wagon est decroche", 0, t.wagons)
+                assertEquals(1, s.wagonsFree())
+                for (x in s.state.stations) { repeat(30) { x.waiting += Place.LOSANGE }; x.overload = .99f }
+                v.speed = 1
+            }
+            Thread.sleep(9000)
+            val shot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            sc.onActivity { a ->
+                assertEquals(Phase.OVER, a.game.sim!!.state.phase)
+                java.io.File(a.filesDir, "over.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }
         }
     }
 }

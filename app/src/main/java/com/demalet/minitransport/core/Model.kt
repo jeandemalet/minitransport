@@ -11,7 +11,7 @@ enum class Place(val label: String, val rare: Boolean) {
 
 /**
  * Mode de transport d'une ligne. Le tram se trace en surface ; le metro passe sous l'eau, vite, en peu d'arrets ;
- * l'avion relie les aeroports sans trace. Le bus n'a pas de ligne : voir Bus.
+ * l'avion relie les aeroports sans trace. Bus et voitures suivent les routes : voir Roads.
  * pause : temps minimal a l'arret.
  */
 enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f) }
@@ -22,10 +22,11 @@ const val METROS = 2
 const val AIR = TRAMS + METROS
 fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else Mode.AVION
 
+/** Teintes d'affiche Bauhaus : pigments mats, meme force, aucun ne crie. */
 val LINE_COLORS = intArrayOf(
-    0xFFE8482C.toInt(), 0xFF1F5FD6.toInt(), 0xFFF5A800.toInt(), 0xFF7A3FB8.toInt(),
-    0xFF00998F.toInt(), 0xFFEE6FA8.toInt(), 0xFF8DB600.toInt(),
-    0xFF9A5B34.toInt(), 0xFF2FA9DB.toInt(), 0xFF7D8BA6.toInt())
+    0xFFC4452F.toInt(), 0xFF2F5D8A.toInt(), 0xFFE2AB3C.toInt(), 0xFF6D5275.toInt(),
+    0xFF4B8576.toInt(), 0xFFD49C94.toInt(), 0xFF96984B.toInt(),
+    0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8B8A82.toInt())
 
 @Serializable
 class Station(
@@ -55,10 +56,12 @@ class Tram(
     @Transient var path: Track? = null
     @Transient var before: Track? = null
     val capacity get() = SEATS * (1 + wagons)
+    /** Wagons tires en plus de la composition normale : une rame de metro a deja le sien. */
+    val load get() = if (line < TRAMS) wagons else if (line < AIR) wagons - 1 else 0
     companion object { const val SEATS = 6 }
 }
 
-/** Bus : il vide la station ou on l'envoie et depose chacun au plus pres, par la route. */
+/** Bus : il vide la station ou on l'envoie et depose chacun au plus pres. Il a sa voie : les bouchons ne l'arretent pas. */
 @Serializable
 class Bus(
     val id: Int, var home: Int, var from: Int, var to: Int, val riders: MutableList<Place> = mutableListOf(),
@@ -74,7 +77,7 @@ class Bus(
 
 enum class Gift(val title: String) {
     LIGNE("Ligne"), TRAM("Tram"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"),
-    BUS("Bus"), METRO("Métro"), AVION("Aéroport")
+    BUS("Bus"), METRO("Métro"), AVION("Aéroport"), ROUTE("Route")
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -89,6 +92,8 @@ class GameState(
     val stations: MutableList<Station> = mutableListOf(), val network: MutableList<Line> = mutableListOf(),
     val fleet: MutableList<Tram> = mutableListOf(), var gifts: List<Gift> = emptyList(), var fatal: Int = -1,
     val buses: MutableList<Bus> = mutableListOf(), var busStock: Int = 0, var metros: Int = 0, var airports: Int = 0,
+    /** Routes tracees, un nombre par troncon de carreau, et voitures. */
+    val roads: MutableList<Int> = mutableListOf(), var roadStock: Int = 0, val cars: MutableList<Car> = mutableListOf(),
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
     var novelty: Gift? = null,
 )
@@ -111,6 +116,9 @@ sealed interface Event {
     data class BusCalled(val station: Int, val x: Float) : Event
     data class TakeOff(val station: Int, val x: Float) : Event
     data class Unlocked(val gift: Gift) : Event
+    /** Cap de voyageurs franchi, et cloche d'un tram qu'on touche. */
+    data class Milestone(val n: Int) : Event
+    data class Bell(val x: Float) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
     data class Alarm(val station: Int) : Event

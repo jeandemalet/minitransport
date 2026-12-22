@@ -7,7 +7,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, BUS, METRO, PLANE, ROAD }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
 object Picto {
@@ -46,6 +46,8 @@ object Picto {
             Sign.METRO -> { c.drawCircle(0f, 0f, 9.6f, line); c.drawCircle(0f, 0f, 4.6f, line) }
             Sign.HUB -> { c.drawCircle(0f, 0f, 9.6f, line); dot(0f, 0f, 5.4f) }
             Sign.BRIDGE -> { c.drawLine(-11f, -3f, 11f, -3f, line); c.drawArc(-8f, 0f, 8f, 16f, 180f, 180f, false, line); c.drawLine(-11f, -3f, -11f, 8f, line); c.drawLine(11f, -3f, 11f, 8f, line) }
+            // Route en perspective, ligne blanche decoupee.
+            Sign.ROAD -> { poly(-4.4f, -10f, 4.4f, -10f, 10f, 10f, -10f, 10f); box(-.9f, -7.6f, .9f, -4.4f, .3f); box(-1.1f, -1.8f, 1.1f, 1.8f, .3f); box(-1.4f, 4.6f, 1.4f, 8.4f, .3f) }
             Sign.LINE -> dot(0f, 0f, 10f)
             // Commandes.
             Sign.PLAY -> poly(-6f, -8.5f, 9f, 0f, -6f, 8.5f)

@@ -35,3 +35,10 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 `py tools/release.py --notes "..."`. Clé de signature hors dépôt : `~/.signing/minitransport/`. La perdre empêche toute mise à jour du jeu installé.
 
 Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site.
+
+## Routes, voitures et attelages (1.6.0)
+
+- **Routes** (jour 2) : on touche la route dans la barre, puis on trace case par case. Un second toucher donne la gomme, un troisième range l'outil. Chaque station raccordée a deux voitures qui emmènent seules un voyageur à la station de la bonne forme la plus proche. Trop de voitures sur un même tronçon : bouchon. Traverser l'eau prend un pont.
+- **Bus** (jour 6) : il suit les routes dans sa voie, sans subir les bouchons.
+- **Locomotive et wagons** : chaque wagon ajoute six places mais ralentit la rame. On le tire du doigt pour le décrocher et le poser ailleurs.
+- Moteur dans `core/Roads.kt` et `core/Sim.kt`. Palette mate de style Bauhaus dans `core/Model.kt` (lignes) et `core/Maps.kt` (fonds).
