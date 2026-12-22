@@ -28,6 +28,8 @@ class Sim(val state: GameState) {
     val net = Roads(state.roads, land, state.highways, state.rounds, state.lights)
     // Avant init : le reseau se reconstruit des la reprise.
     private var blocked: Set<Int> = emptySet()
+    /** Reseaux d'eau et d'electricite, dans leur jeu seulement. */
+    val grid = state.grid?.let { Grid(it, land) { rng } }
     private val sea by lazy { Sea(land) }
     private var taken: Map<Int, IntArray> = emptyMap()
     private val rng get() = Random(state.seed++ * 7919 + 17)
@@ -39,8 +41,9 @@ class Sim(val state: GameState) {
         state.ships.forEach(::course)
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road, port = port)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, grid: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road, port = port, grid = if (grid) GridState() else null)) {
         state.bridges = city.bridges
+        if (grid) { foundGrid(); return }
         if (road) {
             state.roadStock = ROADS_START
             // La premiere ville laisse un pont d'avance.
@@ -155,7 +158,7 @@ class Sim(val state: GameState) {
      */
     fun pressure(): Float {
         val d = (state.time / DAY).let { if (state.free) min(it, 3f) else it }
-        val a = if (state.port) lerp(PORT_EASY, PORT_HARD, hard) else if (state.road) lerp(ROAD_EASY, ROAD_HARD, hard) else lerp(RAIL_EASY, RAIL_HARD, hard)
+        val a = if (grid != null) lerp(GRID_EASY, GRID_HARD, hard) else if (state.port) lerp(PORT_EASY, PORT_HARD, hard) else if (state.road) lerp(ROAD_EASY, ROAD_HARD, hard) else lerp(RAIL_EASY, RAIL_HARD, hard)
         val climb = lerp(.09f, .14f, hard)
         return a * (1f + climb * d + .006f * d * d)
     }
@@ -245,6 +248,7 @@ class Sim(val state: GameState) {
         state.time += dt
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
         if (state.road) { growTown(dt); if (trade(dt)) traffic(dt); return }
+        if (grid != null) { runGrid(grid, dt); return }
         state.nextStation -= dt
         if (state.nextStation <= 0) {
             state.nextStation = max(14f, 31f - state.day * 1.2f) * (.8f + rng.nextFloat() * .4f)
@@ -270,6 +274,65 @@ class Sim(val state: GameState) {
         }
         if (state.port) sail(dt)
         for (t in state.fleet) move(t, dt)
+    }
+
+    // ---------------------------------------------------------------- eau et electricite
+    private fun foundGrid() {
+        val g = grid!!; val st = g.state
+        if (state.free) { st.spans = 900; st.twins = 40; state.bridges = 99; repeat(6) { st.spare += listOf(Knot.PLANT, Knot.SOLAR, Knot.WIND, Knot.PUMP, Knot.BATTERY, Knot.TOWER) } }
+        // Une maison, une centrale et une pompe a portee : les deux premieres lignes se devinent.
+        var n = 0
+        while (n++ < 60) {
+            st.nodes.clear()
+            val home = g.grow(Knot.HOUSE, state.nextId++, 0f, .5f, land.center, 120f) ?: continue
+            if (g.grow(Knot.PUMP, state.nextId++, 0f, .5f, home.pos, 200f) == null || st.nodes.last().pos.dist(home.pos) > Grid.REACH * .95f) continue
+            g.grow(Knot.PLANT, state.nextId++, 0f, .5f, home.pos, 110f) ?: continue
+            if (!g.wet(st.nodes[1].pos, home.pos) || n > 30) break
+        }
+        g.grow(Knot.HOUSE, state.nextId++, 0f, .5f, st.nodes.first().pos, 120f)
+        g.solve()
+        st.nodes.forEach { events += Event.NewNode(it.id, it.x, it.kind) }
+    }
+    private fun runGrid(g: Grid, dt: Float) {
+        val st = g.state
+        st.nextNode -= dt
+        if (st.nextNode <= 0f) {
+            st.nextNode = max(12f, 24f - state.day * .8f) * (.8f + rng.nextFloat() * .4f)
+            if (st.nodes.count { it.kind.client } < Grid.MAX) {
+                val r = rng.nextFloat(); val kind = if (state.day < 1 || r < .66f) Knot.HOUSE else if (r < .84f) Knot.FACTORY else Knot.FARM
+                g.grow(kind, state.nextId++, state.time, reveal())?.let { events += Event.NewNode(it.id, it.x, kind) }
+            }
+        }
+        val calm = st.nodes.filter { it.lack < .02f }.map { it.id }
+        val lost = g.step(dt, state.time, dayPart, pressure(), state.free)
+        for (n in st.nodes) if (n.lack >= .02f && n.id in calm) events += Event.Alarm(n.id)
+        while (st.sold >= Grid.POINT) { st.sold -= Grid.POINT; arrived() }
+        if (lost != null) { state.phase = Phase.OVER; state.fatal = lost.id; events += Event.Over }
+    }
+    /** Pose un ouvrage de la reserve ; il rejoint la carte pour de bon. */
+    fun build(k: Knot, q: V2): Node? = grid?.place(k, snap(q), state.nextId, state.time)?.also { state.nextId++; events += Event.NewNode(it.id, it.x, k) }
+    fun wire(a: Int, b: Int, f: Flux): Boolean {
+        val g = grid ?: return false; val why = g.refusal(g.node(a), g.node(b), f, state.bridges)
+        if (why != null) { if (why.isNotEmpty()) refuse(why); return false }
+        g.link(a, b, f, state.bridges); events += Event.Wired(a, b, f, g.node(b).x); return true
+    }
+    fun unwire(w: Wire) { val g = grid ?: return; g.cut(w); events += Event.Unwired(g.node(w.a).x) }
+    fun twin(w: Wire): Boolean { val g = grid ?: return false; if (!g.double(w)) return false; events += Event.Doubled((g.node(w.a).x + g.node(w.b).x) / 2); return true }
+
+    private fun gridNight(g: Grid) {
+        val st = g.state
+        st.spans += Grid.DAILY
+        // Une source chaque soir, tour a tour courant et eau : ce qui manque le plus passe devant.
+        val need = Flux.entries.map { f -> st.nodes.filter { it.kind.client }.sumOf { it.kind.needs(f).toDouble() } / max(1.0, (st.nodes.map { it.kind } + st.spare).filter { !it.client && !it.store && it.takes(f) }.sumOf { it.give * (if (it == Knot.SOLAR) .4 else if (it == Knot.WIND) .6 else 1.0) }) }
+        val dry = need[1] > need[0]
+        state.novelty = when (state.day) { 2 -> Gift.EOLIENNE; 3 -> Gift.BATTERIE; 4 -> Gift.DOUBLE; 6 -> Gift.RESERVOIR; else -> null }
+        state.novelty?.let(::give)
+        val sources = if (dry) listOf(Gift.POMPE) else if (state.day < 2) listOf(Gift.CENTRALE, Gift.SOLAIRE) else listOf(Gift.CENTRALE, Gift.SOLAIRE, Gift.EOLIENNE)
+        val pool = mutableListOf(Gift.LIGNES, if (dry) Gift.CENTRALE else Gift.POMPE)
+        if (state.day >= 2) pool += Gift.DOUBLE
+        if (state.day >= 4) { pool += Gift.BATTERIE; pool += Gift.RESERVOIR }
+        if (g.bridgesUsed() >= state.bridges) pool += listOf(Gift.PONT, Gift.PONT)
+        state.gifts = listOf(sources.random(rng), pool.random(rng))
     }
 
     // ---------------------------------------------------------------- routes et voitures
@@ -395,9 +458,9 @@ class Sim(val state: GameState) {
         net.dead = (state.houses.map { it.cell } + state.shops.map { it.cell }).toHashSet()
     }
     /** Endroit ou la partie s'est perdue. */
-    fun fatalPos(): V2? = state.stations.firstOrNull { it.id == state.fatal }?.pos ?: shop(state.fatal)?.body
+    fun fatalPos(): V2? = state.stations.firstOrNull { it.id == state.fatal }?.pos ?: shop(state.fatal)?.body ?: grid?.state?.nodes?.firstOrNull { it.id == state.fatal }?.pos
     /** Alerte la plus forte, stations et batiments confondus. */
-    fun danger() = max(state.stations.maxOfOrNull { it.overload } ?: 0f, state.shops.maxOfOrNull { it.overload } ?: 0f)
+    fun danger() = maxOf(state.stations.maxOfOrNull { it.overload } ?: 0f, state.shops.maxOfOrNull { it.overload } ?: 0f, grid?.state?.nodes?.maxOfOrNull { it.lack } ?: 0f)
 
     private fun open(q: V2, margin: Float): Boolean {
         val r = reveal()
@@ -528,7 +591,7 @@ class Sim(val state: GameState) {
         state.day++
         state.time = state.day * DAY
         if (state.free) { events += Event.DayEnd; return }
-        if (state.road) roadNight() else if (state.port) portNight() else railNight()
+        if (grid != null) gridNight(grid) else if (state.road) roadNight() else if (state.port) portNight() else railNight()
         state.phase = Phase.CHOICE
         events += Event.DayEnd
     }
@@ -618,6 +681,9 @@ class Sim(val state: GameState) {
         Gift.ROND -> state.roundStock++
         Gift.FEU -> state.lightStock += 2
         Gift.TUNNEL -> state.tunnels++
+        Gift.LIGNES -> grid!!.state.spans += Grid.DAILY + 4
+        Gift.DOUBLE -> grid!!.state.twins += 2
+        Gift.CENTRALE, Gift.SOLAIRE, Gift.EOLIENNE, Gift.POMPE, Gift.BATTERIE, Gift.RESERVOIR -> { grid!!.state.spare += g.knot!!; Unit }
     }
 
     private fun arrived() {
@@ -626,7 +692,7 @@ class Sim(val state: GameState) {
         if (star >= 0) events += Event.Medal(star + 1)
         else if (state.delivered % 50 == 0) events += Event.Milestone(state.delivered)
         // Deux aeroports et un avion d'un coup, puis un avion de plus a chaque palier.
-        if (!state.road && !state.port && state.delivered >= state.nextPlane && (state.airports == 0 || state.planes < FLIGHTS.size)) {
+        if (state.game == Game.RAIL && state.delivered >= state.nextPlane && (state.airports == 0 || state.planes < FLIGHTS.size)) {
             if (state.airports == 0) state.airports = 2
             state.planes++; state.nextPlane = state.delivered + PLANE_EVERY
             events += Event.Unlocked(Gift.AVION)
@@ -1178,11 +1244,13 @@ class Sim(val state: GameState) {
         const val EXPORT = .6f
         const val IMPORT = .45f
         const val BIG_SHIPS = 5
+        const val GRID_EASY = .8f
+        const val GRID_HARD = .95f
         const val PORT_EASY = .48f
         const val PORT_HARD = .76f
         /** Duree d'un conteneur au bout de la grue. */
         const val LIFT = Conductor.GRID * 4
-        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, game == Game.PORT)
+        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, game == Game.PORT, game == Game.GRID)
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val METRO_STOPS = 6

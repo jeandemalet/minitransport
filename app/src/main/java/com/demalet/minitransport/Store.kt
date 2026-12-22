@@ -22,7 +22,7 @@ class Store(context: Context) {
 
     /** Dernier jeu ouvert a l'accueil. Chacun a ses records et sa partie en cours. */
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
-    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_" }
+    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_"; Game.GRID -> "grid_" }
     fun best(city: String, g: Game) = p.getInt("best_${key(g)}$city", 0)
     fun record(s: GameState) { if (!s.free && s.delivered > best(s.city, s.game)) p.edit().putInt("best_${key(s.game)}${s.city}", s.delivered).apply() }
     /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. */

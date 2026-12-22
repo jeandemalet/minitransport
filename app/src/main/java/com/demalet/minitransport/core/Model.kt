@@ -102,7 +102,10 @@ enum class Gift(val title: String) {
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
-    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo");
+    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo"),
+    CENTRALE("Centrale"), SOLAIRE("Panneaux solaires"), EOLIENNE("Éolienne"), POMPE("Pompe"), BATTERIE("Batterie"), RESERVOIR("Château d'eau"), LIGNES("Câbles et tuyaux"), DOUBLE("Ligne double");
+    /** Ouvrage que ce renfort pose sur la carte. */
+    val knot get() = when (this) { CENTRALE -> Knot.PLANT; SOLAIRE -> Knot.SOLAR; EOLIENNE -> Knot.WIND; POMPE -> Knot.PUMP; BATTERIE -> Knot.BATTERY; RESERVOIR -> Knot.TOWER; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
     val road get() = this in ROUTE..TUNNEL
 }
@@ -137,7 +140,9 @@ class GameState(
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
     var novelty: Gift? = null,
-) { val game get() = if (road) Game.ROAD else if (port) Game.PORT else Game.RAIL }
+    /** Jeu de l'eau et de l'electricite ; absent des autres. */
+    val grid: GridState? = null,
+) { val game get() = if (grid != null) Game.GRID else if (road) Game.ROAD else if (port) Game.PORT else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
@@ -169,6 +174,11 @@ sealed interface Event {
     data class Horn(val station: Int, val x: Float) : Event
     /** Grue de quai : way -1 du navire (seat) vers le quai (slot), 1 dans l'autre sens. */
     data class Lift(val station: Int, val x: Float, val ship: Int, val kind: Place, val way: Int, val seat: Int, val slot: Int) : Event
+    /** Un ouvrage ou un quartier apparait ; une ligne se pose, se coupe ou se double. */
+    data class NewNode(val id: Int, val x: Float, val kind: Knot) : Event
+    data class Wired(val a: Int, val b: Int, val flux: Flux, val x: Float) : Event
+    data class Unwired(val x: Float) : Event
+    data class Doubled(val x: Float) : Event
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event

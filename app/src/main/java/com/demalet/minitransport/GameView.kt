@@ -213,6 +213,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         if (still) postInvalidateDelayed(500) else postInvalidateOnAnimation()
     }
     internal var canvas: Canvas? = null
+    /** Dessin et gestes du jeu de l'eau et de l'electricite. */
+    internal var mains: Mains? = null
     internal var wasX = 0f
     internal var wasY = 0f
 
@@ -342,6 +344,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             Event.DayEnd -> { dusk = now; burst(width / 2f, height * .3f, 70) }
             Event.GiftTaken -> gifted = now
             Event.Over -> for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) }
+            is Event.NewNode, is Event.Wired, is Event.Unwired, is Event.Doubled -> mains?.on(e, now, t) ?: Unit
             Event.Unlinked, is Event.Tap, is Event.Grab, is Event.Placed, Event.Back -> Unit
         }
     }
@@ -1750,6 +1753,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             Gift.PONT -> { c.drawLine(px - 11 * u, py - 5 * u, px + 11 * u, py - 5 * u, stroke); c.drawArc(px - 7 * u, py - 3 * u, px + 7 * u, py + 13 * u, 180f, 180f, false, stroke) }
             Gift.LIGNE -> c.drawCircle(px, py, 9 * u, stroke)
             Gift.ROUTE, Gift.FERRY, Gift.AUTOROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.TERMINAL, Gift.SHINKANSEN, Gift.CABLE, Gift.CAMION, Gift.GRUE, Gift.CARGO -> Picto.draw(c, sign(k), px, py, 26 * u, color)
+            Gift.CENTRALE, Gift.SOLAIRE, Gift.EOLIENNE, Gift.POMPE, Gift.BATTERIE, Gift.RESERVOIR, Gift.LIGNES, Gift.DOUBLE -> Picto.draw(c, sign(k), px, py, 26 * u, color)
             Gift.METRO -> { c.drawCircle(px, py, 10 * u, stroke); c.drawCircle(px, py, 5 * u, stroke) }
             Gift.AVION -> planeBody(c, px, py, -PI.toFloat() / 4, .62f * u, color)
         }

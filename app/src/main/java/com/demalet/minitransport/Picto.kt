@@ -8,7 +8,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN, BOLT, PLANT, SOLAR, WIND, DROP, BATTERY, TOWER, WIRE, TWIN }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -16,6 +16,7 @@ fun sign(g: Gift) = when (g) {
     Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
     Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
     Gift.CAMION -> Sign.TRUCK; Gift.GRUE -> Sign.CRANE; Gift.CARGO -> Sign.CARGO
+    Gift.CENTRALE -> Sign.PLANT; Gift.SOLAIRE -> Sign.SOLAR; Gift.EOLIENNE -> Sign.WIND; Gift.POMPE -> Sign.DROP; Gift.BATTERIE -> Sign.BATTERY; Gift.RESERVOIR -> Sign.TOWER; Gift.LIGNES -> Sign.WIRE; Gift.DOUBLE -> Sign.TWIN
 }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
@@ -101,6 +102,16 @@ object Picto {
             // Route en perspective, ligne blanche decoupee.
             Sign.ROAD -> { poly(-4.4f, -10f, 4.4f, -10f, 10f, 10f, -10f, 10f); box(-.9f, -7.6f, .9f, -4.4f, .3f); box(-1.1f, -1.8f, 1.1f, 1.8f, .3f); box(-1.4f, 4.6f, 1.4f, 8.4f, .3f) }
             Sign.LINE -> dot(0f, 0f, 10f)
+            // Eau et electricite.
+            Sign.BOLT -> poly(2.6f, -11f, -7.4f, 1.8f, -.8f, 1.8f, -2.6f, 11f, 7.4f, -2.2f, .8f, -2.2f)
+            Sign.PLANT -> { p.fillType = Path.FillType.WINDING; poly(-11f, 9.6f, -11f, -1f, -6f, -4.4f, -6f, -1f, -1f, -4.4f, -1f, -1f, 3f, -3.6f, 3.8f, -10.4f, 8.4f, -10.4f, 9.6f, -1f, 11f, -1f, 11f, 9.6f) }
+            Sign.SOLAR -> { poly(-7.4f, -7f, 7.4f, -7f, 11.4f, 5f, -11.4f, 5f); poly(-5.8f, -5.2f, -.7f, -5.2f, -.7f, -1.8f, -6.9f, -1.8f); poly(.7f, -5.2f, 5.8f, -5.2f, 6.9f, -1.8f, .7f, -1.8f); poly(-7.4f, -.4f, -.7f, -.4f, -.7f, 3.2f, -8.6f, 3.2f); poly(.7f, -.4f, 7.4f, -.4f, 8.6f, 3.2f, .7f, 3.2f); box(-1.2f, 5f, 1.2f, 10f, 0f); box(-5f, 8.4f, 5f, 10.4f, .6f) }
+            Sign.WIND -> { p.fillType = Path.FillType.WINDING; poly(-.9f, 0f, .9f, 0f, 1.7f, 11f, -1.7f, 11f); dot(0f, -2f, 2f); c.drawPath(p, fill); p.rewind(); for (i in 0..2) { c.save(); c.translate(0f, -2f); c.rotate(i * 120f + 8f); p.moveTo(-1f, 0f); p.quadTo(-2.6f, -4f, 0f, -9.8f); p.quadTo(1.4f, -4f, 1f, 0f); p.close(); c.drawPath(p, fill); p.rewind(); c.restore() } }
+            Sign.DROP -> { p.moveTo(0f, -11f); p.cubicTo(3.4f, -5.6f, 7.6f, -1.6f, 7.6f, 3f); p.arcTo(-7.6f, -4.6f, 7.6f, 10.6f, 0f, 180f, false); p.cubicTo(-7.6f, -1.6f, -3.4f, -5.6f, 0f, -11f); p.close() }
+            Sign.BATTERY -> { box(-11f, -6.4f, 9f, 6.4f, 2.4f); box(9f, -2.6f, 11.8f, 2.6f, .8f); poly(.8f, -5f, -4.6f, .9f, -1f, .9f, -2.8f, 5f, 2.6f, -.9f, -1f, -.9f) }
+            Sign.TOWER -> { p.fillType = Path.FillType.WINDING; poly(-9.6f, -4.4f, 0f, -10.6f, 9.6f, -4.4f); poly(-8.4f, -3.4f, 8.4f, -3.4f, 6.6f, 3f, -6.6f, 3f); poly(-5f, 3f, -2.6f, 3f, -4.2f, 10.6f, -6.8f, 10.6f); poly(5f, 3f, 2.6f, 3f, 4.2f, 10.6f, 6.8f, 10.6f); box(-1f, 3f, 1f, 10.6f, 0f) }
+            Sign.WIRE -> { c.drawLine(-6f, 0f, 6f, 0f, line); dot(-8f, 0f, 3.8f); dot(8f, 0f, 3.8f) }
+            Sign.TWIN -> { c.drawLine(-8f, -2.8f, 8f, -2.8f, line); c.drawLine(-8f, 2.8f, 8f, 2.8f, line); dot(-9f, 0f, 4.4f); dot(9f, 0f, 4.4f) }
             // Commandes.
             Sign.PLAY -> poly(-6f, -8.5f, 9f, 0f, -6f, 8.5f)
             Sign.CLOSE -> { c.drawLine(-6.5f, -6.5f, 6.5f, 6.5f, line); c.drawLine(6.5f, -6.5f, -6.5f, 6.5f, line) }

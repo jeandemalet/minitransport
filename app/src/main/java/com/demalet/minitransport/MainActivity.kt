@@ -326,10 +326,20 @@ class MainActivity : ComponentActivity() {
         s.events.clear()
     }
 
+    /** Vitrine des reseaux : quelques quartiers servis par deux sources de chaque. */
+    private fun plant(id: String, seed: Long): Sim = Sim.of(Game.GRID, id, seed).also { s ->
+        val g = s.grid!!; val st = g.state; s.state.run { bridges = 99; time = Sim.DAY * 2.2f; day = 2 }; st.spans = 999; st.twins = 2
+        for (k in listOf(Knot.HOUSE, Knot.FACTORY, Knot.HOUSE, Knot.WIND, Knot.FARM, Knot.HOUSE, Knot.SOLAR, Knot.TOWER)) g.grow(k, s.state.nextId++, -99f, .5f, st.nodes[st.nodes.size / 2].pos, 200f)
+        // Chaque noeud rejoint le plus proche deja relie a une source.
+        for (f in Flux.entries) { val on = st.nodes.filter { it.kind.takes(f) }.let { l -> l.filter { !it.kind.client }.take(1).toMutableList() }
+            while (true) { val (a, b) = st.nodes.filter { it.kind.takes(f) && it !in on }.flatMap { n -> on.map { it to n } }.filter { (a, b) -> a.pos.dist(b.pos) <= Grid.REACH }.minByOrNull { (a, b) -> a.pos.dist(b.pos) } ?: break; g.link(a.id, b.id, f, 99); on += b } }
+        st.wires.maxByOrNull { abs(it.flow) }?.let(g::double); s.events.clear()
+    }
+
     /** Vitrines deja construites : revenir sur une ville ou changer d'etage ne la fait jamais disparaitre. */
     private val towns = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<Sim>>(32, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<Sim>>) = size > 18 }
     private val studio = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-    private fun town(g: Game, i: Int, seed: Long) = cities(g)[i].id.let { id -> towns.getOrPut("$g $id $seed") { studio.async { when (g) { Game.RAIL -> postcard(id, seed); Game.ROAD -> suburb(id, seed); Game.PORT -> haven(id, seed) } } } }
+    private fun town(g: Game, i: Int, seed: Long) = cities(g)[i].id.let { id -> towns.getOrPut("$g $id $seed") { studio.async { when (g) { Game.RAIL -> postcard(id, seed); Game.ROAD -> suburb(id, seed); Game.PORT -> haven(id, seed); Game.GRID -> plant(id, seed) } } } }
     private fun fresh() = System.nanoTime() % 1_000_000_007L
     private var deal = fresh()
 
@@ -482,7 +492,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val names = listOf("Vers les rails", "Vers les routes", "Vers le port")
-    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.CARGO }
+    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.CARGO; Game.GRID -> Sign.BOLT }
     /** Trois etoiles, pleines quand elles sont gagnees. */
     @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) hue(2) else off) }
 

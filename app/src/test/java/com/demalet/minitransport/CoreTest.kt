@@ -131,7 +131,7 @@ class CoreTest {
     /** Le joueur automatique mesure chaque ville : tenable au debut, jamais gagnee d'avance, et de plus en plus dure. */
     @Test fun balance() {
         val problems = ArrayList<String>()
-        for (game in Game.entries) {
+        for (game in Game.entries - Game.GRID) {
             val road = game.name.lowercase()
             val mid = cities(game).map { c ->
                 val good = java.util.stream.IntStream.rangeClosed(1, 11).parallel().mapToObj { play(c.id, it.toLong(), true, game = game) }.toList()
