@@ -1,0 +1,125 @@
+"""Publie une version de Mini Transport depuis l'ordinateur (pas de GitHub Actions).
+
+    py tools/release.py --notes "Ce qui change"        version suivante (1.0.3 -> 1.0.4)
+    py tools/release.py --version 1.2.0 --notes "..."  numero choisi
+
+1. tests, puis APK release (R8, signe avec la cle hors depot ~/.signing/minitransport) ;
+2. commit, etiquette vX.Y.Z, push ;
+3. publication GitHub du depot prive avec l'APK et latest.json, relus ensuite. Le jeu lit
+   latest.json a son ouverture et propose l'installation.
+
+Le jeton GitHub vient de Git (gestionnaire d'identifiants), il n'est jamais affiche.
+"""
+import argparse, hashlib, json, os, re, subprocess, urllib.error, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROPS = ROOT / 'gradle.properties'
+APK = ROOT / 'app/build/outputs/apk/release/app-release.apk'
+REPO = 'jeandemalet/minitransport'
+JAVA_HOME = Path.home() / '.jdks/jdk-17.0.21+9'
+APKSIGNER = Path(os.environ['LOCALAPPDATA']) / 'Android/Sdk/build-tools/34.0.0/apksigner.bat'
+ENV = dict(os.environ, JAVA_HOME=str(JAVA_HOME))
+
+
+def run(*cmd, **kw):
+    print('>', ' '.join(str(c) for c in cmd), flush=True)
+    return subprocess.run([str(c) for c in cmd], cwd=ROOT, check=True, **kw)
+
+
+def read_version():
+    t = PROPS.read_text(encoding='utf-8')
+    return re.search(r'^mini\.versionName=(.+)$', t, re.M).group(1).strip(), int(re.search(r'^mini\.versionCode=(\d+)$', t, re.M).group(1))
+
+
+def write_version(name, code):
+    t = PROPS.read_text(encoding='utf-8')
+    t = re.sub(r'^mini\.versionName=.*$', f'mini.versionName={name}', t, flags=re.M)
+    t = re.sub(r'^mini\.versionCode=.*$', f'mini.versionCode={code}', t, flags=re.M)
+    PROPS.write_text(t, encoding='utf-8', newline='\n')
+
+
+def build():
+    run(ROOT / 'gradlew.bat', ':app:testDebugUnitTest', ':app:assembleRelease', '--console=plain', '-q', env=ENV)
+    out = subprocess.run([str(APKSIGNER), 'verify', '--print-certs', str(APK)], capture_output=True, text=True, env=ENV)
+    if out.returncode or 'CN=Mini Transport' not in out.stdout:
+        raise SystemExit('ARRET : signature inattendue\n' + out.stdout + out.stderr)
+
+
+def token():
+    out = subprocess.run(['git', 'credential', 'fill'], input='protocol=https\nhost=github.com\n\n', capture_output=True, text=True, cwd=ROOT)
+    m = re.search(r'^password=(.+)$', out.stdout, re.M)
+    if not m:
+        raise SystemExit('ARRET : aucun acces GitHub enregistre dans Git')
+    return m.group(1).strip()
+
+
+def api(method, url, body=None, data=None, kind='application/json', accept='application/vnd.github+json'):
+    req = urllib.request.Request(url, method=method, data=data if data is not None else json.dumps(body).encode() if body else None)
+    # Non redirige : le jeton ne suit pas vers le stockage des fichiers.
+    req.add_unredirected_header('Authorization', 'Bearer ' + token())
+    req.add_header('Accept', accept)
+    req.add_header('Content-Type', kind)
+    with urllib.request.urlopen(req, timeout=600) as r:
+        raw = r.read()
+    return raw if accept == 'application/octet-stream' else json.loads(raw) if raw else {}
+
+
+def ensure_repo():
+    try:
+        repo = api('GET', f'https://api.github.com/repos/{REPO}')
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        repo = api('POST', 'https://api.github.com/user/repos', {'name': REPO.split('/')[1], 'private': True, 'description': 'Mini Transport : jeu de reseau de transport pour Android.'})
+        print('Depot cree :', REPO)
+    if not repo['private']:
+        raise SystemExit('ARRET : le depot devrait etre prive')
+
+
+def publish(name, code, notes):
+    data = APK.read_bytes()
+    apk = f'MiniTransport-{name}.apk'
+    manifest = dict(version=name, versionCode=code, file=apk, sha256=hashlib.sha256(data).hexdigest(), size=len(data), notes=notes or None)
+    # Brouillon tant que les deux fichiers ne sont pas en place : le jeu ne voit jamais une version incomplete.
+    rel = api('POST', f'https://api.github.com/repos/{REPO}/releases', {'tag_name': 'v' + name, 'name': f'Mini Transport {name}', 'body': notes or name, 'draft': True})
+    up = rel['upload_url'].split('{')[0] + '?name='
+    api('POST', up + apk, data=data, kind='application/vnd.android.package-archive')
+    api('POST', up + 'latest.json', data=json.dumps(manifest, ensure_ascii=False).encode(), kind='application/json')
+    api('PATCH', rel['url'], {'draft': False, 'make_latest': 'true'})
+    # Relecture par le meme chemin que le jeu.
+    last = api('GET', f'https://api.github.com/repos/{REPO}/releases/latest')
+    files = {a['name']: a['url'] for a in last['assets']}
+    seen = json.loads(api('GET', files['latest.json'], accept='application/octet-stream'))
+    if seen != manifest or hashlib.sha256(api('GET', files[seen['file']], accept='application/octet-stream')).hexdigest() != manifest['sha256']:
+        raise SystemExit('ERREUR : la publication relue ne correspond pas')
+    print('GitHub :', last['html_url'])
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--notes', default='')
+    p.add_argument('--version')
+    a = p.parse_args()
+    old, code = read_version()
+    parts = old.split('.')
+    name = a.version or '.'.join(parts[:-1] + [str(int(parts[-1]) + 1)])
+    code += 1
+    write_version(name, code)
+    try:
+        build()
+    except BaseException:
+        write_version(old, code - 1)
+        raise
+    ensure_repo()
+    run('git', 'add', '-A')
+    run('git', 'commit', '-q', '-m', f'Mini Transport {name}' + (f'\n\n{a.notes}' if a.notes else '') + '\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>')
+    run('git', 'tag', 'v' + name)
+    run('git', 'push', '-u', 'origin', 'main')
+    run('git', 'push', 'origin', 'v' + name)
+    publish(name, code, a.notes)
+    print(f'Mini Transport {name} ({code}) publiee.')
+
+
+if __name__ == '__main__':
+    main()

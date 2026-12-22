@@ -1,0 +1,213 @@
+package com.demalet.minitransport
+
+import com.demalet.minitransport.core.*
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import kotlin.math.*
+
+class CoreTest {
+    private val dt = 1 / 30f
+
+    /** Joueur automatique simple : relie tout et place ce qu'il recoit. Passif, il ne trace qu'une ligne au debut. */
+    private class Bot(val s: Sim, val active: Boolean = true) {
+        val st get() = s.state
+
+        fun act() {
+            if (st.phase == Phase.CHOICE) {
+                val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
+                val order = listOf(Gift.LIGNE, Gift.TRAM, Gift.WAGON, Gift.POLE, Gift.PONT)
+                s.choose((if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
+                return
+            }
+            if (!active) {
+                if (st.network.isEmpty()) {
+                    val i = st.stations.map { it.id }
+                    s.open(i[0], i[1])?.let { l -> s.extend(l, true, i[2]) }
+                }
+                return
+            }
+            for (x in st.stations) if (st.network.none { x.id in it.stops }) connect(x)
+            if (s.lineFree() != null && s.tramsFree() > 0 && st.stations.size >= 5) secondLine()
+            fun load(l: Line) = l.stops.sumOf { s.station(it).waiting.size } / (1f + st.fleet.filter { it.line == l.id }.sumOf { 1 + it.wagons })
+            while (s.tramsFree() > 0 && st.network.isNotEmpty()) if (s.addTram(st.network.maxBy { load(it) }.id) == null) break
+            while (s.wagonsFree() > 0) {
+                val t = st.fleet.filter { it.wagons < 3 }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
+                s.addWagon(t)
+            }
+            while (s.hubsFree() > 0) if (!s.addHub(st.stations.filter { !it.hub }.maxBy { it.waiting.size })) break
+        }
+
+        private fun secondLine() {
+            val a = st.stations.maxBy { it.waiting.size }
+            val b = st.stations.filter { it !== a && it.kind != a.kind }.minByOrNull { it.pos.dist(a.pos) } ?: return
+            val l = s.open(a.id, b.id) ?: return
+            st.stations.filter { it.id !in l.stops && it.kind != a.kind && it.kind != b.kind }
+                .sortedBy { it.pos.dist(b.pos) }.take(2).forEach { s.extend(l, true, it.id) }
+        }
+
+        private fun connect(x: Station) {
+            if (s.lineFree() != null && st.network.size < 1 + st.stations.size / 5) {
+                val o = st.stations.filter { it !== x }.sortedBy { it.pos.dist(x.pos) + if (it.kind == x.kind) 200 else 0 }
+                for (b in o.take(3)) if (s.open(b.id, x.id) != null) return
+            }
+            val opts = ArrayList<Pair<Float, () -> Boolean>>()
+            for (l in st.network) {
+                val pen = l.stops.size * 9f
+                if (!l.loop) {
+                    opts += (x.pos.dist(s.station(l.stops.last()).pos) + pen) to { s.extend(l, true, x.id) }
+                    opts += (x.pos.dist(s.station(l.stops.first()).pos) + pen) to { s.extend(l, false, x.id) }
+                }
+                for (i in 0 until l.segments) {
+                    val a = s.station(l.stops[i]).pos
+                    val b = s.station(l.stops[(i + 1) % l.stops.size]).pos
+                    opts += (a.dist(x.pos) + b.dist(x.pos) - a.dist(b) + pen) to { s.insert(l, i, x.id) }
+                }
+            }
+            for (o in opts.sortedBy { it.first }.take(6)) if (o.second()) return
+        }
+    }
+
+    private fun play(city: String, seed: Long, active: Boolean, days: Int = 40): Sim {
+        val s = Sim(city, seed)
+        val b = Bot(s, active)
+        var n = 0
+        while (s.state.phase != Phase.OVER && s.state.day < days) {
+            if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+            s.step(dt)
+            s.events.clear()
+        }
+        return s
+    }
+
+    @Test fun balance() {
+        val problems = ArrayList<String>()
+        for (c in CITIES) {
+            val good = (1L..14).map { play(c.id, it, true) }
+            val lazy = (1L..14).map { play(c.id, it, false) }
+            val d = good.map { it.state.day }.sorted()
+            val z = lazy.map { it.state.day }.sorted()
+            println("BAL ${c.name} actif=$d v=${good.map { it.state.delivered }.sorted()} passif=$z v=${lazy.map { it.state.delivered }.sorted()}")
+            if (d[2] < 3) problems += "${c.name} : trop dur au debut"
+            if (d[7] < z[7] + 2) problems += "${c.name} : jouer ne paie pas assez"
+            if (d.last() >= 40) problems += "${c.name} : la difficulte ne gagne jamais"
+        }
+        assertTrue(problems.toString(), problems.isEmpty())
+    }
+
+    @Test fun cameraRoundTrip() {
+        val c = Camera().apply { w = 3120f; h = 1440f; scale = 1.8f }
+        val g = c.world(c.sx(300f), c.sy(700f))
+        assertEquals(300f, g.x, .1f)
+        assertEquals(700f, g.y, .1f)
+    }
+
+    /** Aucun troncon droit hors des angles du plan (0, 45, 90 degres), voies paralleles comprises. */
+    @Test fun linesFollowTheGrid() {
+        for (seed in 1L..6) {
+            val s = play("brisemer", seed, true, 6)
+            for (l in s.state.network) for (t in l.tracks) for (i in 1 until t.pts.size) {
+                val d = t.pts[i] - t.pts[i - 1]
+                if (d.len < 12f) continue
+                val a = Math.toDegrees(atan2(d.y, d.x).toDouble()) / 45
+                assertEquals("angle", Math.rint(a), a, .03)
+            }
+        }
+    }
+
+    @Test fun editing() {
+        val s = Sim("brisemer", 4)
+        s.state.bridges = 99
+        val (a, b, c) = s.state.stations.map { it.id }
+        val l = s.open(a, b)!!
+        assertEquals(1, s.state.fleet.size)
+        assertTrue(s.extend(l, true, c))
+        assertTrue(s.extend(l, true, a))
+        assertTrue(l.loop)
+        repeat(1800) { s.step(dt) }
+        assertTrue(s.state.delivered > 0)
+        s.remove(l, c)
+        assertFalse(l.loop)
+        assertEquals(2, l.stops.size)
+        repeat(300) { s.step(dt) }
+        s.remove(l, a)
+        assertTrue(s.state.network.isEmpty())
+        assertTrue(s.state.fleet.isEmpty())
+    }
+
+    @Test fun bridgesAreLimited() {
+        val s = Sim("hautelune", 2)
+        s.state.bridges = 0
+        s.state.stations += Station(900, Place.PARC, 400f, 300f, 0f)
+        s.state.stations += Station(901, Place.MAISON, 760f, 300f, 0f)
+        assertNull(s.open(900, 901))
+        assertTrue(s.events.last() is Event.Refused)
+        assertTrue(s.state.network.isEmpty())
+        s.state.bridges = 1
+        assertNotNull(s.open(900, 901))
+        assertEquals(1, s.bridgesUsed())
+    }
+
+    /** Partie avancee, pour regarder l'affichage sur l'emulateur. */
+    @Test fun demoState() {
+        val s = Sim("brisemer", 9)
+        val b = Bot(s)
+        var n = 0
+        while (s.state.day < 5 && s.state.phase != Phase.OVER || s.state.phase == Phase.CHOICE) {
+            if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+            s.step(dt)
+        }
+        repeat(300) { s.step(dt) }
+        File("build").mkdirs()
+        File("build/demo.json").writeText(Json.encodeToString(s.state))
+    }
+
+    @Test fun saveAndResume() {
+        val s = play("valcombe", 3, true, 3)
+        val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state)))
+        val before = r.state.delivered
+        if (r.state.phase == Phase.CHOICE) r.choose(r.state.gifts.first())
+        repeat(900) { r.step(dt) }
+        assertTrue(r.state.delivered > before)
+    }
+
+    @Test fun music() {
+        val synth = Synth()
+        val cond = Conductor(synth)
+        val s = Sim("brisemer", 7)
+        val b = Bot(s)
+        val block = FloatArray(960)
+        val pcm = ByteArrayOutputStream()
+        var peak = 0f
+        var sum = 0.0
+        var n = 0
+        repeat(100 * 90) { k ->
+            if (k % 90 == 0 || s.state.phase == Phase.CHOICE) b.act()
+            s.step(.01f)
+            s.events.forEach(cond::on)
+            s.events.clear()
+            cond.tick(.01f, s.state.network.size, true)
+            synth.render(block)
+            for (x in block) {
+                assertTrue(x.isFinite())
+                peak = max(peak, abs(x)); sum += x * x; n++
+                val v = (x * 32767).toInt()
+                pcm.write(v and 255); pcm.write(v shr 8 and 255)
+            }
+        }
+        println("SON crete=$peak rms=${sqrt(sum / n)}")
+        val d = pcm.toByteArray()
+        File("build").mkdirs()
+        DataOutputStream(File("build/musique.wav").outputStream().buffered()).use { o ->
+            fun i(v: Int) = o.writeInt(Integer.reverseBytes(v))
+            fun h(v: Int) = o.writeShort(java.lang.Short.reverseBytes(v.toShort()).toInt())
+            o.writeBytes("RIFF"); i(36 + d.size); o.writeBytes("WAVEfmt "); i(16); h(1); h(2); i(48000); i(192000); h(4); h(16)
+            o.writeBytes("data"); i(d.size); o.write(d)
+        }
+        assertTrue(peak > .1f && peak < .99f)
+    }
+}

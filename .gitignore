@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+.kotlin/
+local.properties
+.idea/
+build/
+captures/
+tools/__pycache__/
+
+# Cle de signature et mots de passe : hors du depot (~/.signing/coffre/)
+*.keystore
+*.jks
+signing.properties
+keystore.properties
