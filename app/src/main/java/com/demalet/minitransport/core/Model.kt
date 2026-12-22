@@ -14,7 +14,9 @@ enum class Place(val label: String, val rare: Boolean) {
  * l'avion relie deux aeroports sans trace. Les voitures ont leur propre jeu : voir Roads.
  * pause : temps minimal a l'arret.
  */
-enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f) }
+enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f),
+    /** Tres rapide, mais seulement lance : gares eloignees, quatre au plus. */ SHINKANSEN(340f, 170f, 1.5f),
+    /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(74f, 90f, .3f) }
 
 /** Lignes de tram, puis deux metros, puis la ligne aerienne. */
 const val TRAMS = 7
@@ -24,15 +26,22 @@ const val AIR = TRAMS + METROS
 const val SEA = AIR + 1
 /** Liaisons aeriennes : une couleur par destination. */
 val FLIGHTS = listOf(AIR) + (SEA + 1..SEA + 5)
-fun flies(line: Int) = line == AIR || line > SEA
-fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == SEA) Mode.FERRY else Mode.AVION
+fun flies(line: Int) = line == AIR || line in SEA + 1..SEA + 5
+/** Shinkansen, puis deux telepheriques. */
+const val BULLET = SEA + 6
+const val CABLES = 2
+fun hangs(line: Int) = line > BULLET
+/** Ligne tracee au doigt, de station en station. */
+fun laid(line: Int) = line < AIR || line >= BULLET
+fun modeOf(line: Int) = if (line < TRAMS) Mode.TRAM else if (line < AIR) Mode.METRO else if (line == SEA) Mode.FERRY else if (line == BULLET) Mode.SHINKANSEN else if (line > BULLET) Mode.CABLE else Mode.AVION
 
 /** Teintes d'affiche Bauhaus : pigments mats, meme force, aucun ne crie. */
 val LINE_COLORS = intArrayOf(
     0xFFC4452F.toInt(), 0xFF2F5D8A.toInt(), 0xFFE2AB3C.toInt(), 0xFF6D5275.toInt(),
     0xFF4B8576.toInt(), 0xFFD49C94.toInt(), 0xFF96984B.toInt(),
     0xFF85583E.toInt(), 0xFF7BA6B6.toInt(), 0xFF8C7A5B.toInt(), 0xFF3F7284.toInt(),
-    0xFFB5654A.toInt(), 0xFF5B7F95.toInt(), 0xFF9B5A63.toInt(), 0xFF6F7F4A.toInt(), 0xFF7A6C8F.toInt())
+    0xFFB5654A.toInt(), 0xFF5B7F95.toInt(), 0xFF9B5A63.toInt(), 0xFF6F7F4A.toInt(), 0xFF7A6C8F.toInt(),
+    0xFF5A5FA0.toInt(), 0xFFA8527A.toInt(), 0xFFC77F3A.toInt())
 
 @Serializable
 class Station(
@@ -76,9 +85,10 @@ class Tram(
 enum class Gift(val title: String) {
     LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"), METRO("Métro"),
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
-    ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel");
+    ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
+    SHINKANSEN("Shinkansen"), CABLE("Téléphérique");
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
-    val road get() = ordinal >= 9
+    val road get() = this in ROUTE..TUNNEL
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -92,7 +102,7 @@ class GameState(
     var lines: Int = 2, var trams: Int = 2, var wagons: Int = 0, var bridges: Int = 2, var hubs: Int = 0,
     val stations: MutableList<Station> = mutableListOf(), val network: MutableList<Line> = mutableListOf(),
     val fleet: MutableList<Tram> = mutableListOf(), var gifts: List<Gift> = emptyList(), var fatal: Int = -1,
-    var metros: Int = 0,
+    var metros: Int = 0, var bullets: Int = 0, var cables: Int = 0,
     /** Aeroports et avions possedes, et compte de voyageurs qui offre le prochain avion. */
     var airports: Int = 0, var planes: Int = 0, var nextPlane: Int = Sim.AIRPORT_AT,
     /** Routes tracees, un nombre par troncon de carreau, et voitures. */
@@ -125,6 +135,8 @@ sealed interface Event {
     data class Grab(val x: Float) : Event
     data class Placed(val x: Float) : Event
     data object Back : Event
+    /** Depart du shinkansen. */
+    data class Chime(val station: Int, val x: Float) : Event
     data class TakeOff(val station: Int, val x: Float) : Event
     data class Unlocked(val gift: Gift) : Event
     /** Cap de voyageurs franchi, et cloche d'un tram qu'on touche. */

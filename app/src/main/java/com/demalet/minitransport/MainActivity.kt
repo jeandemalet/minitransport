@@ -500,7 +500,7 @@ class MainActivity : ComponentActivity() {
                 // Nouveau moyen de transport : la vedette de la soiree.
                 Spacer(Modifier.height(if (wide) 8.dp else 22.dp))
                 Row(Modifier.enter(entrance(Conductor.GRID * 2 + synth.latency), .2f).fillMaxWidth().background(Dark).padding(vertical = if (wide) 6.dp else 14.dp), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                    Icon(sign(new), if (wide) 44.dp else 60.dp, hue(2)); Text(new.title, fontSize = (if (wide) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
+                    Icon(sign(new), if (wide) 44.dp else 60.dp, hue(2)); Text(new.title, fontSize = (if (wide || new.title.length > 10) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
                 }
             }
             Spacer(Modifier.height(if (wide) 10.dp else 30.dp))
@@ -510,12 +510,13 @@ class MainActivity : ComponentActivity() {
                         Stop(sign(g), g.title, big, tint = when (g) {
                             Gift.LIGNE -> hue(s.state.lines.coerceAtMost(TRAMS - 1))
                             Gift.METRO -> hue(TRAMS + s.state.metros.coerceIn(0, METROS - 1))
+                            Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
                             else -> Dark
                         }, note = 65 + 4 * i) { s.choose(g); show(Panel.NONE) }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), fontSize = 20.sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
     }
 

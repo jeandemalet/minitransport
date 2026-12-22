@@ -19,6 +19,7 @@ class Sim(val state: GameState) {
             roads.clear(); highways.clear(); rounds.clear(); houses.clear(); shops.clear(); cars.clear(); roadStock = 0; highwayStock = 0; roundStock = 0
             if (gifts.any { it.road }) gifts = listOf(Gift.TRAM, Gift.WAGON)
             if (novelty?.road == true) novelty = null
+            if (free) { bullets = 1; cables = CABLES }
             planes = max(planes, fleet.count { flies(it.line) })
             if (airports > 0) while (nextPlane <= delivered) nextPlane += PLANE_EVERY
         }
@@ -53,7 +54,7 @@ class Sim(val state: GameState) {
         }
         // Un wagon des le depart : l'attelage s'apprend tout de suite.
         state.wagons = 1
-        if (free) state.run { lines = TRAMS; trams = 40; wagons = 60; bridges = 99; hubs = 30; metros = METROS; airports = 6; planes = FLIGHTS.size; ports = 6 }
+        if (free) state.run { lines = TRAMS; trams = 40; wagons = 60; bridges = 99; hubs = 30; metros = METROS; bullets = 1; cables = CABLES; airports = 6; planes = FLIGHTS.size; ports = 6 }
         val c = land.center
         val a0 = rng.nextFloat() * 6.28f
         listOf(Place.ROND, Place.CARRE, Place.TRIANGLE).forEachIndexed { i, k ->
@@ -424,6 +425,8 @@ class Sim(val state: GameState) {
             // Le ferry attend que deux stations bordent la meme eau.
             state.ports == 0 && state.day >= 2 && shores().isNotEmpty() -> Gift.FERRY
             state.metros == 0 && state.day >= 3 -> Gift.METRO
+            state.cables == 0 && state.day >= 4 -> Gift.CABLE
+            state.bullets == 0 && state.day >= 6 -> Gift.SHINKANSEN
             else -> null
         }
         state.novelty?.let(::give)
@@ -431,6 +434,7 @@ class Sim(val state: GameState) {
         val pool = mutableListOf(Gift.PONT, Gift.TRAM, Gift.WAGON)
         if (state.day >= 4) pool += Gift.POLE
         if (state.day >= 7 && state.metros == 1) pool += Gift.METRO
+        if (state.day >= 7 && state.cables == 1) pool += Gift.CABLE
         if (state.airports in 2..4) pool += Gift.TERMINAL
         if (state.airports > 0 && state.planes < FLIGHTS.size) pool += Gift.AVION
         if (state.day >= 5 && state.ports in 2..3) pool += Gift.FERRY
@@ -461,6 +465,8 @@ class Sim(val state: GameState) {
         Gift.PONT -> state.bridges += 2
         Gift.POLE -> state.hubs++
         Gift.METRO -> state.metros++
+        Gift.SHINKANSEN -> state.bullets++
+        Gift.CABLE -> state.cables++
         Gift.TERMINAL -> state.airports++
         Gift.AVION -> state.planes++
         Gift.ROUTE -> state.roadStock += ROADS
@@ -602,6 +608,7 @@ class Sim(val state: GameState) {
             if (t.idle < l.mode.pause) return
             if (l.mode == Mode.AVION) events += Event.TakeOff(s.id, s.x)
             if (l.mode == Mode.FERRY) events += Event.Horn(s.id, s.x)
+            if (l.mode == Mode.SHINKANSEN) events += Event.Chime(s.id, s.x)
             val last = t.path?.takeIf { it.pts.last().dist(s.pos) < 3f }
             if (last == null) t.trail.clear() else { t.trail.add(0, last); while (t.trail.size > 3) t.trail.removeAt(3) }
             t.to = n
@@ -705,18 +712,22 @@ class Sim(val state: GameState) {
 
     private fun bend(from: Int, out: Int) = if (from < 0) 0f else TURN[((out - from + 8) % 8).let { min(it, 8 - it) }]
 
+    /** Le shinkansen ne prend que des courbes amples. */
+    private fun radius(line: Int) = if (line == BULLET) 110f else RADIUS
+
     /** Trace provisoire sous le doigt : la meme regle que la voie definitive. */
-    fun sketch(from: Int, l: Line?, end: Boolean, to: V2): List<V2> {
+    fun sketch(from: Int, l: Line?, end: Boolean, to: V2, line: Int = l?.id ?: 0): List<V2> {
         val a = station(from).pos
         if (a.dist(to) < 4f) return listOf(a, to + V2(.1f, 0f))
+        if (hangs(line)) return listOf(a, to)
         val arriving = l?.tracks?.takeIf { it.isNotEmpty() }?.let { if (end) heading(it.last().run { dir(length) }) else heading(it.first().dir(0f) * -1f) } ?: -1
         val pts = shapes(a, to).minBy { q -> heading(q[1] - q[0]).let { bend(arriving, it) + 4f * (taken[from]?.get(it) ?: 0) } }
-        return lane(pts, 0f, RADIUS).pts
+        return lane(pts, 0f, radius(line)).pts
     }
 
     private fun rebuild() {
         val shared = HashMap<Pair<Int, Int>, MutableList<Int>>()
-        for (l in state.network) if (l.id < AIR) for (i in 0 until l.segments) {
+        for (l in state.network) if (laid(l.id) && !hangs(l.id)) for (i in 0 until l.segments) {
             val a = l.stops[i]; val b = l.stops[(i + 1) % l.stops.size]
             shared.getOrPut(min(a, b) to max(a, b)) { mutableListOf() } += l.id
         }
@@ -728,6 +739,11 @@ class Sim(val state: GameState) {
             val n = l.stops.size
             if (l.mode == Mode.AVION) {
                 l.tracks = (0 until l.segments).map { flight(station(l.stops[it]).pos, station(l.stops[(it + 1) % n]).pos) }
+                l.bridges = l.tracks.map { false }; l.wet = emptyList()
+                continue
+            }
+            if (l.mode == Mode.CABLE) {
+                l.tracks = (0 until l.segments).map { Track(listOf(station(l.stops[it]).pos, station(l.stops[it + 1]).pos)) }
                 l.bridges = l.tracks.map { false }; l.wet = emptyList()
                 continue
             }
@@ -756,7 +772,7 @@ class Sim(val state: GameState) {
                 arriving = heading(pts.last() - pts[pts.size - 2])
                 val ids = shared.getValue(key)
                 val off = (if (from < to) 1f else -1f) * (ids.indexOf(l.id) - (ids.size - 1) / 2f) * LANE
-                lane(pts, off, RADIUS)
+                lane(pts, off, radius(l.id))
             }
             // Le metro passe dessous : ni pont, ni berge ecartee.
             if (l.mode == Mode.METRO) { l.bridges = l.tracks.map { false }; l.wet = emptyList(); continue }
@@ -773,7 +789,7 @@ class Sim(val state: GameState) {
         }
         taken = ports.mapValues { it.value.clone() }
         for (l in state.network) {
-            l.grips = if (l.loop || l.id >= AIR || l.tracks.isEmpty()) emptyList() else listOf(false, true).map { end ->
+            l.grips = if (l.loop || !laid(l.id) || hangs(l.id) || l.tracks.isEmpty()) emptyList() else listOf(false, true).map { end ->
                 val s = if (end) l.stops.last() else l.stops.first()
                 val out = if (end) l.tracks.last().let { heading(it.dir(it.length)) } else heading(l.tracks.first().dir(0f) * -1f)
                 val free = port(s)
@@ -797,9 +813,22 @@ class Sim(val state: GameState) {
     fun wagonsFree() = state.wagons - state.fleet.filter { it.line < AIR }.sumOf { it.wagons - if (it.line >= TRAMS) 1 else 0 }
     fun airFree() = state.airports - state.stations.count { it.air }
     fun metroFree(): Int? = (TRAMS until TRAMS + state.metros).firstOrNull { line(it) == null }
-    fun owned(line: Int) = line < state.lines || line in TRAMS until TRAMS + state.metros
+    fun owned(line: Int) = line < state.lines || line in TRAMS until TRAMS + state.metros || line in BULLET until BULLET + state.bullets || line in BULLET + 1..BULLET + state.cables
+    /** Lignes a tracer que l'on possede, dans l'ordre de la legende. */
+    fun palette() = ((0 until AIR) + (BULLET..BULLET + CABLES)).filter { owned(it) }
+    fun specialFree(): Int? = (BULLET..BULLET + CABLES).firstOrNull { owned(it) && line(it) == null }
+    /** Deux stations peuvent-elles se suivre sur cette ligne ? Le shinkansen veut de l'elan, le cable a une portee. */
+    fun fits(line: Int, a: Int, b: Int): Boolean {
+        val d = station(a).pos.dist(station(b).pos)
+        return if (line == BULLET) d >= BULLET_MIN else !hangs(line) || d <= CABLE_MAX
+    }
+    private fun apart(line: Int, a: Int, b: Int): Boolean {
+        if (fits(line, a, b)) return true
+        refuse(if (line == BULLET) "Shinkansen : gares trop proches" else "Téléphérique : trop loin")
+        return false
+    }
     /** Ligne qui s'ouvrira au prochain trace : la couleur choisie, sinon un tram, sinon un metro. */
-    fun nextLine(want: Int): Int? = want.takeIf { it >= 0 && owned(it) && line(it) == null } ?: lineFree() ?: metroFree()
+    fun nextLine(want: Int): Int? = want.takeIf { it >= 0 && owned(it) && line(it) == null } ?: lineFree() ?: metroFree() ?: specialFree()
     fun hubsFree() = state.hubs - state.stations.count { it.hub }
     fun lineFree(): Int? = (0 until state.lines).firstOrNull { line(it) == null }
 
@@ -823,6 +852,7 @@ class Sim(val state: GameState) {
     fun open(a: Int, b: Int, want: Int = -1): Line? {
         if (a == b) return null
         val id = nextLine(want) ?: run { refuse("Toutes les lignes sont utilisées"); return null }
+        if (!apart(id, a, b)) return null
         val l = Line(id, listOf(a, b), false, modeOf(id))
         val before = bridgesUsed()
         state.network += l
@@ -833,20 +863,26 @@ class Sim(val state: GameState) {
             refuse("Plus de pont disponible")
             return null
         }
-        if (l.mode == Mode.METRO) launch(l, a, 1) else if (tramsFree() > 0) addTram(id, a)
+        if (l.mode == Mode.METRO) launch(l, a, 1)
+        // Une motrice a chaque bout : rame indeformable de trois voitures.
+        else if (l.mode == Mode.SHINKANSEN) launch(l, a, 1).locos = 2
+        // Deux cabines de chaque cote, la seconde part a mi-parcours.
+        else if (l.mode == Mode.CABLE) for (k in 0..3) launch(l, if (k % 2 == 0) a else b, 0).timer = (k / 2) * l.tracks[0].length / l.mode.speed / 2
+        else if (tramsFree() > 0) addTram(id, a)
         events += Event.Linked(id, 2)
         return l
     }
 
     private fun full(l: Line): Boolean {
-        if (l.mode != Mode.METRO || l.stops.size < METRO_STOPS) return false
-        refuse("Six stations au plus pour le métro")
+        val most = when (l.mode) { Mode.METRO -> METRO_STOPS; Mode.SHINKANSEN -> BULLET_STOPS; Mode.CABLE -> 2; else -> return false }
+        if (l.stops.size < most) return false
+        refuse(when (l.mode) { Mode.METRO -> "Six stations au plus pour le métro"; Mode.SHINKANSEN -> "Shinkansen : quatre gares au plus"; else -> "Téléphérique : deux stations" })
         return true
     }
 
     /** Prolonge une extremite ; rejoindre l'autre bout ferme la boucle. */
     fun extend(l: Line, end: Boolean, s: Int): Boolean {
-        if (l.loop) return false
+        if (l.loop || !apart(l.id, if (end) l.stops.last() else l.stops.first(), s)) return false
         val other = if (end) l.stops.first() else l.stops.last()
         val ok = if (s == other && l.stops.size >= 3) edit(l, l.stops, true)
         else if (s in l.stops || full(l)) false
@@ -856,7 +892,7 @@ class Sim(val state: GameState) {
     }
 
     fun insert(l: Line, seg: Int, s: Int): Boolean {
-        if (s in l.stops || full(l)) return false
+        if (s in l.stops || full(l) || !apart(l.id, l.stops[seg], s) || !apart(l.id, s, l.stops[(seg + 1) % l.stops.size])) return false
         val ok = edit(l, l.stops.toMutableList().apply { add(seg + 1, s) }, l.loop)
         if (ok) events += Event.Linked(l.id, l.stops.size)
         return ok
@@ -962,6 +998,9 @@ class Sim(val state: GameState) {
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val METRO_STOPS = 6
+        const val BULLET_STOPS = 4
+        const val BULLET_MIN = 280f
+        const val CABLE_MAX = 420f
         /** Voyageurs transportes pour ouvrir l'aeroport, et distance minimale entre deux aeroports. */
         const val AIRPORT_AT = 150
         const val PLANE_EVERY = 120

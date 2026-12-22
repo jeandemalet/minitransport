@@ -231,6 +231,8 @@ class Conductor(private val synth: Synth) {
             is Event.NewHouse -> { val d = grid(GRID / 2); synth.play(Timbre.BOIS, tone(2) + 12, .11f, pan(e.x), d); return d }
             is Event.NewShop -> { val d = grid(); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(i * 2) + 12, .12f, pan(e.x), d + i * GRID / 2); return d }
             // Corne de brume : deux notes graves tenues.
+            // Carillon de quai, tres discret.
+            is Event.Chime -> { val d = grid(GRID / 2); for (i in 0..2) synth.play(Timbre.VERRE, tone(4 - 2 * i) + 12, .05f, pan(e.x), d + i * GRID / 2); return d }
             is Event.Horn -> { val d = grid(); for (i in 0..1) synth.play(Timbre.FEUTRE, tone(0) - 12 + 7 * i, .16f, pan(e.x), d + i * .05f, 2.2f); return d }
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(4 - i) + 24, .15f, pan(e.x), i * .13f)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)

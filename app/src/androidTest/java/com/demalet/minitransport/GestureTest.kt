@@ -149,6 +149,37 @@ class GestureTest {
         }
     }
 
+    /** Shinkansen et telepherique : choisir la pastille, puis relier ; hors de portee, rien ne s'ouvre. */
+    @Test fun specials() = scene { act ->
+        ui(act) { a ->
+            val s = Sim("rocval", 5)
+            s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f); s.state.stations += Station(901, Place.ETOILE, 1300f, 440f, 0f); s.state.stations += Station(902, Place.CROIX, 1300f, 640f, 0f)
+            s.state.bullets = 1; s.state.cables = 1; s.state.bridges = 9; s.state.nextStation = 1e9f; s.state.time = Sim.DAY * 9; s.state.day = 9
+            a.game.start(s)
+        }
+        Thread.sleep(9000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!
+            fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
+            fun dot(line: Int): Pair<Float, Float> {
+                val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
+                fun f(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o)
+                val o = list.first { f(it!!, "kind") == null && f(it, "line") == line }!!
+                return f(o, "x") as Float to f(o, "y") as Float
+            }
+            stroke(v, TOOL_TYPE_FINGER, listOf(dot(BULLET)))
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(901), at(902)))
+            assertNull("gares trop proches", s.line(BULLET))
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(901)))
+            assertNotNull("le shinkansen s'ouvre", s.line(BULLET))
+            stroke(v, TOOL_TYPE_FINGER, listOf(dot(BULLET + 1)))
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(901), at(902)))
+            assertEquals("le telepherique s'ouvre", listOf(901, 902), s.line(BULLET + 1)?.stops)
+            v.speed = 1
+        }
+        Thread.sleep(1500)
+    }
+
     /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
     @Test fun town() {
         scene { act ->

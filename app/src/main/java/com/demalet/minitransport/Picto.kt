@@ -8,12 +8,13 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
     Gift.TERMINAL -> Sign.TERMINAL; Gift.AVION -> Sign.PLANE; Gift.FERRY -> Sign.FERRY
     Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
+    Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
 }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
@@ -52,6 +53,10 @@ object Picto {
             // Autoroute : deux voies qui filent, doubles chevrons.
             Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
+            // Shinkansen de profil : long nez effile, bandeau de fenetres, voie.
+            Sign.BULLET -> { p.moveTo(-12f, -5.6f); p.lineTo(-1f, -5.6f); p.quadTo(5.6f, -5.2f, 9f, -.6f); p.quadTo(12.4f, 2.4f, 12f, 4.6f); p.lineTo(-12f, 4.6f); p.close(); for (i in 0..2) box(-10.4f + i * 3.8f, -3f, -7.8f + i * 3.8f, -.4f, .5f); poly(1.6f, -3.2f, 4.6f, -.4f, 1.6f, -.4f); c.drawLine(-11f, 8.4f, 11f, 8.4f, line) }
+            // Cabine suspendue a son cable.
+            Sign.CABLE -> { c.drawLine(-11f, -7f, 11f, -10.4f, line); c.drawLine(0f, -8.6f, 0f, -3f, line); box(-8f, -3.4f, 8f, 9.6f, 2.8f); box(-5.8f, -.8f, -.9f, 3.8f, .8f); box(.9f, -.8f, 5.8f, 3.8f, .8f) }
             Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
             // Aerogare : un toit en aile, trois portes, la tour.
             Sign.TERMINAL -> { poly(-11.5f, 1f, 6f, -4.4f, 6f, 9f, -11.5f, 9f); for (i in 0..2) box(-9.4f + i * 5f, 4f, -6.4f + i * 5f, 9f, .4f); box(8f, -4f, 11f, 9f, .4f); poly(6.6f, -10f, 12.4f, -10f, 11.2f, -5f, 7.8f, -5f) }

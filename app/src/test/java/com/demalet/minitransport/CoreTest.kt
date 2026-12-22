@@ -21,7 +21,7 @@ class CoreTest {
             if (st.phase == Phase.CHOICE) {
                 if (st.road) { s.choose(st.gifts.first { it != Gift.TUNNEL || st.gifts.size == 1 }); return }
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
-                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
+                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.CABLE, Gift.SHINKANSEN, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
                 s.choose((if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
                 return
             }
@@ -58,6 +58,12 @@ class CoreTest {
                 val picks = full.take(6).toMutableList()
                 val a = picks.removeAt(0); val b = picks.minBy { it.pos.dist(a.pos) }; picks -= b
                 s.open(a.id, b.id, m)?.let { l -> while (picks.isNotEmpty()) { val e = s.station(l.stops.last()).pos; val n = picks.minBy { it.pos.dist(e) }; picks -= n; s.extend(l, true, n.id) } }
+            }
+            // Le telepherique double la liaison courte la plus chargee, le shinkansen les gares les plus chargees et eloignees.
+            for (k in listOf(BULLET, BULLET + 1, BULLET + 2)) if (s.owned(k) && s.line(k) == null) {
+                val a = full.first(); val b = full.drop(1).firstOrNull { it.kind != a.kind && s.fits(k, a.id, it.id) } ?: continue
+                val l = s.open(a.id, b.id, k) ?: continue
+                if (k == BULLET) for (x in full) if (x.id !in l.stops && l.stops.size < 4 && s.fits(k, l.stops.last(), x.id)) s.extend(l, true, x.id)
             }
             val air = st.stations.filter { it.air }
             if (s.airFree() > 0) full.firstOrNull { x -> !x.air && (air.isEmpty() && full.any { it.pos.dist(x.pos) > 450f } || air.isNotEmpty() && air.all { it.pos.dist(x.pos) > 420f }) }?.let { s.addAirport(it) }
@@ -377,6 +383,42 @@ class CoreTest {
         assertNotNull(s.metroFree())
     }
 
+    /** Vite et loin : gares espacees, quatre au plus, rame de trois voitures hors reserve. */
+    @Test fun shinkansen() {
+        val s = Sim("hautelune", 2)
+        s.state.bridges = 9; s.state.bullets = 1; s.state.nextStation = 1e9f
+        s.state.stations += Station(900, Place.LOSANGE, 200f, 440f, 0f); s.state.stations += Station(901, Place.ROND, 1400f, 440f, 0f)
+        s.state.stations += Station(902, Place.CROIX, 1400f, 640f, 0f); s.state.stations += Station(903, Place.ETOILE, 800f, 800f, 0f); s.state.stations += Station(904, Place.CARRE, 200f, 800f, 0f)
+        val trams = s.tramsFree(); val wagons = s.wagonsFree()
+        assertNull("trop proches", s.open(901, 902, BULLET))
+        val l = s.open(900, 901, BULLET)!!
+        assertEquals(Mode.SHINKANSEN, l.mode); assertEquals(3 * Tram.SEATS, s.state.fleet.single().capacity)
+        assertEquals(trams, s.tramsFree()); assertEquals(wagons, s.wagonsFree())
+        assertFalse(s.extend(l, true, 902)); assertTrue(s.extend(l, true, 903)); assertTrue(s.extend(l, true, 904)); assertEquals(4, l.stops.size)
+        assertFalse("quatre gares au plus", s.insert(l, 0, s.state.stations[0].id))
+        s.station(900).waiting += Place.ROND
+        var top = 0f; repeat(900) { s.step(dt); top = max(top, s.state.fleet[0].v) }
+        assertTrue("vitesse $top", top > Mode.METRO.speed * 1.4f); assertTrue(s.state.delivered > 0)
+        val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); repeat(300) { r.step(dt) }
+        s.close(l); assertEquals(trams, s.tramsFree()); assertEquals(BULLET, s.specialFree())
+    }
+
+    /** Tout droit par-dessus l'eau, sans pont, portee limitee, quatre cabines espacees. */
+    @Test fun cableCar() {
+        val s = Sim("hautelune", 2)
+        s.state.bridges = 0; s.state.cables = 1; s.state.nextStation = 1e9f
+        s.state.stations += Station(900, Place.LOSANGE, 200f, 100f, 0f); s.state.stations += Station(901, Place.ETOILE, 330f, 470f, 0f); s.state.stations += Station(902, Place.CROIX, 1400f, 640f, 0f)
+        assertNull("hors de portee", s.open(900, 902, BULLET + 1))
+        val l = s.open(900, 901, BULLET + 1)!!
+        assertEquals(0, s.bridgesUsed()); assertEquals(2, l.tracks[0].pts.size); assertEquals(4, s.state.fleet.size)
+        assertFalse(s.extend(l, true, s.state.stations[0].id))
+        repeat(4) { s.station(900).waiting += Place.ETOILE }
+        repeat(600) { s.step(dt) }
+        assertTrue("emmenes ${s.state.delivered}", s.state.delivered >= 4)
+        assertTrue("cabines espacees", s.state.fleet.map { (s.car(it, 0).first.x / 12).toInt() to it.dir }.distinct().size >= 3)
+        s.close(l); assertTrue(s.state.fleet.isEmpty())
+    }
+
     @Test fun airportOpensWithTravellers() {
         val s = Sim("rocval", 5)
         val far = Station(901, Place.ETOILE, 1400f, 700f, 0f)
@@ -451,6 +493,10 @@ class CoreTest {
         File("build").mkdirs(); File("build/demo3.json").writeText(Json.encodeToString(v.state))
         File("build").mkdirs()
         File("build/demo2.json").writeText(Json.encodeToString(g.state))
+        // Le meme reseau, avec les deux nouveautes en service.
+        val q = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); q.state.bullets = 1; q.state.cables = 2; q.state.bridges += 6
+        val o = Bot(q); if (q.state.phase == Phase.CHOICE) o.act(); o.act(); repeat(240) { q.state.stations.forEach { it.overload = 0f }; q.step(dt) }
+        File("build/demo4.json").writeText(Json.encodeToString(q.state))
         File("build/demo.json").writeText(Json.encodeToString(s.state))
     }
 
