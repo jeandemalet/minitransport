@@ -8,7 +8,7 @@ Jeu Android de réseau de transport : la ville grandit, on trace et on retrace d
 - Tirer un tronçon vers une station l'y insère ; le tirer sur un de ses deux arrêts retire cet arrêt.
 - Trams, wagons et pôles se glissent depuis la réserve. Un tram se déplace d'une ligne à l'autre, ou retourne en réserve.
 - Toucher une pastille choisit la couleur de la prochaine ligne, ou fait ressortir une ligne en service. La maintenir supprime la ligne.
-- Bus : le glisser sur une station, puis toucher n'importe quelle station pour l'y appeler. Il la vide et dépose chacun par la route ; l'eau l'arrête, mais on peut le soulever et le poser sur l'autre rive.
+- Bus : le glisser sur une station raccordée à la route, puis toucher n'importe quelle station du réseau routier pour l'y appeler. Il la vide et dépose chacun au plus près.
 - Métro : choisir le double anneau, puis tracer. Il passe sous l'eau sans pont, deux fois plus vite, en six stations au plus, avec sa propre rame de deux voitures.
 - Aéroport : le poser sur deux stations éloignées. L'avion fait la navette sans aucun tracé.
 - Deux doigts : zoom et déplacement. S Pen : survol, visée plus fine, paume ignorée, bouton pour retirer un arrêt.
@@ -16,7 +16,7 @@ Jeu Android de réseau de transport : la ville grandit, on trace et on retrace d
 ## Parties
 
 - Seize villes imaginaires, chacune avec sa géographie (côte, confluent, lac, île, delta, canaux…). Le relief, les rives, le sens de la carte et les stations sont retirés au sort à chaque partie (`Maps.kt`) ; la vignette de l'accueil montre la carte qui sera jouée. La somme des records ouvre les villes suivantes.
-- Le matériel arrive peu à peu : deux lignes et deux trams au départ, un tram et un renfort au choix chaque soir, wagons à partir du deuxième soir, pôles à partir du quatrième. Un moyen de transport nouveau à la fois : bus offert au deuxième soir, métro au quatrième, aéroport au 250e voyageur (barre sous le compteur). Ensuite, bus, second métro et escales entrent dans les renforts.
+- Le matériel arrive peu à peu : deux lignes et deux trams au départ, un tram et un renfort au choix chaque soir, wagons à partir du deuxième soir, pôles à partir du quatrième. Un moyen de transport nouveau à la fois : routes offertes au deuxième soir, métro au quatrième, bus au sixième, aéroport au 250e voyageur (barre sous le compteur). Ensuite, bus, second métro et escales entrent dans les renforts.
 - Téléphone couché ou debout (la carte pivote d'un quart de tour, la partie continue), thème clair, sombre ou celui du téléphone.
 
 ## Son et animations
