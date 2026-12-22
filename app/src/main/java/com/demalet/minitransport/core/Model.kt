@@ -72,7 +72,12 @@ sealed interface Event {
     data class Change(val kind: Place, val station: Int, val x: Float, val tram: Int, val seat: Int) : Event
     data class Spawn(val station: Int, val x: Float) : Event
     data class NewStation(val id: Int) : Event
-    data class Linked(val line: Int, val count: Int) : Event
+    data class Linked(val line: Int, val count: Int, val loop: Boolean = false) : Event
+    /** Gestes : toucher un bouton, saisir une station ou un trait, poser du materiel, le laisser revenir. */
+    data class Tap(val note: Int) : Event
+    data class Grab(val x: Float) : Event
+    data class Placed(val x: Float) : Event
+    data object Back : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
     data class Alarm(val station: Int) : Event

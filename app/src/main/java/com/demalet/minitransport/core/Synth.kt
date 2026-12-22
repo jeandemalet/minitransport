@@ -214,7 +214,18 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.FEUTRE, tone(4) + 12, .13f, delay = d + GRID)
                 return d
             }
-            is Event.Linked -> synth.play(Timbre.CORDE, tone(e.count) + 12, .26f)
+            is Event.Linked -> {
+                synth.play(Timbre.CORDE, tone(e.count) + 12, .26f)
+                // Boucle fermee : une note par arret, le long de la ligne.
+                if (e.loop) for (i in 1..min(8, e.count)) synth.play(Timbre.CORDE, tone(e.count + i) + 12, .15f, delay = i * GRID / 2)
+            }
+            is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)
+            is Event.Grab -> synth.play(Timbre.BOIS, tone(0) + 24, .06f, pan(e.x))
+            is Event.Placed -> {
+                synth.play(Timbre.CORDE, tone(1) + 12, .2f, pan(e.x))
+                synth.play(Timbre.CORDE, tone(3) + 12, .2f, pan(e.x), GRID / 2)
+            }
+            Event.Back -> synth.play(Timbre.FEUTRE, tone(0) + 12, .09f)
             Event.Unlinked -> {
                 synth.play(Timbre.CORDE, tone(3), .18f)
                 synth.play(Timbre.CORDE, tone(0), .18f, delay = .09f)

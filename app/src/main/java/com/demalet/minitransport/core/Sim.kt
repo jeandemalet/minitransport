@@ -426,7 +426,7 @@ class Sim(val state: GameState) {
         val ok = if (s == other && l.stops.size >= 3) edit(l, l.stops, true)
         else if (s in l.stops) false
         else edit(l, if (end) l.stops + s else listOf(s) + l.stops, false)
-        if (ok) events += Event.Linked(l.id, l.stops.size)
+        if (ok) events += Event.Linked(l.id, l.stops.size, l.loop)
         return ok
     }
 

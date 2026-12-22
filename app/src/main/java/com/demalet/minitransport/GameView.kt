@@ -65,7 +65,42 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     private val spawns = HashMap<Int, Float>()
     private val cars = HashMap<Int, Float>()
     private val grips = HashMap<Int, V2>()
-    private var sketched: List<V2>? = null
+    /** Traits tenus par le doigt a la derniere image, et le geste qui les tenait. */
+    private var sketched = emptyList<List<V2>>()
+    private var sketchOf: Drag? = null
+    private val live = arrayOfNulls<List<V2>>(2)
+    private val liveKey = arrayOfNulls<Any>(2)
+    /** Trait lache dans le vide : il rentre dans sa station. */
+    private class Retract(val pts: List<V2>, val color: Int, val grip: Int, val t0: Float)
+    private val retracts = ArrayList<Retract>()
+    private class Glide(val off: V2, val t0: Float, val time: Float)
+    /** Icone qui retourne a la reserve, en pixels. */
+    private class Fly(val kind: Gift, val x: Float, val y: Float, val color: Int, val t0: Float)
+    private val flies = ArrayList<Fly>()
+    private val glides = HashMap<Int, Glide>()
+    private val poses = HashMap<Int, V2>()
+    private val raws = HashMap<Int, V2>()
+    private val hubAt = HashMap<Int, Float>()
+    private val glow = HashMap<Int, Float>()
+    private val swell = FloatArray(LINE_COLORS.size)
+    private val chosen = FloatArray(LINE_COLORS.size)
+    private val owned = FloatArray(LINE_COLORS.size)
+    private val lineTap = FloatArray(LINE_COLORS.size) { -9f }
+    private val tapAt = FloatArray(4) { -9f }
+    private val stock = IntArray(4) { -1 }
+    private val stockAt = FloatArray(4) { -9f }
+    /** Objet tenu au-dessus du doigt : il suit avec un leger retard et s'aligne sur la voie visee. */
+    private var heldX = 0f
+    private var heldY = 0f
+    private var heldK = 1f
+    private var heldA = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var velX = 0f
+    private var velY = 0f
+    private var tip = ""
+    private var tipA = 0f
     private var scored = -9f
     private var shownScore = 0
     private var dusk = -9f
@@ -87,11 +122,12 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         zoom = 1f; panX = 0f; panY = 0f; speed = 1; acc = 0f; drag = null
         picked = -1
         hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear()
-        births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = null
+        births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
+        retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); liveKey.fill(null)
+        owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
         opened = clock; focus = 0f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
         if (s.state.time == 0f) for (st in s.state.stations) s.events += Event.NewStation(st.id)
-        else for (t in s.state.fleet) cars[t.id] = -9f
         shownReveal = s.reveal()
         lastPhase = Phase.PLAY
         invalidate()
@@ -113,7 +149,16 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         conductor.tick(dt, s.state.network.size, !covered, if (s.state.phase == Phase.PLAY && speed > 0) s.state.stations.maxOf { it.overload } else 0f)
         if (s.state.phase != lastPhase) { lastPhase = s.state.phase; onPhase(lastPhase) }
         checkHold()
+        // La carte lancee continue sur son elan.
+        val px = panX; val py = panY
+        if (drag == null && gesture == null) { panX += velX * dt; panY += velY * dt; exp(-dt * 5f).let { velX *= it; velY *= it } }
+        else if (dt > 0f && (drag == Drag.Pan || gesture != null)) {
+            velX = lerp(velX, (panX - wasX) / dt, .4f); velY = lerp(velY, (panY - wasY) / dt, .4f)
+        } else { velX = 0f; velY = 0f }
         camera(s, dt)
+        if (velX != 0f && abs(panX - px) < .001f && drag == null) velX = 0f
+        wasX = panX; wasY = panY
+        settle(s)
         synth.night = nightAt(s.dayPart)
         drawWorld(c, s)
         // Fin de partie : le tableau de bord s'efface pendant que la camera avance.
@@ -124,6 +169,63 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         }
         postInvalidateOnAnimation()
     }
+
+    private var wasX = 0f
+    private var wasY = 0f
+
+    /** Suit chaque tram : un saut de position, voie redessinee ou changement de ligne, devient un glissement. */
+    private fun settle(s: Sim) {
+        val ids = s.state.fleet.map { it.id }
+        for (id in poses.keys.filter { it !in ids }) {
+            val p = poses.remove(id)!!
+            raws.remove(id); glides.remove(id)
+            flies += Fly(Gift.TRAM, x(p), y(p), ink, clock)
+        }
+        for (t in s.state.fleet) {
+            val raw = s.car(t, 0).first
+            val was = raws[t.id]
+            if (was == null) {
+                // Un tram neuf vient de la reserve.
+                if (clock - opened > .1f) chip(Gift.TRAM)?.let { glides[t.id] = Glide(cam.world(it.x, it.y) - raw, clock, .5f) }
+            } else if (raw.dist(was) > 22f) glides[t.id] = Glide((poses[t.id] ?: was) - raw, clock, .38f)
+            raws[t.id] = raw
+            poses[t.id] = raw + off(t)
+        }
+        for (st in s.state.stations) {
+            val on = st.id == over && (drag is Drag.New || drag is Drag.End || drag is Drag.Seg)
+            glow[st.id] = (glow[st.id] ?: 0f).let { it + ((if (on) 1f else 0f) - it) * min(1f, frame * 18f) }
+        }
+        val a = aim(s)
+        for (i in swell.indices) swell[i] += ((if (a?.id == i) 1f else 0f) - swell[i]) * min(1f, frame * 16f)
+        if (drag is Drag.Item || drag is Drag.Car) {
+            val k = min(1f, frame * 26f)
+            heldX = lerp(heldX, touchX, k); heldY = lerp(heldY, touchY - lift(), k)
+            heldK = lerp(heldK, if (drag is Drag.Item) 1.7f else 1.3f, min(1f, frame * 14f))
+            var goal = 0f
+            if (a != null) {
+                val p = cam.world(touchX, touchY - lift())
+                val t = a.tracks.minBy { it.dist(p) }
+                val m = (0..24).minBy { t.at(t.length * it / 24f).dist(p) }
+                goal = cam.turn(t.dir(t.length * m / 24f)).let { atan2(it.y, it.x) }
+            }
+            // Un tram est symetrique : il tourne du cote le plus court.
+            val d = (goal - heldA + PI.toFloat() / 2).mod(PI.toFloat()) - PI.toFloat() / 2
+            heldA += d * min(1f, frame * 16f)
+        }
+    }
+    private fun off(t: Tram): V2 = glides[t.id]?.let { g -> val x = ((clock - g.t0) / g.time).coerceIn(0f, 1f); g.off * ((1 - x) * (1 - x) * (1 - x)) } ?: V2(0f, 0f)
+    private fun carAt(s: Sim, t: Tram, k: Int): Pair<V2, V2> { val (p, d) = s.car(t, k); return p + off(t) to d }
+    private fun chip(k: Gift) = items.firstOrNull { it.kind == k }
+    private fun lift() = if (pen && drag is Drag.Car) 0f else 30 * dp
+    /** Ligne visee par le materiel tenu. */
+    private fun aim(s: Sim): Line? {
+        val g = drag
+        val ok = g is Drag.Item && (g.kind == Gift.TRAM || g.kind == Gift.WAGON) || g is Drag.Car && moved
+        if (!ok || touchY > height - dock) return null
+        return nearestLine(s, cam.world(touchX, touchY - lift()))?.takeIf { l -> g !is Drag.Car || s.state.fleet.firstOrNull { it.id == g.id }?.line != l.id }
+    }
+    /** Le tram part de l'endroit ou il a ete lache. */
+    private fun land(t: Tram) { cam.world(heldX, heldY).let { poses[t.id] = it; raws[t.id] = V2(-9999f, -9999f) } }
 
     private fun react(e: Event) {
         val s = sim ?: return
@@ -146,6 +248,9 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             }
             is Event.Linked -> {
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
+                if (e.loop) s.line(e.line)?.stops?.forEachIndexed { i, id ->
+                    hit(id, now + (i + 1) * Conductor.GRID / 2, .22f); ring(id, now + (i + 1) * Conductor.GRID / 2, LINE_COLORS[e.line], 40f)
+                }
                 if (over >= 0) { hit(over, now, .2f); ring(over, now, LINE_COLORS[e.line], 40f) }
             }
             is Event.Refused -> { notice = e.why; noticeAt = clock; buzz(HapticFeedbackConstants.REJECT) }
@@ -156,7 +261,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             Event.DayEnd -> dusk = now
             Event.GiftTaken -> gifted = now
             Event.Over -> for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) }
-            Event.Unlinked -> Unit
+            Event.Unlinked, is Event.Tap, is Event.Grab, is Event.Placed, Event.Back -> Unit
         }
     }
     private fun buzz(k: Int) { if (store.haptics) performHapticFeedback(k) }
@@ -224,9 +329,10 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         drawDrag(c, s)
         drawRings(c)
         for (st in s.state.stations) drawStation(c, st)
-        for (t in s.state.fleet) for (k in t.wagons downTo 0) { val (p, d) = s.car(t, k); drawCar(c, t, k, p, d) }
+        for (t in s.state.fleet) for (k in t.wagons downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
         for (st in s.state.stations) drawQueue(c, st)
         drawWalks(c, s)
+        drawHeld(c, s)
     }
 
     /** Taille d'une station : naissance, rebonds sur les notes, battement d'alerte. */
@@ -254,13 +360,27 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             val pa = s.station(a).pos; val pb = s.station(b).pos
             val was = old[a to b] ?: old[b to a]?.reversed()
                 // Troncon neuf : il part du trait que tenait le doigt.
-                ?: sketched?.takeIf { it.first().dist(pa) < 5f } ?: sketched?.takeIf { it.first().dist(pb) < 5f }?.reversed()
+                ?: sketched.firstOrNull { it.first().dist(pa) < 5f } ?: sketched.firstOrNull { it.first().dist(pb) < 5f }?.reversed()
                 ?: listOf(pa, pa + V2(.5f, 0f))
             if (was == l.tracks[i].pts) null else resample(was)
         }
-        for ((key, p) in old) if (key !in keys && (key.second to key.first) !in keys) ghosts += Ghost(p, LINE_COLORS[l.id], clock)
+        for ((key, p) in old) if (key !in keys && (key.second to key.first) !in keys && key != pulled) ghosts += Ghost(p, LINE_COLORS[l.id], clock)
         return Skin(l.tracks, keys, from, from.mapIndexed { i, f -> f?.let { resample(l.tracks[i].pts) } }, fresh, clock).also { skins[l.id] = it }
     }
+    /** Troncon que le doigt ecarte. */
+    private var pulled: Pair<Int, Int>? = null
+    private fun held(l: Line, key: Pair<Int, Int>) = (drag as? Drag.Seg)?.let { it.line == l.id && (it.a to it.b == key || it.b to it.a == key) } ?: false
+
+    /** Troncon lache : il revient en place comme une corde. */
+    private fun snap(s: Sim, g: Drag.Seg) {
+        val l = s.line(g.line) ?: return
+        val k = skins[l.id]?.takeIf { it.src === l.tracks } ?: return
+        if (sketched.size < 2) return
+        val pts = sketched[0] + sketched[1].reversed()
+        val from = k.keys.mapIndexed { i, key -> resample(if (key == g.a to g.b) pts else if (key == g.b to g.a) pts.reversed() else shown(k, i)) }
+        skins[l.id] = Skin(k.src, k.keys, from, k.src.map { resample(it.pts) }, k.fresh.map { false }, clock)
+    }
+
     private fun shown(k: Skin, i: Int): List<V2> {
         val a = k.from[i]; val x = (clock - k.t0) / .34f
         if (a == null || x >= 1f) return k.src[i].pts
@@ -277,7 +397,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         for (l in s.state.network) {
             val k = skin(s, l)
             stroke.color = tint(l.id)
-            for (i in k.keys.indices) band(c, shown(k, i), LINE_W)
+            for (i in k.keys.indices) if (held(l, k.keys[i])) { stroke.color = alpha(tint(l.id), .3f); band(c, shown(k, i), LINE_W * .5f); stroke.color = tint(l.id) }
+                else band(c, shown(k, i), LINE_W * (1f + .55f * swell[l.id]))
             // Une onde parcourt le troncon neuf.
             val x = (clock - k.t0 - .08f) / .42f
             if (x in 0f..1f) for (i in k.keys.indices) if (k.fresh[i]) {
@@ -289,7 +410,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     }
 
     private fun seat(s: Sim, t: Tram, i: Int): V2 {
-        val (p, d) = s.car(t, i / Tram.SEATS)
+        val (p, d) = carAt(s, t, i / Tram.SEATS)
         val j = i % Tram.SEATS
         return p + d * (11f - (j / 2) * 11f) + d.perp() * (if (j % 2 == 0) -4.9f else 4.9f)
     }
@@ -336,6 +457,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             val a = s.station(if (end) l.stops.last() else l.stops.first()).pos
             // Le terminus pivote autour de sa station quand la ligne change.
             val key = l.id * 2 + if (end) 1 else 0
+            // Le bout tenu par le doigt porte lui-meme sa barre.
+            if ((drag as? Drag.End)?.let { it.line == l.id && it.end == end } == true || retracts.any { it.grip == key }) { grips[key] = a; return@let }
             val h = (grips[key] ?: a).let { g -> val k = min(1f, frame * 16f); V2(lerp(g.x, goal.x, k), lerp(g.y, goal.y, k)) }
             grips[key] = h
             // Terminus : la voie se termine par une barre en travers.
@@ -345,17 +468,21 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     }
 
     /** La station est sa forme, en aplat, detachee des voies par un lisere. */
+    private val halos = HashMap<Int, Float>()
     private fun drawStation(c: Canvas, st: Station) {
         val k = size(st)
         if (k <= 0f) return
         val u = cam.scale
-        val r = (if (st.hub) 25f else 22f) * k * u
+        val w = (if (st.hub) spring((clock - hubAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .45f) else 0f)
+        val r = (22f + 3f * w) * (1f + .16f * (glow[st.id] ?: 0f)) * k * u
         val px = x(st.pos); val py = y(st.pos)
         shape(st.kind, px, py, r)
-        if (st.hub || hover == st.id) {
-            stroke.color = ground; stroke.strokeWidth = 24f * u; c.drawPath(path, stroke)
-            stroke.color = ink; stroke.strokeWidth = 18f * u; c.drawPath(path, stroke)
-            stroke.color = ground; stroke.strokeWidth = 11f * u; c.drawPath(path, stroke)
+        val halo = max(w, halos.getOrDefault(st.id, 0f).let { it + ((if (hover == st.id) 1f else 0f) - it) * min(1f, frame * 18f) }.also { halos[st.id] = it })
+        if (halo > .02f) {
+            // L'anneau sort de la forme.
+            stroke.color = ground; stroke.strokeWidth = max(9f, 24f * halo) * u; c.drawPath(path, stroke)
+            stroke.color = ink; stroke.strokeWidth = 18f * halo * u; c.drawPath(path, stroke)
+            stroke.color = ground; stroke.strokeWidth = (9f + 2f * halo) * u; c.drawPath(path, stroke)
         } else { stroke.color = ground; stroke.strokeWidth = 9f * u; c.drawPath(path, stroke) }
         // Angles a peine adoucis, comme le reste du plan.
         stroke.color = ink; stroke.strokeWidth = 3f * u; c.drawPath(path, stroke)
@@ -378,14 +505,16 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         c.translate(x(p), y(p))
         val e = cam.turn(d)
         c.rotate(Math.toDegrees(atan2(e.y, e.x).toDouble()).toFloat())
-        val born = cars.getOrPut(t.id) { clock }
+        val born = cars.getOrPut(t.id * 8 + k) { if (clock - opened < .1f) -9f else clock }
         val g = spring((clock - born) / .4f).let { if (clock - born > .4f) 1f else it }
         c.scale(g, g)
         fun box(a: Float, b: Float, r: Float, q: Paint) = c.drawRoundRect(-a * u, -b * u, a * u, b * u, r * u, r * u, q)
+        // Tram souleve : il ne reste que sa place sur la voie.
+        val gone = dragTram == t.id && moved
         fill.color = ground; box(20f, 12f, 6f, fill)
-        fill.color = mix(tint(t.line), INK, .14f); box(18.5f, 10.5f, 4.5f, fill)
-        if (dragTram == t.id) { stroke.color = ink; stroke.strokeWidth = 2.5f * dp; box(23f, 15f, 7f, stroke) }
+        fill.color = mix(tint(t.line), INK, .14f).let { if (gone) alpha(it, .3f) else it }; box(18.5f, 10.5f, 4.5f, fill)
         c.restore()
+        if (gone) return
         for (i in 0 until Tram.SEATS) {
             val j = k * Tram.SEATS + i
             val r = t.riders.getOrNull(j) ?: break
@@ -441,26 +570,95 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         for (i in 0 until n) if (r(i) > 0f) glyph(c, st.waiting[i], at[i].x, at[i].y, r(i), ink)
     }
 
+    /** Trait tenu : il suit le doigt sans retard au bout, et passe en douceur d'un coude a l'autre. */
+    private fun follow(arm: Int, key: Any, target: List<V2>, first: List<V2>? = null): List<V2> {
+        val goal = resample(if (target.size < 2) listOf(target[0], target[0] + V2(.5f, 0f)) else target)
+        val old = if (liveKey[arm] == key) live[arm] else first?.let { resample(it) }
+        val k = min(1f, frame * 20f)
+        val now = if (old == null) goal else List(goal.size) { val w = it / (goal.size - 1f); val e = k + (1 - k) * w * w * w; V2(lerp(old[it].x, goal[it].x, e), lerp(old[it].y, goal[it].y, e)) }
+        live[arm] = now; liveKey[arm] = key
+        return now
+    }
+    /** Barre de terminus au bout d'un trait. */
+    private fun bar(c: Canvas, p: List<V2>) {
+        val t = Track(p)
+        if (t.length < 26f) return
+        val n = (p.last() - t.at(t.length - 6f)).unit().perp() * 12f
+        band(c, listOf(p.last() + n, p.last() - n), LINE_W)
+    }
+
     private fun drawDrag(c: Canvas, s: Sim) {
         slides.removeAll { clock - it.t0 > .3f }
+        retracts.removeAll { clock - it.t0 > .22f }
+        for (r in retracts) {
+            val x = (clock - r.t0) / .22f
+            val t = Track(r.pts); val m = t.length * (1f - x * x)
+            val p = (0..24).map { t.at(m * it / 24f) }
+            stroke.color = r.color; band(c, p, LINE_W); bar(c, p)
+        }
         val g = drag
-        if (g !is Drag.New && g !is Drag.End && g !is Drag.Seg) sketched = null
-        if (g == null) return
+        if (g !is Drag.New && g !is Drag.End && g !is Drag.Seg) { sketched = emptyList(); sketchOf = null; pulled = null; liveKey.fill(null); return }
         val f = finger
         when (g) {
             is Drag.New -> {
-                stroke.color = LINE_COLORS[picked.takeIf { it >= 0 && s.line(it) == null } ?: s.lineFree() ?: return]
-                band(c, s.sketch(g.from, null, true, f).also { sketched = it }, LINE_W)
+                val col = LINE_COLORS[picked.takeIf { it >= 0 && s.line(it) == null } ?: s.lineFree() ?: return]
+                stroke.color = col
+                sketched = listOf(follow(0, g.from, s.sketch(g.from, null, true, f)))
+                band(c, sketched[0], LINE_W); bar(c, sketched[0])
             }
             is Drag.End -> s.line(g.line)?.takeIf { !it.loop }?.let { l ->
                 stroke.color = LINE_COLORS[l.id]
-                band(c, s.sketch(if (g.end) l.stops.last() else l.stops.first(), l, g.end, f).also { sketched = it }, LINE_W)
+                val a = if (g.end) l.stops.last() else l.stops.first()
+                sketched = listOf(follow(0, a, s.sketch(a, l, g.end, f)))
+                band(c, sketched[0], LINE_W); bar(c, sketched[0])
             }
             is Drag.Seg -> s.line(g.line)?.let { l ->
                 stroke.color = LINE_COLORS[l.id]
-                band(c, s.sketch(g.a, null, true, f) + s.sketch(g.b, null, true, f).reversed(), LINE_W)
+                // Au premier contact, les deux brins sont les deux moities du troncon.
+                var one: List<V2>? = null; var two: List<V2>? = null
+                val i = (0 until l.segments).firstOrNull { l.stops[it] == g.a && l.stops[(it + 1) % l.stops.size] == g.b }
+                if (liveKey[1] == null && i != null) {
+                    val t = l.tracks[i]
+                    val m = (0..60).minBy { t.at(t.length * it / 60f).dist(f) } / 60f * t.length
+                    one = (0..30).map { t.at(m * it / 30f) }
+                    two = (0..30).map { t.at(t.length - (t.length - m) * it / 30f) }
+                }
+                sketched = listOf(follow(0, g.a, s.sketch(g.a, null, true, f), one), follow(1, g.b, s.sketch(g.b, null, true, f), two))
+                pulled = g.a to g.b
+                band(c, sketched[0] + sketched[1].reversed(), LINE_W)
             }
             else -> Unit
+        }
+        sketchOf = g
+    }
+
+    /** Le geste s'arrete : ce qui n'est pas pose retourne d'ou il vient. */
+    private fun release(s: Sim) {
+        val g = drag ?: return
+        if (g !== sketchOf || sketched.isEmpty()) return
+        val p = sketched[0]
+        when (g) {
+            is Drag.New -> if (Track(p).length > 30f) { s.lineFree()?.let { free -> retracts += Retract(p, LINE_COLORS[picked.takeIf { it >= 0 && s.line(it) == null } ?: free], -1, clock) }; s.events += Event.Back }
+            is Drag.End -> if (s.line(g.line)?.loop == false && Track(p).length > 30f) { retracts += Retract(p, LINE_COLORS[g.line], g.line * 2 + if (g.end) 1 else 0, clock); s.events += Event.Back }
+            is Drag.Seg -> { snap(s, g); s.events += Event.Back }
+            else -> Unit
+        }
+    }
+
+    /** Tram souleve de sa voie. */
+    private fun drawHeld(c: Canvas, s: Sim) {
+        val t = (drag as? Drag.Car)?.let { g -> s.state.fleet.firstOrNull { it.id == g.id } } ?: return
+        if (!moved) return
+        val u = cam.scale * heldK
+        val col = aim(s)?.id ?: t.line
+        c.save(); c.translate(heldX, heldY); c.rotate(Math.toDegrees(heldA.toDouble()).toFloat())
+        fill.color = ground; c.drawRoundRect(-21f * u, -13f * u, 21f * u, 13f * u, 6f * u, 6f * u, fill)
+        fill.color = mix(LINE_COLORS[col], INK, .14f); c.drawRoundRect(-18.5f * u, -10.5f * u, 18.5f * u, 10.5f * u, 4.5f * u, 4.5f * u, fill)
+        c.restore()
+        val co = cos(heldA); val si = sin(heldA)
+        for (j in 0 until min(Tram.SEATS, t.riders.size)) {
+            val a = (11f - (j / 2) * 11f) * u; val b = (if (j % 2 == 0) -4.9f else 4.9f) * u
+            glyph(c, t.riders[j], heldX + a * co - b * si, heldY + a * si + b * co, 4.4f * u, -1)
         }
     }
 
@@ -492,6 +690,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         // Temps et menu.
         for (i in 0..3) {
             val bx = button(i)
+            val z = 1f - .16f * bounce(clock - tapAt[i])
+            c.save(); c.scale(z, z, bx, 40 * dp)
             val on = i < 3 && speed == i
             if (i < 3) lit[i] += ((if (on) 1f else 0f) - lit[i]) * min(1f, frame * 14f)
             val a = if (i < 3) lit[i] else 0f
@@ -506,6 +706,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
                 2 -> { tri(bx - q * .7f); tri(bx + q * .7f) }
                 3 -> for (k in -1..1) c.drawRect(bx - q, y0 + k * q * .8f - dp, bx + q, y0 + k * q * .8f + dp, fill)
             }
+            c.restore()
         }
 
         // Legende : une rangee de pastilles, les lignes puis la reserve.
@@ -527,47 +728,71 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
                 val col = LINE_COLORS[it.line]
                 // Pastille pleine : ligne en service. Anneau : couleur libre.
                 used[it.line] += ((if (s.line(it.line) != null) 1f else 0f) - used[it.line]) * min(1f, frame * 12f)
-                fill.color = col; c.drawCircle(it.x, it.y, 15 * dp, fill)
-                if (used[it.line] < .98f) { fill.color = ground; c.drawCircle(it.x, it.y, 11 * dp * (1f - used[it.line]), fill) }
-                if (picked == it.line) { stroke.color = ink; stroke.strokeWidth = 2.5f * dp; c.drawCircle(it.x, it.y, 19.5f * dp, stroke) }
+                // Couleur nouvelle : le point grandit et prend sa teinte.
+                owned[it.line] += (1f - owned[it.line]) * min(1f, frame * 7f)
+                val o = owned[it.line]
+                val h0 = holdPart(it.line)
+                val z = dp * lerp(5f, 15f, o) * (1f + .2f * bounce(clock - lineTap[it.line])) * (1f - .18f * h0)
+                fill.color = mix(disc, col, o); c.drawCircle(it.x, it.y, z, fill)
+                if (used[it.line] < .98f) { fill.color = ground; c.drawCircle(it.x, it.y, z * .733f * o * (1f - used[it.line]), fill) }
+                chosen[it.line] += ((if (picked == it.line) 1f else 0f) - chosen[it.line]) * min(1f, frame * 16f)
+                val q = chosen[it.line]
+                if (q > .02f) { stroke.color = alpha(ink, q); stroke.strokeWidth = 2.5f * dp; c.drawCircle(it.x, it.y, lerp(13f, 19.5f, q) * dp, stroke) }
                 val h = holdPart(it.line)
                 if (h > .2f) {
                     stroke.color = ink; stroke.strokeWidth = 3 * dp
                     c.drawArc(it.x - 20 * dp, it.y - 20 * dp, it.x + 20 * dp, it.y + 20 * dp, -90f, 360 * h, false, stroke)
-                    label(c, s, "Maintenir pour supprimer la ligne", it.x, it.y - 40 * dp)
+                    label(c, "Maintenir pour supprimer la ligne", it.x, it.y - 40 * dp, ((h - .2f) * 6f).coerceAtMost(1f))
                 }
             } else {
                 val n = when (it.kind) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); else -> s.bridgesFree() }
                 // Un materiel jamais recu n'est encore qu'un point.
                 if (it.kind == Gift.WAGON && g.wagons == 0 || it.kind == Gift.POLE && g.hubs == 0) { fill.color = disc; c.drawCircle(it.x, it.y, 5 * dp, fill); continue }
-                val z = 1f + .16f * bounce(clock - gifted)
+                val b = when (it.kind) { Gift.TRAM -> 0; Gift.WAGON -> 1; Gift.POLE -> 2; else -> 3 }
+                if (stock[b] != n) { if (stock[b] >= 0) stockAt[b] = clock; stock[b] = n }
+                val z = 1f + .16f * bounce(clock - gifted) + .14f * bounce(clock - stockAt[b])
                 fill.color = disc; c.drawCircle(it.x, it.y, 19 * dp * z, fill)
                 icon(c, it.kind, it.x, it.y, if (n > 0) ink else mix(disc, ink, .3f), z)
                 if (n > 0) {
-                    fill.color = ink; c.drawCircle(it.x + 14 * dp, it.y - 14 * dp, 8.5f * dp, fill)
+                    fill.color = ink; c.drawCircle(it.x + 14 * dp, it.y - 14 * dp, 8.5f * dp * (1f + .4f * bounce(clock - stockAt[b])), fill)
                     text.textAlign = Paint.Align.CENTER; text.textSize = 11 * dp; text.color = ground
                     c.drawText(n.toString(), it.x + 14 * dp, it.y - 10 * dp, text)
                 }
             }
         }
-        (drag as? Drag.Item)?.let { icon(c, it.kind, touchX, touchY - 30 * dp, ink, 1.7f) }
+        flies.removeAll { clock - it.t0 > .32f }
+        for (f in flies) chip(f.kind)?.let { to ->
+            val e = ((clock - f.t0) / .32f).let { it * it * (3 - 2 * it) }
+            icon(c, f.kind, lerp(f.x, to.x, e), lerp(f.y, to.y, e), f.color, lerp(1.5f, 1f, e))
+        }
+        (drag as? Drag.Item)?.let {
+            c.save(); c.translate(heldX, heldY); c.rotate(Math.toDegrees(heldA.toDouble()).toFloat())
+            val a = aim(s)
+            icon(c, it.kind, 0f, 0f, if (a != null) mix(LINE_COLORS[a.id], INK, .14f) else ink, heldK)
+            c.restore()
+        }
 
         val lesson = lesson(s)
-        if (clock - noticeAt < 2.2f) label(c, s, notice, width / 2f, height - dock - 20 * dp)
-        else if (lesson != null) label(c, s, lesson, width / 2f, height - dock - 20 * dp)
+        // Un message sort avant que le suivant entre ; un refus secoue la tete.
+        val want = if (clock - noticeAt < 2.2f) notice else lesson ?: ""
+        if (tip != want && (tipA < .05f || want == notice && notice.isNotEmpty())) tip = want
+        tipA += ((if (tip == want && want.isNotEmpty()) 1f else 0f) - tipA) * min(1f, frame * 14f)
+        val since = clock - noticeAt
+        val shake = if (tip == notice && since < .6f) 7 * dp * sin(since * 46f) * exp(-since * 7f) else 0f
+        if (tip.isNotEmpty() && tipA > .03f) label(c, tip, width / 2f, height - dock - 20 * dp + (1f - tipA) * 14 * dp, tipA, shake)
     }
 
     private fun button(i: Int) = width - side - (3 - i) * 46 * dp - 19 * dp
 
-    private fun label(c: Canvas, s: Sim, t: String, cx: Float, cy: Float) {
+    private fun label(c: Canvas, t: String, cx: Float, cy: Float, a: Float = 1f, dx: Float = 0f) {
         text.textSize = 14 * dp; text.textAlign = Paint.Align.CENTER
         val room = width - 44 * dp
         text.measureText(t).let { if (it > room) text.textSize *= room / it }
         val w = text.measureText(t) / 2 + 14 * dp
-        val x0 = cx.coerceIn(w + 8 * dp, width - w - 8 * dp)
-        fill.color = ink
+        val x0 = cx.coerceIn(w + 8 * dp, max(w + 8 * dp, width - w - 8 * dp)) + dx
+        fill.color = alpha(ink, a)
         c.drawRoundRect(x0 - w, cy - 17 * dp, x0 + w, cy + 13 * dp, 15 * dp, 15 * dp, fill)
-        text.color = ground
+        text.color = alpha(ground, a)
         c.drawText(t, x0, cy + 3 * dp, text)
     }
 
@@ -663,13 +888,13 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
                     move(s, e.getX(stylus), e.getY(stylus))
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (mine) up(s, e.getX(stylus), e.getY(stylus))
-                MotionEvent.ACTION_CANCEL -> cancel()
+                MotionEvent.ACTION_CANCEL -> { giveBack(); cancel() }
             }
             return true
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { pen = false; gesture = null; down(s, e.x, e.y, false) }
-            MotionEvent.ACTION_POINTER_DOWN -> { cancel(); if (e.pointerCount == 2) gesture = Gesture(e) }
+            MotionEvent.ACTION_POINTER_DOWN -> { giveBack(); cancel(); if (e.pointerCount == 2) gesture = Gesture(e) }
             MotionEvent.ACTION_MOVE -> {
                 val g = gesture
                 if (g != null) { if (e.pointerCount >= 2) twoFingers(g, e) }
@@ -677,18 +902,29 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             }
             MotionEvent.ACTION_POINTER_UP -> Unit
             MotionEvent.ACTION_UP -> { if (gesture == null) up(s, e.x, e.y); gesture = null }
-            MotionEvent.ACTION_CANCEL -> { cancel(); gesture = null }
+            MotionEvent.ACTION_CANCEL -> { giveBack(); cancel(); gesture = null }
         }
         return true
     }
 
-    private fun cancel() { drag = null; over = -1; hover = -1 }
+    private fun cancel() { sim?.let(::release); drag = null; over = -1; hover = -1 }
+
+    /** Geste interrompu : l'objet tenu rentre seul. */
+    private fun giveBack() {
+        when (val g = drag) {
+            is Drag.Item -> flies += Fly(g.kind, heldX, heldY, ink, clock)
+            is Drag.Car -> if (moved) sim?.state?.fleet?.firstOrNull { it.id == g.id }?.let(::land)
+            else -> Unit
+        }
+    }
 
     private fun down(s: Sim, px: Float, py: Float, erase: Boolean) {
+        downX = px; downY = py; moved = false; velX = 0f; velY = 0f
         touchX = px; touchY = py; over = -1; hover = -1
         val p = cam.world(px, py); finger = p
         for (i in 0..3) if (hypot(px - button(i), py - 40 * dp) < 23 * dp) {
             if (i < 3) speed = i else onMenu()
+            tapAt[i] = clock; s.events += Event.Tap(i)
             buzz(HapticFeedbackConstants.CLOCK_TICK)
             drag = Drag.Hud
             return
@@ -699,6 +935,11 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
                 it.kind == null -> Drag.Hold(it.line, clock)
                 it.kind == Gift.TRAM && s.tramsFree() > 0 || it.kind == Gift.WAGON && s.wagonsFree() > 0 || it.kind == Gift.POLE && s.hubsFree() > 0 -> Drag.Item(it.kind)
                 else -> Drag.Hud
+            }
+            when (drag) {
+                is Drag.Hold -> { lineTap[it.line] = clock; s.events += Event.Tap(it.line) }
+                is Drag.Item -> { heldX = it.x; heldY = it.y; heldK = 1f; heldA = 0f; s.events += Event.Grab(WORLD_W / 2) }
+                else -> Unit
             }
             return
         }
@@ -711,16 +952,25 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         val st = near(s, p, r)
         if (bestEnd != null && (st == null || st.pos.dist(p) > bestD)) {
             drag = bestEnd
+            s.events += Event.Grab(p.x)
             over = s.line(bestEnd!!.line)!!.let { if (bestEnd!!.end) it.stops.last() else it.stops.first() }
             return
         }
         if (st != null) {
             if (s.lineFree() == null) { notice = "Toutes les lignes sont utilisées"; noticeAt = clock; drag = Drag.Hud; return }
             drag = Drag.New(st.id); over = st.id
+            hit(st.id, clock, .12f); s.events += Event.Grab(st.x)
             buzz(HapticFeedbackConstants.CLOCK_TICK)
             return
         }
-        s.state.fleet.minByOrNull { s.car(it, 0).first.dist(p) }?.takeIf { s.car(it, 0).first.dist(p) < r * .7f }?.let { drag = Drag.Car(it.id); return }
+        s.state.fleet.minByOrNull { s.car(it, 0).first.dist(p) }?.takeIf { s.car(it, 0).first.dist(p) < r * .7f }?.let {
+            drag = Drag.Car(it.id)
+            val (q, d) = carAt(s, it, 0)
+            heldX = x(q); heldY = y(q); heldK = 1f
+            heldA = cam.turn(d).let { e -> atan2(e.y, e.x) }
+            s.events += Event.Grab(p.x)
+            return
+        }
         var seg: Drag.Seg? = null
         var segD = r * .75f
         for (l in s.state.network) l.tracks.forEachIndexed { i, t ->
@@ -728,10 +978,12 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             if (d < segD) { segD = d; seg = Drag.Seg(l.id, l.stops[i], l.stops[(i + 1) % l.stops.size]) }
         }
         drag = seg ?: Drag.Pan
+        if (seg != null) s.events += Event.Grab(p.x)
     }
 
     private fun move(s: Sim, px: Float, py: Float) {
         val g = drag ?: return
+        if (hypot(px - downX, py - downY) > 10 * dp) moved = true
         val p = cam.world(px, py)
         when (g) {
             Drag.Pan -> {
@@ -753,19 +1005,20 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
                 val list = if (g.end) l.stops else l.stops.reversed()
                 if (!l.loop && list.size >= 2 && id == list[list.size - 2]) {
                     // Revenir en arriere enleve le dernier arret.
+                    hit(list.last(), clock, -.2f)
                     s.remove(l, list.last())
                     if (s.line(g.line) == null) drag = Drag.New(id)
                 } else s.extend(l, g.end, id)
             }
             is Drag.Seg -> if (entered) s.line(g.line)?.let { l ->
                 if (id == g.a || id == g.b) {
-                    if (l.stops.size > 2) { s.remove(l, id); drag = Drag.Hud }
+                    if (l.stops.size > 2) { hit(id, clock, -.2f); s.remove(l, id); drag = Drag.Hud }
                 } else {
                     val i = (0 until l.segments).firstOrNull { l.stops[it] == g.a && l.stops[(it + 1) % l.stops.size] == g.b }
                     if (i != null && s.insert(l, i, id)) drag = Drag.Seg(l.id, id, g.b)
                 }
             }
-            Drag.Erase -> if (entered) s.state.network.lastOrNull { id in it.stops }?.let { s.remove(it, id) }
+            Drag.Erase -> if (entered) s.state.network.lastOrNull { id in it.stops }?.let { hit(id, clock, -.2f); s.remove(it, id) }
             is Drag.Item -> hover = if (g.kind == Gift.POLE) id else -1
             else -> Unit
         }
@@ -778,26 +1031,33 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     private fun up(s: Sim, px: Float, py: Float) {
         val g = drag
         // L'icone flotte au-dessus du doigt : c'est elle qui vise.
-        val p = if (g is Drag.Item) cam.world(px, py - 30 * dp) else cam.world(px, py)
+        val p = if (g is Drag.Item || g is Drag.Car) cam.world(px, py - lift()) else cam.world(px, py)
+        var placed = false
+        fun put(at: V2) { placed = true; s.events += Event.Placed(at.x); buzz(HapticFeedbackConstants.CONFIRM) }
         fun closest(l: Line) = l.stops.minBy { s.station(it).pos.dist(p) }
         when (g) {
             is Drag.Item -> when (g.kind) {
-                Gift.TRAM -> nearestLine(s, p)?.let { if (s.addTram(it.id, closest(it)) != null) buzz(HapticFeedbackConstants.CONFIRM) }
+                Gift.TRAM -> nearestLine(s, p)?.let { l -> s.addTram(l.id, closest(l))?.let { land(it); cars[it.id * 8] = -9f; put(p) } }
                 Gift.WAGON -> (s.state.fleet.minByOrNull { s.car(it, 0).first.dist(p) }?.takeIf { s.car(it, 0).first.dist(p) < reach() * 1.6f }
                     ?: nearestLine(s, p)?.let { l -> s.state.fleet.filter { it.line == l.id }.minByOrNull { it.wagons } })
-                    ?.let { if (s.addWagon(it)) buzz(HapticFeedbackConstants.CONFIRM) }
-                Gift.POLE -> (near(s, p, reach() * 1.4f) ?: near(s, cam.world(px, py), reach()))?.let { if (s.addHub(it)) buzz(HapticFeedbackConstants.CONFIRM) }
+                    ?.let { if (s.addWagon(it)) put(p) }
+                Gift.POLE -> (near(s, p, reach() * 1.4f) ?: near(s, cam.world(px, py), reach()))?.let { if (s.addHub(it)) { hit(it.id, clock, .25f); rings += Ring(it.pos, clock, 0, 70f); put(p) } }
                 else -> Unit
-            }
+            }.also { if (!placed) { flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
             is Drag.Hold -> { picked = if (picked == g.line) -1 else g.line; buzz(HapticFeedbackConstants.CLOCK_TICK) }
-            is Drag.Car -> s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->
+            is Drag.Car -> if (moved) s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->
                 val l = nearestLine(s, p)
-                if (py > height - dock) s.recall(t)
+                if (py > height - dock) { poses[t.id] = cam.world(heldX, heldY); s.recall(t); s.events += Event.Back }
                 else if (l != null && l.id != t.line) {
                     val w = t.wagons
                     s.recall(t)
-                    s.addTram(l.id, closest(l))?.wagons = w
-                }
+                    s.addTram(l.id, closest(l))?.let { n ->
+                        n.wagons = w
+                        for (k in 0..w) cars[n.id * 8 + k] = -9f
+                        poses.remove(t.id); raws.remove(t.id)
+                        land(n); put(p)
+                    }
+                } else { land(t); s.events += Event.Back }
             }
             else -> Unit
         }
