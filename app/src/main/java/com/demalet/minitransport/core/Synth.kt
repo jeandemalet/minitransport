@@ -219,6 +219,19 @@ class Conductor(private val synth: Synth) {
                 // Boucle fermee : une note par arret, le long de la ligne.
                 if (e.loop) for (i in 1..min(8, e.count)) synth.play(Timbre.CORDE, tone(e.count + i) + 12, .15f, delay = i * GRID / 2)
             }
+            is Event.BusStop -> {
+                val d = grid(GRID / 2)
+                synth.play(Timbre.BOIS, tone(2), .12f, pan(e.x), d)
+                return d
+            }
+            // Deux coups de klaxon feutres.
+            is Event.BusCalled -> for (i in 0..1) synth.play(Timbre.FEUTRE, tone(3) + 12, .15f, pan(e.x), i * .11f)
+            is Event.TakeOff -> {
+                val d = grid()
+                for (i in 0..3) synth.play(Timbre.SOUFFLE, tone(i) + 12, .07f, pan(e.x), d + i * GRID / 2)
+                return d
+            }
+            is Event.Unlocked -> for (i in 0..7) synth.play(Timbre.VERRE, tone(i) + 12, .12f, delay = i * GRID / 2)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)
             is Event.Grab -> synth.play(Timbre.BOIS, tone(0) + 24, .06f, pan(e.x))
             is Event.Placed -> {

@@ -90,4 +90,52 @@ class GestureTest {
             }
         }
     }
+
+    /** Bus, metro et aeroport par les vrais gestes. */
+    @Test fun otherModes() {
+        ActivityScenario.launch(MainActivity::class.java).use { sc ->
+            sc.onActivity { a ->
+                val s = Sim("rocval", 5)
+                s.state.stations += Station(900, Place.LOSANGE, 300f, 440f, 0f)
+                s.state.stations += Station(901, Place.ETOILE, 1300f, 440f, 0f)
+                s.state.busStock = 1; s.state.metros = 1; s.state.airports = 2; s.state.lines = 0
+                a.game.start(s)
+                // Toute la carte a l'ecran.
+                s.state.time = Sim.DAY * 9; s.state.day = 9
+            }
+            Thread.sleep(9000)
+            sc.onActivity { a ->
+                val v = a.game
+                v.covered = false; v.speed = 0
+                val s = v.sim!!
+                val dp = v.resources.displayMetrics.density
+                fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
+                @Suppress("UNCHECKED_CAST")
+                fun chip(k: Gift?): Pair<Float, Float> {
+                    val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<Any>
+                    fun f(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o)
+                    val o = list.first { if (k == null) f(it, "kind") == null && f(it, "line") == TRAMS else f(it, "kind") == k }
+                    return f(o, "x") as Float to f(o, "y") as Float
+                }
+                fun above(id: Int) = at(id).let { it.first to it.second + 30 * dp }
+
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.BUS), above(900)))
+                assertEquals("le bus se pose", 900, s.state.buses.single().home)
+                val near = s.state.stations.filter { it.id < 900 && s.road(900, it.id) != null }.first()
+                val q = at(near.id)
+                stroke(v, TOOL_TYPE_FINGER, listOf(q, q))
+                assertEquals("toucher une station appelle le bus", near.id, s.state.buses.single().home)
+
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(null)))
+                stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(901)))
+                assertEquals("le metro se trace", Mode.METRO, s.state.network.single().mode)
+                assertEquals(0, s.bridgesUsed())
+
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.AVION), above(900)))
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(Gift.AVION), above(901)))
+                assertNotNull("les deux aeroports ouvrent la liaison", s.line(AIR))
+            }
+            Thread.sleep(1500)
+        }
+    }
 }

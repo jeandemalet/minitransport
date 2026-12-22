@@ -46,6 +46,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.demalet.minitransport.core.*
 
 private var dark by mutableStateOf(false)
+private val tone get() = Ink
 private val Ink get() = if (dark) Color(0xFFEDF1F8) else Color(0xFF14203F)
 private val Paper get() = if (dark) Color(0xFF141B2E) else Color(0xFFF3F5F9)
 private val Card get() = if (dark) Color(0xFF1F2942) else Color.White
@@ -310,11 +311,25 @@ class MainActivity : ComponentActivity() {
         Sheet(560.dp) {
             Title("Fin du jour ${s.state.day}")
             Spacer(Modifier.height(6.dp))
+            val new = s.state.novelty
+            if (new != null) {
+                // Nouveau moyen de transport : offert, et explique en une phrase.
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.enter(entrance(Conductor.GRID + synth.latency), .8f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(Modifier.size(56.dp)) { gift(new, s, Paper) }
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("Nouveau : ${if (new == Gift.BUS) "le bus" else "le métro"}", fontSize = 18.sp, color = Paper)
+                        Text(if (new == Gift.BUS) "Il roule sans ligne. Touche une station, il accourt la vider." else "Une ligne rapide qui passe sous l'eau, six stations au plus.", fontSize = 14.sp, color = Paper.copy(alpha = .8f))
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
             Text("Un tram rejoint la réserve. Choisis un renfort en plus.")
             Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 s.state.gifts.forEachIndexed { i, g ->
-                    Column(Modifier.enter(entrance(Conductor.GRID * (1 + 2 * i) + synth.latency), .7f).weight(1f).clip(RoundedCornerShape(18.dp)).background(Card)
+                    Column(Modifier.enter(entrance(Conductor.GRID * (1 + 2 * i) + synth.latency), .7f).weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Card)
                         .clickable { s.choose(g); show(Panel.NONE) }.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Canvas(Modifier.size(64.dp)) { gift(g, s) }
                         Spacer(Modifier.height(10.dp))
@@ -325,6 +340,9 @@ class MainActivity : ComponentActivity() {
                             Gift.WAGON -> "Six places de plus"
                             Gift.PONT -> "Pour franchir l'eau"
                             Gift.POLE -> "18 voyageurs peuvent attendre"
+                            Gift.BUS -> "Un de plus à appeler"
+                            Gift.METRO -> "Une seconde ligne sous l'eau"
+                            Gift.AVION -> "Une escale et un avion"
                         }, fontSize = 13.sp, color = Ink.copy(alpha = .7f), textAlign = TextAlign.Center)
                     }
                 }
@@ -332,7 +350,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun DrawScope.gift(g: Gift, s: Sim) = scale(size.width / 64f, Offset.Zero) {
+    private fun DrawScope.gift(g: Gift, s: Sim, Ink: Color = tone) = scale(size.width / 64f, Offset.Zero) {
         val st = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val round = androidx.compose.ui.geometry.CornerRadius(7f)
         when (g) {
@@ -340,6 +358,17 @@ class MainActivity : ComponentActivity() {
             Gift.TRAM -> { drawRoundRect(Ink, Offset(8f, 18f), androidx.compose.ui.geometry.Size(48f, 28f), round) }
             Gift.WAGON -> drawRoundRect(Ink, Offset(8f, 20f), androidx.compose.ui.geometry.Size(48f, 24f), round, style = st)
             Gift.PONT -> { drawLine(Ink, Offset(4f, 24f), Offset(60f, 24f), 5f, StrokeCap.Round); drawArc(Ink, 180f, 180f, false, Offset(14f, 28f), androidx.compose.ui.geometry.Size(36f, 40f), style = st) }
+            Gift.BUS -> drawRoundRect(Ink, Offset(7f, 18f), androidx.compose.ui.geometry.Size(50f, 28f), androidx.compose.ui.geometry.CornerRadius(14f))
+            Gift.METRO -> { val col = Color(LINE_COLORS[TRAMS + (s.state.metros - if (s.state.novelty == g) 1 else 0).coerceIn(0, METROS - 1)]); drawCircle(col, 25f, Offset(32f, 32f), style = st); drawCircle(col, 13f, Offset(32f, 32f), style = st) }
+            Gift.AVION -> drawPath(androidx.compose.ui.graphics.Path().apply {
+                val p = floatArrayOf(20f, 0f, 16f, -3f, 6f, -3.4f, -3f, -18f, -8f, -18f, -4f, -3.4f, -12f, -3f, -16f, -8f, -19f, -8f, -17f, 0f)
+                for (i in 0 until 20) {
+                    val j = if (i < 10) i else 19 - i
+                    val v = V2(p[2 * j], p[2 * j + 1] * if (i < 10) 1f else -1f).rot(-.785f) * 1.35f
+                    if (i == 0) moveTo(32 + v.x, 32 + v.y) else lineTo(32 + v.x, 32 + v.y)
+                }
+                close()
+            }, Ink)
             Gift.POLE -> { drawCircle(Ink, 24f, Offset(32f, 32f), style = st); drawCircle(Ink, 13f, Offset(32f, 32f)) }
         }
     }

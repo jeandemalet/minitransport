@@ -24,6 +24,9 @@ class Store(context: Context) {
     var penOnly: Boolean get() = p.getBoolean("penOnly", false); set(v) = p.edit().putBoolean("penOnly", v).apply()
     var lessons: Int get() = p.getInt("lessons", 0); set(v) = p.edit().putInt("lessons", v).apply()
 
+    /** Moyens de transport deja apprivoises, un bit chacun. */
+    var tips: Int get() = p.getInt("tips", 0); set(v) { if (v != tips) p.edit().putInt("tips", v).apply() }
+
     fun best(city: String) = p.getInt("best_$city", 0)
     fun record(city: String, n: Int) { if (n > best(city)) p.edit().putInt("best_$city", n).apply() }
     /** Somme des records : c'est elle qui ouvre les villes. */

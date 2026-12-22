@@ -14,13 +14,13 @@ class CoreTest {
     private val dt = 1 / 30f
 
     /** Joueur automatique simple : relie tout et place ce qu'il recoit. Passif, il ne trace qu'une ligne au debut. */
-    private class Bot(val s: Sim, val active: Boolean = true) {
+    private class Bot(val s: Sim, val active: Boolean = true, val modes: Boolean = true) {
         val st get() = s.state
 
         fun act() {
             if (st.phase == Phase.CHOICE) {
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
-                val order = listOf(Gift.LIGNE, Gift.TRAM, Gift.WAGON, Gift.POLE, Gift.PONT)
+                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.BUS, Gift.POLE, Gift.PONT)
                 s.choose((if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
                 return
             }
@@ -31,15 +31,33 @@ class CoreTest {
                 }
                 return
             }
-            for (x in st.stations) if (st.network.none { x.id in it.stops }) connect(x)
+            for (x in st.stations) if (st.network.none { x.id in it.stops && it.mode == Mode.TRAM }) connect(x)
+            if (modes) others()
             if (s.lineFree() != null && s.tramsFree() > 0 && st.stations.size >= 5) secondLine()
             fun load(l: Line) = l.stops.sumOf { s.station(it).waiting.size } / (1f + st.fleet.filter { it.line == l.id }.sumOf { 1 + it.wagons })
-            while (s.tramsFree() > 0 && st.network.isNotEmpty()) if (s.addTram(st.network.maxBy { load(it) }.id) == null) break
+            val trams = st.network.filter { it.mode == Mode.TRAM }
+            while (s.tramsFree() > 0 && trams.isNotEmpty()) if (s.addTram(trams.maxBy { load(it) }.id) == null) break
             while (s.wagonsFree() > 0) {
-                val t = st.fleet.filter { it.wagons < 3 }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
+                val t = st.fleet.filter { it.wagons < 3 && it.line < AIR }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
                 s.addWagon(t)
             }
             while (s.hubsFree() > 0) if (!s.addHub(st.stations.filter { !it.hub }.maxBy { it.waiting.size })) break
+        }
+
+        /** Bus la ou ca deborde, metro et avion entre les stations chargees et eloignees. */
+        private fun others() {
+            val full = st.stations.sortedByDescending { it.waiting.size + it.overload * 10 }
+            while (s.busFree() > 0) if (s.addBus(full[0].id) == null) break
+            if (full[0].waiting.size > 6 && st.buses.none { it.home == full[0].id }) s.callBus(full[0].id)
+            s.metroFree()?.let { m ->
+                val picks = full.take(6).toMutableList()
+                val a = picks.removeAt(0); val b = picks.minBy { it.pos.dist(a.pos) }; picks -= b
+                s.open(a.id, b.id, m)?.let { l -> while (picks.isNotEmpty()) { val e = s.station(l.stops.last()).pos; val n = picks.minBy { it.pos.dist(e) }; picks -= n; s.extend(l, true, n.id) } }
+            }
+            if (s.airFree() > 0) {
+                val near = st.stations.filter { it.air }
+                full.firstOrNull { x -> !x.air && (near.isEmpty() && full.any { it.pos.dist(x.pos) > 450f } || near.isNotEmpty() && near.all { it.pos.dist(x.pos) > 420f }) }?.let { s.addAirport(it) }
+            }
         }
 
         private fun secondLine() {
@@ -51,12 +69,12 @@ class CoreTest {
         }
 
         private fun connect(x: Station) {
-            if (s.lineFree() != null && st.network.size < 1 + st.stations.size / 5) {
+            if (s.lineFree() != null && st.network.count { it.mode == Mode.TRAM } < 1 + st.stations.size / 5) {
                 val o = st.stations.filter { it !== x }.sortedBy { it.pos.dist(x.pos) + if (it.kind == x.kind) 200 else 0 }
-                for (b in o.take(3)) if (s.open(b.id, x.id) != null) return
+                for (b in o.take(3)) if (s.open(b.id, x.id, s.lineFree()!!) != null) return
             }
             val opts = ArrayList<Pair<Float, () -> Boolean>>()
-            for (l in st.network) {
+            for (l in st.network) if (l.mode == Mode.TRAM) {
                 val pen = l.stops.size * 9f
                 if (!l.loop) {
                     opts += (x.pos.dist(s.station(l.stops.last()).pos) + pen) to { s.extend(l, true, x.id) }
@@ -72,9 +90,9 @@ class CoreTest {
         }
     }
 
-    private fun play(city: String, seed: Long, active: Boolean, days: Int = 40): Sim {
+    private fun play(city: String, seed: Long, active: Boolean, days: Int = 40, modes: Boolean = true): Sim {
         val s = Sim(city, seed)
-        val b = Bot(s, active)
+        val b = Bot(s, active, modes)
         var n = 0
         while (s.state.phase != Phase.OVER && s.state.day < days) {
             if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
@@ -91,6 +109,8 @@ class CoreTest {
             val lazy = (1L..9).map { play(c.id, it, false) }
             val d = good.map { it.state.day }.sorted()
             val z = lazy.map { it.state.day }.sorted()
+            val old = (1L..9).map { play(c.id, it, true, modes = false).state.day }.sorted()
+            println("MODES ${c.name} sans=$old avec=$d")
             println("BAL ${c.name} actif=$d v=${good.map { it.state.delivered }.sorted()} passif=$z v=${lazy.map { it.state.delivered }.sorted()}")
             if (d[2] < 3) problems += "${c.name} : trop dur au debut"
             if (d[4] < z[4] + 2) problems += "${c.name} : jouer ne paie pas assez"
@@ -136,7 +156,7 @@ class CoreTest {
     @Test fun linesFollowTheGrid() {
         for (seed in 1L..6) {
             val s = play("brisemer", seed, true, 6)
-            for (l in s.state.network) for (t in l.tracks) for (i in 1 until t.pts.size) {
+            for (l in s.state.network) if (l.mode != Mode.AVION) for (t in l.tracks) for (i in 1 until t.pts.size) {
                 val d = t.pts[i] - t.pts[i - 1]
                 if (d.len < 12f) continue
                 val a = Math.toDegrees(atan2(d.y, d.x).toDouble()) / 45
@@ -178,6 +198,62 @@ class CoreTest {
         assertEquals(1, s.bridgesUsed())
     }
 
+    /** Le bus transporte sans aucune ligne, et repond a l'appel. */
+    @Test fun busWorksAlone() {
+        val s = Sim("rocval", 3)
+        s.state.busStock = 1
+        val st = s.state.stations
+        val a = st.first { x -> st.any { it !== x && s.road(x.id, it.id) != null } }
+        val o = st.first { it !== a && s.road(a.id, it.id) != null }
+        val b = s.addBus(a.id)!!
+        assertNull("un seul bus en reserve", s.addBus(a.id))
+        a.waiting.clear(); repeat(4) { a.waiting += o.kind }
+        repeat(1200) { s.step(dt) }
+        assertTrue("le bus livre", s.state.delivered >= 4)
+        assertTrue(s.callBus(o.id))
+        repeat(600) { s.step(dt) }
+        assertEquals(o.id, b.home)
+    }
+
+    @Test fun metroNeedsNoBridge() {
+        val s = Sim("hautelune", 2)
+        s.state.bridges = 0; s.state.metros = 1
+        s.state.stations += Station(900, Place.LOSANGE, 200f, 440f, 0f)
+        s.state.stations += Station(901, Place.ROND, 1400f, 440f, 0f)
+        val trams = s.tramsFree()
+        val l = s.open(900, 901, TRAMS)!!
+        assertEquals(Mode.METRO, l.mode)
+        assertEquals(0, s.bridgesUsed())
+        assertEquals("la rame ne prend pas un tram", trams, s.tramsFree())
+        assertEquals("ni un wagon", 0, s.wagonsFree())
+        s.station(900).waiting += Place.ROND
+        repeat(900) { s.step(dt) }
+        assertTrue(s.state.delivered > 0)
+        s.close(l)
+        assertEquals(trams, s.tramsFree())
+        assertNotNull(s.metroFree())
+    }
+
+    @Test fun airportOpensWithTravellers() {
+        val s = Sim("rocval", 5)
+        val far = Station(901, Place.ETOILE, 1400f, 700f, 0f)
+        s.state.stations += Station(900, Place.LOSANGE, 200f, 300f, 0f)
+        s.state.stations += far
+        s.state.delivered = Sim.AIRPORT_AT - 1
+        val (a, b) = s.state.stations.map { it.id }
+        s.open(a, b)
+        repeat(1200) { s.step(dt) }
+        assertEquals(2, s.state.airports)
+        assertTrue(s.addAirport(s.station(900)))
+        assertFalse("jamais deux fois la meme station", s.addAirport(s.station(900)))
+        assertNull(s.line(AIR))
+        assertTrue(s.addAirport(far))
+        s.station(900).waiting += Place.ETOILE
+        val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state)))
+        repeat(900) { r.step(dt) }
+        assertTrue("l'avion emmene le voyageur", Place.ETOILE !in r.station(900).waiting)
+    }
+
     /** Partie avancee, pour regarder l'affichage sur l'emulateur. */
     @Test fun demoState() {
         val s = Sim("brisemer", 9)
@@ -187,8 +263,17 @@ class CoreTest {
             if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
             s.step(dt)
         }
-        repeat(300) { s.step(dt) }
+        while (s.line(AIR) == null && s.state.phase != Phase.OVER) {
+            if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+            s.step(dt)
+        }
+        repeat(150) { s.step(dt) }
+        // Une fin de journee avec nouveaute, pour regarder ce menu.
+        val g = Sim("rocval", 4)
+        val h = Bot(g)
+        while (g.state.novelty == null) { if (n++ % 45 == 0 || g.state.phase == Phase.CHOICE) h.act(); g.step(dt) }
         File("build").mkdirs()
+        File("build/demo2.json").writeText(Json.encodeToString(g.state))
         File("build/demo.json").writeText(Json.encodeToString(s.state))
     }
 
