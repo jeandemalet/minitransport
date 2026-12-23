@@ -77,9 +77,9 @@ class CoreTest {
             if (!active && st.roads.isNotEmpty()) return
             for (h in st.houses) {
                 val mine = st.shops.filter { it.color == h.color }
-                if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, .5f) }
+                if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, if (st.canal) .15f else .5f) }
             }
-            for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, .5f) }
+            for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, if (st.canal) .15f else .5f) }
             if (s.highwaysFree() > 0) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
             fun knot() = s.net.nodes.filter { s.net.crossing(it) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
             while (s.roundsFree() > 0) if (!s.addRound(knot() ?: break)) break
@@ -411,6 +411,33 @@ class CoreTest {
             assertTrue(s.addPort(a)); assertTrue(s.addPort(b)); assertNotNull(s.line(SEA))
         }
         println("FERRY repris $n fois"); assertTrue(n > 5)
+    }
+
+    @Test fun canalProbe() {
+        for (c in PORTS) {
+            val s = Sim.of(Game.PORT, c.id, 3); val b = Bot(s); var n = 0; val why = HashMap<String, Int>()
+            while (s.state.phase == Phase.PLAY && s.state.time < 80f) { if (n++ % 45 == 0) b.act(); s.step(dt); for (e in s.events) if (e is Event.Refused) why.merge(e.why, 1, Int::plus); s.events.clear() }
+            println("SONDE ${c.name} livre ${s.state.delivered} creuse ${s.state.roads.size}/${s.state.roadStock} ecluses ${s.state.locks.size} $why " + s.state.shops.joinToString { "U${it.pos.x.toInt()},${it.pos.y.toInt()} r${s.basins!!.shore(it.pos)}" } + " " + s.state.houses.joinToString { "M${it.pos.x.toInt()},${it.pos.y.toInt()} r${s.basins!!.shore(it.pos)} l${s.state.shops.minOf { x -> s.net.length(it.cell, x.cell) }.toInt()}" })
+        }
+    }
+
+    /** Jeu de canaux : creuser relie, deux niveaux demandent une ecluse, et une seule peniche passe un sas a la fois. */
+    @Test fun canalsJoinTheWaters() {
+        var sas = 0; var through = 0
+        for (c in PORTS) for (k in 1L..3) {
+            val s = Sim.of(Game.PORT, c.id, k); val b = Bot(s); var n = 0
+            assertTrue("${c.name} : de l'eau", s.net.levels.isNotEmpty())
+            while (s.state.phase != Phase.OVER && s.state.day < 5) {
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                s.step(dt); s.events.clear()
+                assertTrue("reserve d'ecluses", s.locksFree() >= 0); assertTrue("reserve de canaux", s.roadsFree() >= 0)
+                val inside = s.state.cars.filter { !it.stopped && it.i + 1 < it.way.size && s.net.lock(it.way[it.i], it.way[it.i + 1]) }.groupBy { Cell.key(it.way[it.i], it.way[it.i + 1]) }
+                for ((_, l) in inside) { through++; assertTrue("${c.name} $k : deux bateaux dans un sas", l.size == 1) }
+                if (n % 200 == 0) for (e in s.state.roads) { val (x, y) = Cell.ends(e); val i = s.net.levels[x]; val j = s.net.levels[y]; if (i != null && j != null && i != j) assertTrue("niveaux sans ecluse", s.net.lock(x, y) || x in s.net.dead || y in s.net.dead) }
+            }
+            sas += s.state.locks.size
+        }
+        println("CANAUX ecluses $sas, passages $through"); assertTrue(sas > 5 && through > 100)
     }
 
     @Test fun highwayIsFasterAndCrossesWater() {

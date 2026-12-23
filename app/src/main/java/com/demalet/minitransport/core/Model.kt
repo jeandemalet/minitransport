@@ -102,9 +102,10 @@ enum class Gift(val title: String) {
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
-    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo");
+    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo"),
+    /** Jeu de canaux. */ ECLUSE("Écluse");
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
-    val road get() = this in ROUTE..TUNNEL
+    val road get() = this in ROUTE..TUNNEL || this == ECLUSE
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -139,7 +140,9 @@ class GameState(
     var novelty: Gift? = null,
     /** Montagnes (depuis la 3.2), et duree d'un jour quand la partie a ete commencee. */
     val peaks: Boolean = false, var pace: Float = 72f,
-) { val game get() = if (road) Game.ROAD else if (port) Game.PORT else Game.RAIL }
+    /** Jeu de canaux (depuis la 4.0) : le moteur des routes, sur l'eau. Ecluses posees, un nombre par troncon, et reserve. */
+    val canal: Boolean = false, val locks: MutableList<Int> = mutableListOf(), var lockStock: Int = 0,
+) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event

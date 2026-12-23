@@ -28,7 +28,8 @@ class Sim(val state: GameState) {
         }
     }
     // Avant init : la reprise d'une partie s'en sert deja.
-    val net = Roads(state.roads, land, state.highways, state.rounds, state.lights)
+    val basins = if (state.canal) Basins(land) else null
+    val net = Roads(state.roads, land, state.highways, state.rounds, state.lights, basins, state.locks)
     // Avant init : le reseau se reconstruit des la reprise.
     private var blocked: Set<Int> = emptySet()
     private val sea by lazy { Sea(land) }
@@ -42,13 +43,14 @@ class Sim(val state: GameState) {
         state.ships.forEach(::course)
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road, port = port, peaks = true, pace = DAY)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, canal: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road || canal, port = port, canal = canal, peaks = true, pace = DAY)) {
         state.bridges = city.bridges
-        if (road) {
-            state.roadStock = ROADS_START
+        if (road || canal) {
+            state.roadStock = if (canal) CANALS_START else ROADS_START
             // La premiere ville laisse un pont d'avance.
             if (rank == 0f) state.bridges++
             state.tunnels = peaks
+            if (canal) { state.lockStock = if (rank == 0f) 3 else 2; if (free) state.lockStock = 99 }
             if (free) state.run { bridges = 99; roadStock = 900; highwayStock = 12; roundStock = 20; lightStock = 20; tunnels = 99 }
             // Un batiment, deux maisons : la premiere route se devine.
             var n = 0; while (state.shops.isEmpty() && n++ < 40) buildShop(0)
@@ -158,7 +160,7 @@ class Sim(val state: GameState) {
      */
     fun pressure(): Float {
         val d = (state.time / DAY).let { if (state.free) min(it, 3f) else it }
-        val a = if (state.port) lerp(PORT_EASY, PORT_HARD, hard) else if (state.road) lerp(ROAD_EASY, ROAD_HARD, hard) else lerp(RAIL_EASY, RAIL_HARD, hard)
+        val a = if (state.canal) lerp(CANAL_EASY, CANAL_HARD, hard) else if (state.port) lerp(PORT_EASY, PORT_HARD, hard) else if (state.road) lerp(ROAD_EASY, ROAD_HARD, hard) else lerp(RAIL_EASY, RAIL_HARD, hard)
         val climb = lerp(.09f, .14f, hard)
         return a * (1f + climb * d + .006f * d * d)
     }
@@ -239,7 +241,7 @@ class Sim(val state: GameState) {
         val homes = state.houses.count { it.color == s.color }.coerceAtLeast(1)
         // Une seule entree par batiment : au-dela d'un quartier normal, elle sature avant les voitures.
         val each = homes / state.shops.count { it.color == s.color }.toFloat()
-        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / ROUND_TRIP * rush() * if (state.time - s.born < 40f) .6f else 1f
+        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / (if (state.canal) VOYAGE else ROUND_TRIP) * rush() * if (state.time - s.born < 40f) .6f else 1f
     }
 
     // ---------------------------------------------------------------- temps
@@ -277,6 +279,7 @@ class Sim(val state: GameState) {
 
     // ---------------------------------------------------------------- routes et voitures
     fun roadsFree() = state.roadStock - state.roads.size
+    fun locksFree() = state.lockStock - state.locks.size
     fun tunnelsFree() = state.tunnels - net.tunnels
 
     /** Routes d'une maison ou d'un batiment, autoroutes a part : une seule entree chacun. */
@@ -297,6 +300,7 @@ class Sim(val state: GameState) {
     fun addRoad(a: Int, b: Int): Boolean {
         if (!Cell.next(a, b)) return false
         if (net.has(a, b)) return true
+        if (state.canal && net.open(a) && net.open(b) && net.levels[a] == net.levels[b]) return false
         if (a in blocked || b in blocked || crosses(a, b)) return false
         val gone = ArrayList<Int>()
         for (c in listOf(a, b)) if (c in net.dead) for (n in doors(c)) {
@@ -304,18 +308,23 @@ class Sim(val state: GameState) {
             if (state.shops.any { it.cell == c }) { refuse("Une seule entrée par bâtiment"); return false }
             gone += Cell.key(c, n)
         }
-        val third = net.around(a).filter { n -> n !in net.dead && Cell.next(n, a) && Cell.next(n, b) && net.has(n, b) && !net.fast(n, a) && !net.fast(n, b) && Cell.key(a, n) !in gone && Cell.key(b, n) !in gone }
+        val third = net.around(a).filter { n -> n !in net.dead && Cell.next(n, a) && Cell.next(n, b) && !net.natural(n, a) && !net.natural(n, b) && net.has(n, b) && !net.fast(n, a) && !net.fast(n, b) && Cell.key(a, n) !in gone && Cell.key(b, n) !in gone }
         if (third.isNotEmpty()) {
             val n = third.singleOrNull()?.takeIf { a % 64 != b % 64 && a / 64 != b / 64 && net.around(it).size == 2 } ?: return true
             gone += Cell.key(a, n); gone += Cell.key(n, b)
         }
         if (roadsFree() + gone.size <= 0) { refuse("Plus de route en réserve"); return false }
         val before = bridgesUsed(); val dug = net.tunnels
+        state.locks -= gone.toSet()
         for (k in gone) Cell.ends(k).let { (x, y) -> net.drop(x, y) }
+        // Deux plans d'eau de niveaux differents se rejoignent : une ecluse prend place ici.
+        val sas = state.canal && a !in net.dead && b !in net.dead && net.levels[a].let { x -> val y = net.levels[b]; x != null && y != null && x != y }
+        if (sas && locksFree() <= 0) { restore(gone); refuse("Plus d'écluse disponible"); return false }
+        if (sas) state.locks += Cell.key(a, b)
         net.add(a, b)
         val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible"
             else if (idle(a, b)) "Une route mène à un bâtiment" else null
-        if (why != null) { net.drop(a, b); restore(gone); refuse(why); return false }
+        if (why != null) { state.locks -= Cell.key(a, b); net.drop(a, b); restore(gone); refuse(why); return false }
         if (gone.isNotEmpty()) swaps[Cell.key(a, b)] = gone
         return true
     }
@@ -324,18 +333,23 @@ class Sim(val state: GameState) {
         val homes = state.houses.mapTo(HashSet()) { it.cell }; val seen = hashSetOf(a, b); val todo = arrayListOf(a, b); var n = 0
         while (todo.isNotEmpty()) {
             val c = todo.removeAt(todo.size - 1)
+            if (net.open(c)) return false
             if (c in net.dead) { if (c !in homes) return false; n++; continue }
             val near = net.around(c); if (near.size < 2) return false
             for (x in near) if (seen.add(x)) todo += x
         }
         return n > 1
     }
-    private fun restore(l: List<Int>) { for (k in l) Cell.ends(k).let { (x, y) -> if (!net.has(x, y)) net.add(x, y) } }
+    private fun restore(l: List<Int>) { for (k in l) Cell.ends(k).let { (x, y) -> if (!net.has(x, y)) { val i = net.levels[x]; val j = net.levels[y]
+        if (state.canal && x !in net.dead && y !in net.dead && i != null && j != null && i != j) { if (locksFree() <= 0) return@let; state.locks += k }
+        net.add(x, y) } } }
     /** Revient sur un troncon qu'on vient de poser : ce qu'il remplacait reapparait. */
     fun undoRoad(a: Int, b: Int) { dropRoad(a, b); if (!net.has(a, b)) swaps.remove(Cell.key(a, b))?.let(::restore) }
     fun dropRoad(a: Int, b: Int) {
         if (!net.has(a, b)) return
+        if (net.natural(a, b)) return
         val before = bridgesUsed(); val dug = net.tunnels
+        state.locks -= Cell.key(a, b)
         net.drop(a, b)
         // Couper un pont en deux en demanderait un de plus.
         if (bridgesUsed() > state.bridges && bridgesUsed() > before) { net.add(a, b); refuse("Plus de pont disponible") }
@@ -353,7 +367,7 @@ class Sim(val state: GameState) {
                 val n = c + y * 64 + x
                 if (n == c || n % 64 !in 1..39 || n / 64 !in 1..21 || !Cell.next(c, n) || n in blocked) continue
                 if (!net.has(c, n) && (crosses(c, n) || c in net.dead && doors(c).isNotEmpty() || n in net.dead && doors(n).isNotEmpty())) continue
-                val m = l + if (net.has(c, n)) reuse else (if (x != 0 && y != 0) 1.2f else 1f) + (if (land.water(Cell.pos(n), 4f) || land.hill(Cell.pos(n))) 6f else 0f)
+                val m = l + if (net.has(c, n)) reuse else (if (x != 0 && y != 0) 1.2f else 1f) + (if (!state.canal && land.water(Cell.pos(n), 4f) || land.hill(Cell.pos(n))) 6f else 0f) + (if (state.canal && net.levels[c].let { x -> val y = net.levels[n]; x != null && y != null && x != y }) (if (locksFree() > 0) 4f else 60f) else 0f)
                 if (m < (d[n] ?: 1e9f)) { d[n] = m; up[n] = c; q += n to m }
             }
         }
@@ -373,6 +387,7 @@ class Sim(val state: GameState) {
         if (highwaysFree() <= 0) { refuse("Plus d'autoroute en réserve"); return false }
         if (!ramp(a) || !ramp(b)) { refuse("Autoroute : pas de place ici"); return false }
         if (Cell.pos(a).dist(Cell.pos(b)) < HIGHWAY_MIN) { refuse("Autoroute trop courte"); return false }
+        if (net.levels[a].let { x -> val y = net.levels[b]; x != null && y != null && x != y }) { refuse("Pont-canal : même niveau d'eau aux deux bouts"); return false }
         net.addFast(a, b)
         return true
     }
@@ -414,8 +429,10 @@ class Sim(val state: GameState) {
     /** Alerte la plus forte, stations et batiments confondus. */
     fun danger() = max(state.stations.maxOfOrNull { it.overload } ?: 0f, state.shops.maxOfOrNull { it.overload } ?: 0f)
 
+    /** Le jeu de canaux s'ouvre plus large : ses rives sont loin du centre. */
+    private fun scope() = if (state.canal) max(.72f, reveal()) else reveal()
     private fun open(q: V2, margin: Float): Boolean {
-        val r = reveal()
+        val r = scope()
         return q.x in 60f..WORLD_W - 60f && q.y in 70f..WORLD_H - 80f && !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
             abs(q.x - land.center.x) < 780f * r && abs(q.y - land.center.y) < 420f * r && !land.water(q, margin) && !land.hill(q, margin)
     }
@@ -426,7 +443,7 @@ class Sim(val state: GameState) {
     private fun crossed(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> land.water(q) || land.hill(q) } }
 
     private fun buildShop(color: Int): Shop? {
-        val r = reveal()
+        val r = scope()
         var best: Shop? = null; var top = -1e9f
         repeat(140) {
             val c = Cell.of(V2(land.center.x + (rng.nextFloat() * 2 - 1) * 700f * r, land.center.y + (rng.nextFloat() * 2 - 1) * 380f * r))
@@ -435,7 +452,7 @@ class Sim(val state: GameState) {
             if (s.covers.any { !vacant(it) } || state.shops.any { it.body.dist(s.body) < 180f }) return@repeat
             // Loin des autres batiments, avec de la place devant l'entree.
             val gap = state.shops.minOfOrNull { it.body.dist(s.body) } ?: 400f
-            val score = min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f
+            val score = min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f - (basins?.shore(s.pos)?.let { max(0f, it.first - 110f) * 4f } ?: 0f)
             if (score > top) { top = score; best = s }
         }
         return best?.let { b -> Shop(state.nextId++, color, b.cell, b.dir, state.time).also { state.shops += it; mapTown(); events += Event.NewShop(it.id, it.pos.x) } }
@@ -448,10 +465,12 @@ class Sim(val state: GameState) {
             // Souvent pres d'une maison de la meme couleur : un quartier se forme.
             val near = if (kin.isNotEmpty() && rng.nextFloat() < .7f) kin.random(rng).pos else null
             val a = rng.nextFloat() * 6.28f; val shop = shops.random(rng)
-            val c = Cell.of((near ?: shop.pos) + V2(cos(a), sin(a)) * if (near != null) 40f + rng.nextFloat() * 50f else 150f + rng.nextFloat() * 260f)
+            val c = Cell.of((near ?: shop.pos) + V2(cos(a), sin(a)) * if (near != null) 40f + rng.nextFloat() * 50f else if (state.canal) 260f + rng.nextFloat() * 420f else 150f + rng.nextFloat() * 260f)
             if (!vacant(c)) return@repeat
             val q = Cell.pos(c)
-            val score = -abs(q.dist(shop.pos) - 230f) - (if (crossed(q, shop.pos)) lerp(420f, 120f, rank) else 0f) + rng.nextFloat() * 90f
+            // Chantiers au bord de l'eau, souvent sur un autre plan d'eau que l'usine : c'est au joueur de les relier.
+            val score = if (basins != null) { val (d, l) = basins.shore(q); -abs(q.dist(shop.pos) - 400f) * .4f - max(0f, d - 90f) * 4f + (if (l != basins.shore(shop.pos).second) lerp(0f, 200f, hard) else 0f) + rng.nextFloat() * 120f }
+                else -abs(q.dist(shop.pos) - 230f) - (if (crossed(q, shop.pos)) lerp(420f, 120f, rank) else 0f) + rng.nextFloat() * 90f
             if (score > top) { top = score; best = c }
         }
         if (best < 0) return null
@@ -549,15 +568,24 @@ class Sim(val state: GameState) {
     }
 
     private fun roadNight() {
-        state.roadStock += ROADS_DAILY
+        state.roadStock += if (state.canal) CANALS_DAILY else ROADS_DAILY
         // En montagne, un tunnel de plus un soir sur deux.
         if (peaks > 1 && state.day % 2 == 1) state.tunnels++
+        if (state.canal) { canalNight(); return }
         val pool = mutableListOf(Gift.ROUTE, Gift.FEU, Gift.ROND)
         if (land.rivers.isNotEmpty() || land.lakes.isNotEmpty()) pool += Gift.PONT
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 2) pool += Gift.AUTOROUTE
         // Le deuxieme soir ouvre les autoroutes ; ensuite, un ouvrage epuise revient d'abord.
         val first = if (state.day == 2) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
+        state.gifts = listOf(first, (pool - first).random(rng))
+    }
+
+    /** Le premier soir donne une ecluse, le deuxieme un pont-canal ; ensuite, l'ouvrage epuise revient d'abord. */
+    private fun canalNight() {
+        val pool = mutableListOf(Gift.ROUTE, Gift.ROND, Gift.ECLUSE)
+        if (state.day >= 2) pool += Gift.AUTOROUTE
+        val first = if (state.day == 1 || locksFree() <= 0) Gift.ECLUSE else if (state.day == 2) Gift.AUTOROUTE else pool.random(rng)
         state.gifts = listOf(first, (pool - first).random(rng))
     }
 
@@ -627,9 +655,10 @@ class Sim(val state: GameState) {
         Gift.CAMION -> state.routes++
         Gift.GRUE -> state.cranes++
         Gift.CARGO -> Unit
+        Gift.ECLUSE -> state.lockStock += 2
         Gift.TERMINAL -> state.airports++
         Gift.AVION -> state.planes++
-        Gift.ROUTE -> state.roadStock += ROADS
+        Gift.ROUTE -> state.roadStock += if (state.canal) CANALS else ROADS
         Gift.FERRY -> state.ports += if (state.ports == 0) 2 else 1
         Gift.AUTOROUTE -> state.highwayStock++
         Gift.ROND -> state.roundStock++
@@ -1229,6 +1258,10 @@ class Sim(val state: GameState) {
         const val ROAD_HARD = .46f
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
+        /** Jeu de canaux : pression au premier matin, aller-retour d'une peniche. */
+        const val CANAL_EASY = .3f
+        const val CANAL_HARD = .4f
+        const val VOYAGE = 14f
         const val MAX_STATIONS = 30
         /** Port : usines et quais au plus, part des exports, part de la demande qui vient de la mer, jour des gros navires. */
         const val MAX_YARDS = 20
@@ -1239,7 +1272,7 @@ class Sim(val state: GameState) {
         const val PORT_HARD = .76f
         /** Duree d'un conteneur au bout de la grue. */
         const val LIFT = Conductor.GRID * 4
-        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, game == Game.PORT)
+        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, canal = game == Game.PORT)
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val METRO_STOPS = 6
@@ -1269,6 +1302,10 @@ class Sim(val state: GameState) {
         const val ROADS_START = 26
         const val ROADS = 20
         const val ROADS_DAILY = 14
+        /** Troncons de canal : l'eau deja la ne coute rien, il en faut moins que de routes. */
+        const val CANALS_START = 24
+        const val CANALS = 14
+        const val CANALS_DAILY = 10
         private val TURN = floatArrayOf(0f, 1f, 2.6f, 7f, 10f)
         const val CHANGE = 1.6f
         const val INF = 1e6f
