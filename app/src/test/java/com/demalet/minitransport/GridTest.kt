@@ -139,9 +139,6 @@ class GridTest {
         if (mid.take(5).average() < mid.takeLast(5).average() + .7) bad += "la difficulte ne monte pas"
         assertTrue(bad.toString(), bad.isEmpty())
     }
-    @Test fun why() { for (c in listOf("paris", "lyon", "tokyo")) for (seed in 1L..2L) { val s = play(c, seed, true); val st = s.grid!!.state
-        println("MORT $c jour ${"%.2f".format(s.state.time / Sim.DAY)} press ${"%.2f".format(s.pressure())} libres ${s.grid!!.spansFree()} ponts ${s.state.bridges}/${s.grid!!.bridgesUsed()} reserve ${st.spare}")
-        for (n in st.nodes) println("   ${n.id} ${n.kind} ${n.x.toInt()},${n.y.toInt()} ne=${n.born.toInt()} manque=${"%.2f".format(n.lack)} servi=${n.served.map { "%.2f".format(it) }} sortie=${"%.1f".format(n.output)} liens=${st.wires.filter { it.a == n.id || it.b == n.id }.map { "${it.flux.name[0]}${it.other(n.id)}" }}") } }
     /** Parties avancees, pour regarder l'affichage sur l'emulateur. */
     @Test fun demoState() {
         for ((k, id) in listOf("paris" to 3, "bordeaux" to 4, "newyork" to 0).withIndex()) {

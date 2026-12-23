@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (creuser des canaux et des écluses pour que les péniches relient chantiers et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) le **port** (creuser des canaux et des écluses pour que les péniches relient chantiers et usines) et les **réseaux** (porter l'eau et l'électricité). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -28,17 +28,26 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
 - Rives : `Shore` et `PORTS` (`Maps.kt`). Le trafic est celui de `Roads`, avec niveaux et écluses. Dessin : `drawCanals` (`GameView`) et `canals` (`Diorama`, terrain creusé par `Relief.dig`).
 
+## Réseaux
+
+- Deux réseaux qui dépendent l'un de l'autre : une centrale a besoin d'eau, une pompe a besoin de courant. Les quartiers veulent les deux ; un manque trop long fait perdre.
+- Glisser d'un point à l'autre tire un câble ou un tuyau. Le jeu devine lequel d'après ce qui manque (`Mains.guess`, `settle`) ; toucher une pastille de la barre impose le choix, la retoucher passe en coupe.
+- Trois branchements par quartier et par réseau, deux par ouvrage : il faut des boucles et des relais, pas une étoile. Longueur de ligne et ponts sont comptés.
+- Une ligne porte `CAP` ; trop chargée elle chauffe puis saute. La doubler, la soulager, ou toucher la pastille rouge pour la réarmer.
+- Le soleil et le vent varient, la batterie et le château d'eau lissent. Un soir sur deux, la météo du lendemain est annoncée : canicule, froid, grisaille, orage.
+- Les quartiers bien servis grandissent. Moteur : `core/Grid.kt` (débits calculés dix fois par seconde) ; dessin et gestes : `Mains.kt` ; maquette : `stage/Power.kt`. Équilibre : `GridTest.balance`.
+
 ## Parties
 
-- Seize villes et seize ports réels (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et le port.
+- Seize villes et seize ports réels (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes, le port et les réseaux.
 - Trois étoiles par ville et par jeu (`goals`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
 ## Maquette 3D
 
-- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les trois jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
-- Deux doigts : pincer pour zoomer, pivoter pour tourner, glisser côte à côte vers le haut ou le bas pour incliner. Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
+- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les quatre jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
+- Deux doigts : pincer pour zoomer, pivoter pour tourner, monter ou descendre ensemble pour incliner, quelle que soit la façon de poser les doigts, jusqu'à la vue rasante ; la caméra passe au-dessus des montagnes (`Camera.over`). Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
 - `stage/Relief` : le terrain. La carte au centre, le pays autour jusqu'à l'horizon (relief, plages, fleuves prolongés, champs, montagnes), calculé depuis le tirage de la partie. Tout ce qui est posé suit le sol (`Stage.lift`, `Camera.rise`).
 - La journée de jeu fait tourner le soleil : aube, midi, heure dorée, nuit. En thème sombre, la nuit reste. La ville pousse avec les voyageurs transportés.
 - La définition est celle de l'écran ; elle ne baisse d'un cran que si le téléphone ne suit plus (`Stage.pace`).

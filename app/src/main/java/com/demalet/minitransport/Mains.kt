@@ -363,7 +363,7 @@ internal class Mains(private val g: GameView) {
         when (val d = g.drag) {
             is GameView.Drag.Item -> {
                 val at = if (d.kind == Gift.DOUBLE) aim(s, p)?.let { w -> if (s.twin(w)) { twins[w] = g.clock; p } else null } else if (py > g.height - g.dock) null else d.kind.knot?.let { s.build(it, p)?.pos }
-                if (at != null) { s.events += Event.Placed(at.x); g.buzz(HapticFeedbackConstants.CONFIRM) }
+                if (at != null) { g.store.tips = g.store.tips or if (d.kind == Gift.DOUBLE) DOUBLED else BUILT; s.events += Event.Placed(at.x); g.buzz(HapticFeedbackConstants.CONFIRM) }
                 else { g.flies += GameView.Fly(d.kind, g.heldX, g.heldY, g.ink, g.clock); s.events += Event.Back }
             }
             // Lache sur un noeud refuse : on dit ce qui manque.
@@ -389,6 +389,10 @@ internal class Mains(private val g: GameView) {
             if (cutting || settle(s, a, b, guess(s, a)) != f) return g.items.firstOrNull { it.kind == null && it.line == NET + f.ordinal }?.let { GameView.Hint(V2(it.x, it.y), null) }
             return GameView.Hint(g.eye(a.pos), g.eye(b.pos))
         }
+        // Une ligne qui chauffe se double.
+        if (g.store.tips and DOUBLED == 0 && grid.twinsFree() > 0) st.wires.filter { !it.twin && it.heat > .25f }.maxByOrNull { it.heat }?.let { w -> g.chip(Gift.DOUBLE)?.let { return GameView.Hint(V2(it.x, it.y), g.eye(mid(s, w)), Gift.DOUBLE) } }
+        // Le premier ouvrage pose, la main ne revient plus.
+        if (g.store.tips and BUILT != 0) return null
         val k = st.spare.firstOrNull() ?: return null; val gift = KNOTS.first { it.knot == k }; val chip = g.chip(gift) ?: return null
         val at = spotFor(s, k) ?: return null
         return GameView.Hint(V2(chip.x, chip.y), g.eye(at), gift)
@@ -405,6 +409,9 @@ internal class Mains(private val g: GameView) {
     companion object {
         /** Numero des pastilles de reseau dans la barre. */
         const val NET = 900
+        /** Lecons apprises : poser un ouvrage, doubler une ligne. */
+        const val BUILT = 262144
+        const val DOUBLED = 524288
         val KNOTS = listOf(Gift.CENTRALE, Gift.SOLAIRE, Gift.EOLIENNE, Gift.POMPE, Gift.BATTERIE, Gift.RESERVOIR)
     }
 }
