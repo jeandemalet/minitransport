@@ -16,7 +16,7 @@ enum class Place(val label: String, val rare: Boolean) {
  * l'avion relie deux aeroports sans trace. Les voitures ont leur propre jeu : voir Roads.
  * pause : temps minimal a l'arret.
  */
-enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(78f, 40f, 2.6f),
+enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(96f, 50f, 2.6f),
     /** Tres rapide, mais seulement lance : gares eloignees, quatre au plus. */ SHINKANSEN(340f, 170f, 1.5f),
     /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(100f, 110f, .3f),
     /** Camions du port : vifs, deux conteneurs chacun, trois par route. */ CAMION(120f, 130f, .3f) }

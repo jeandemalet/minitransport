@@ -293,7 +293,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 val pts = g.shown(k, i)
                 val key: Any = if (live && k.from[i] != null) g.clock else System.identityHashCode(k.src[i]) * 100L + (swell * 20).toInt()
                 // Hauteurs a peine differentes : deux voies qui se croisent ne se disputent pas la meme surface.
-                fix("line${l.id}.$i", key, g.tint(l.id), .5f, make = way(l.id, pts, LINE * (1f + .55f * swell), 2.6f + (l.id % 7) * .09f))
+                // Sans tram, la voie est eteinte.
+                fix("line${l.id}.$i", key, if (s.bare(l)) g.mix(g.tint(l.id), g.ground, .62f) else g.tint(l.id), .5f, make = way(l.id, pts, LINE * (1f + .55f * swell), 2.6f + (l.id % 7) * .09f))
             }
         }
         for (l in s.state.network) for (end in listOf(false, true)) {

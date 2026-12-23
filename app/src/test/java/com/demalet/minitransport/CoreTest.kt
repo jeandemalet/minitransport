@@ -38,7 +38,10 @@ class CoreTest {
             if (s.lineFree() != null && s.tramsFree() > 0 && st.stations.size >= 5) secondLine()
             fun load(l: Line) = l.stops.sumOf { s.station(it).waiting.size } / (1f + st.fleet.filter { it.line == l.id }.sumOf { 1 + it.wagons })
             val trams = st.network.filter { it.mode == Mode.TRAM }
-            while (s.tramsFree() > 0 && trams.isNotEmpty()) if (s.addTram(trams.maxBy { load(it) }.id) == null) break
+            // Une ligne sans tram passe avant tout, quitte a en reprendre un a la mieux servie.
+            fun bare() = trams.firstOrNull { l -> st.fleet.none { it.line == l.id } }
+            if (s.tramsFree() <= 0 && bare() != null) st.fleet.filter { t -> t.line < TRAMS && st.fleet.count { it.line == t.line } > 1 }.minByOrNull { it.riders.size }?.let { s.recall(it) }
+            while (s.tramsFree() > 0 && trams.isNotEmpty()) if (s.addTram((bare() ?: trams.maxBy { load(it) }).id) == null) break
             while (s.wagonsFree() > 0) {
                 val t = st.fleet.filter { it.wagons < 3 && it.line < AIR }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
                 s.addWagon(t)
@@ -127,7 +130,8 @@ class CoreTest {
     }
 
     private fun play(city: String, seed: Long, active: Boolean, days: Int = 40, road: Boolean = false, game: Game = if (road) Game.ROAD else Game.RAIL): Sim {
-        val s = Sim.of(game, city, seed)
+        // Des graines voisines donnent presque la meme partie : on les eloigne.
+        val s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L)
         val b = Bot(s, active)
         var n = 0
         while (s.state.phase != Phase.OVER && s.state.day < days) {
@@ -150,6 +154,7 @@ class CoreTest {
                 println("BAL $road ${c.name} actif=${d.joinToString { "%.1f".format(it) }} v=${good.map { it.state.delivered }.sorted()[5]} passif=${"%.1f".format(z[2])}")
                 if (d[2] < 1.5f) problems += "$road ${c.name} : trop dur au debut"
                 if (d[5] < z[2] + .8f) problems += "$road ${c.name} : jouer ne paie pas assez"
+                if (d[2] < d[5] * .5f) problems += "$road ${c.name} : le tirage decide de la partie"
                 if (d.last() >= 40) problems += "$road ${c.name} : la difficulte ne gagne jamais"
                 d[5]
             }
@@ -158,6 +163,26 @@ class CoreTest {
             if (mid.take(5).average() < mid.takeLast(5).average() + .7) problems += "$road : la difficulte ne monte pas"
         }
         assertTrue(problems.toString(), problems.isEmpty())
+    }
+
+    /** Une ligne sans tram ne compte pas : personne ne laisse passer un tram utile pour elle. */
+    @Test fun nobodyWaitsForAnEmptyLine() {
+        val s = Sim("paris", 7); val st = s.state; st.lines = 2; st.bridges = 9; st.nextStation = 1e9f
+        val a = st.stations[0]; val b = st.stations[1]; val c = st.stations[2]
+        val long = s.open(a.id, b.id)!!; s.extend(long, true, c.id)
+        while (s.tramsFree() > 0) s.addTram(long.id)
+        val short = s.open(a.id, c.id)!!
+        assertTrue("la ligne directe n'a pas de tram", s.bare(short))
+        for (x in st.stations) x.nextSpawn = 1e9f
+        repeat(4) { a.waiting += c.kind }
+        val before = st.delivered; var n = 0
+        while (st.delivered < before + 4 && n++ < 60 * 80) s.step(dt)
+        assertEquals("tous arrives par la ligne servie", before + 4, st.delivered)
+        // Un tram sur la ligne directe, et elle redevient le meilleur trajet.
+        s.recall(st.fleet.last { it.line == long.id }); s.addTram(short.id); assertTrue(!s.bare(short))
+        repeat(2) { a.waiting += c.kind }; n = 0
+        while (st.fleet.none { it.line == short.id && it.riders.isNotEmpty() } && n++ < 60 * 40) s.step(dt)
+        assertTrue("la ligne directe charge", st.fleet.any { it.line == short.id && it.riders.isNotEmpty() })
     }
 
     @Test fun cameraRoundTrip() {

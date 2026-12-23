@@ -54,10 +54,17 @@ private val NEAREST = compareBy<Car> { it.rest }
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
 class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList(),
     /** Jeu de canaux : l'eau deja la, et les ecluses posees. */ private val basins: Basins? = null, val locks: MutableList<Int> = ArrayList()) {
-    private val near = HashMap<Int, MutableList<Int>>()
+    /** Voisins de chaque carreau, lus des milliers de fois par image : un tableau, pas une table. */
+    private val near = arrayOfNulls<ArrayList<Int>>(CELLS)
+    private val many = BooleanArray(CELLS)
+    private fun by(c: Int): List<Int> = near.getOrNull(c) ?: emptyList()
     // Avant init, qui les vide.
     private val turns = HashMap<Triple<Int, Int, Int>, Turn>()
-    private val trees = HashMap<Int, Pair<Map<Int, Float>, Map<Int, Int>>>()
+    /** Plus courts trajets depuis un carreau : distance et carreau precedent, par rang de carreau relie. */
+    private class Tree(val far: FloatArray, val up: IntArray)
+    private val trees = HashMap<Int, Tree>()
+    private val rank = IntArray(CELLS)
+    private var linked = IntArray(0)
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
     var dead: Set<Int> = emptySet(); set(v) { field = v; trees.clear(); fill() }
     var wet: Set<Int> = emptySet(); private set
@@ -78,7 +85,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun step(k: Int): Int { val (a, b) = Cell.ends(k); return abs((levels[a] ?: return 1) - (levels[b] ?: return 1)).coerceAtLeast(1) }
     private fun fill() {
         val b = basins ?: return; val out = HashMap(b.cells); val todo = ArrayList(b.cells.keys)
-        while (todo.isNotEmpty()) { val c = todo.removeAt(todo.size - 1); if (c in dead) continue; for (n in near[c].orEmpty()) if (n !in out && !lock(c, n)) { out[n] = out.getValue(c); todo += n } }
+        while (todo.isNotEmpty()) { val c = todo.removeAt(todo.size - 1); if (c in dead) continue; for (n in by(c)) if (n !in out && !lock(c, n)) { out[n] = out.getValue(c); todo += n } }
         levels = out
     }
     /** Allure : une peniche va moins vite qu'une voiture. */
@@ -87,11 +94,11 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
 
     init { refresh() }
 
-    fun has(a: Int, b: Int) = near[a]?.contains(b) == true
-    fun around(c: Int): List<Int> = near[c].orEmpty()
-    val nodes: Set<Int> get() = near.keys
-    fun touches(c: Int) = near[c]?.isNotEmpty() == true
-    fun meets(c: Int) = !open(c) && (near[c]?.size ?: 0) >= 3
+    fun has(a: Int, b: Int): Boolean { val l = near.getOrNull(a) ?: return false; for (i in l.indices) if (l[i] == b) return true; return false }
+    fun around(c: Int): List<Int> = by(c)
+    var nodes: Set<Int> = emptySet(); private set
+    fun touches(c: Int) = near.getOrNull(c) != null
+    fun meets(c: Int) = c in many.indices && many[c]
     /** Un rond-point laisse entrer plusieurs voitures a la fois. */
     fun crossing(c: Int) = meets(c) && c !in rounds && c !in lights
     fun fast(a: Int, b: Int) = highways.isNotEmpty() && Cell.key(a, b) in highways
@@ -119,8 +126,12 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var version = 0; private set
     private fun refresh() {
         version++
-        near.clear(); trees.clear(); turns.clear()
-        for (k in if (basins == null) edges + highways else edges + highways + basins.lanes) { val (a, b) = Cell.ends(k); near.getOrPut(a) { ArrayList() } += b; near.getOrPut(b) { ArrayList() } += a }
+        near.fill(null); trees.clear(); turns.clear()
+        val all = HashSet<Int>()
+        fun tie(a: Int, b: Int) { (near[a] ?: ArrayList<Int>(4).also { near[a] = it; all += a }) += b }
+        for (k in if (basins == null) edges + highways else edges + highways + basins.lanes) { val (a, b) = Cell.ends(k); tie(a, b); tie(b, a) }
+        nodes = all; linked = all.toIntArray(); rank.fill(-1); for (i in linked.indices) { val c = linked[i]; rank[c] = i }
+        for (c in many.indices) many[c] = (near[c]?.size ?: 0) >= 3 && !open(c)
         fill()
         wet = if (basins != null) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
         dug = if (land.hills.isEmpty()) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.hill(it) } }
@@ -134,7 +145,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val todo = arrayListOf(left.first().also { left -= it })
             while (todo.isNotEmpty()) {
                 val k = todo.removeAt(todo.size - 1)
-                for (c in Cell.ends(k).toList()) for (n in near[c].orEmpty()) Cell.key(c, n).let { if (left.remove(it)) todo += it }
+                for (c in Cell.ends(k).toList()) for (n in by(c)) Cell.key(c, n).let { if (left.remove(it)) todo += it }
             }
         }
         return n
@@ -147,29 +158,42 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun route(a: Int, b: Int, cars: List<Car>): List<Int>? {
         if (locks.size < 2) return path(a, b)
         if (a == b || length(a, b) >= 1e9f) return null
-        val up = grow(a, queues(cars)).second
-        return generateSequence(b) { up[it] }.toList().reversed()
+        return back(grow(a, queues(cars)), b)
     }
-    private fun grow(from: Int, wait: Map<Int, Int>): Pair<HashMap<Int, Float>, HashMap<Int, Int>> {
-        val d = hashMapOf(from to 0f); val up = HashMap<Int, Int>()
-        val q = java.util.PriorityQueue<Pair<Int, Float>>(compareBy { it.second })
-        q += from to 0f
-        while (q.isNotEmpty()) {
-            val (c, l) = q.poll()!!
-            if (l > d.getValue(c) || c != from && c in dead) continue
-            for (n in near[c].orEmpty()) {
+    private fun back(t: Tree, b: Int): List<Int> { val out = ArrayList<Int>(); var c = b; while (c >= 0) { out += c; c = t.up[rank[c]] }; out.reverse(); return out }
+    /** Tas binaire en tableaux : carreaux a visiter, le plus proche d'abord. */
+    private var heapAt = FloatArray(256)
+    private var heapOf = IntArray(256)
+    private var heaped = 0
+    private fun push(c: Int, l: Float) {
+        if (heaped == heapOf.size) { heapAt = heapAt.copyOf(heaped * 2); heapOf = heapOf.copyOf(heaped * 2) }
+        var i = heaped++
+        while (i > 0) { val p = (i - 1) / 2; if (heapAt[p] <= l) break; heapAt[i] = heapAt[p]; heapOf[i] = heapOf[p]; i = p }
+        heapAt[i] = l; heapOf[i] = c
+    }
+    private fun pop() {
+        val l = heapAt[--heaped]; val c = heapOf[heaped]; var i = 0
+        while (true) { var k = 2 * i + 1; if (k >= heaped) break; if (k + 1 < heaped && heapAt[k + 1] < heapAt[k]) k++; if (heapAt[k] >= l) break; heapAt[i] = heapAt[k]; heapOf[i] = heapOf[k]; i = k }
+        if (heaped > 0) { heapAt[i] = l; heapOf[i] = c }
+    }
+    private fun grow(from: Int, wait: Map<Int, Int>): Tree {
+        val t = Tree(FloatArray(linked.size) { 1e9f }, IntArray(linked.size) { -1 })
+        if (from !in rank.indices || rank[from] < 0) return t
+        t.far[rank[from]] = 0f; heaped = 0; push(from, 0f)
+        while (heaped > 0) {
+            val c = heapOf[0]; val l = heapAt[0]; pop()
+            if (l > t.far[rank[c]] || c != from && c in dead) continue
+            val to = near[c] ?: continue
+            for (i in to.indices) {
+                val n = to[i]
                 val m = l + (if (lock(c, n)) pace * LOCK * (.8f + .4f * step(Cell.key(c, n)) + 1.3f * (wait[Cell.key(c, n)] ?: 0)) else Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f)
-                if (m < (d[n] ?: 1e9f)) { d[n] = m; up[n] = c; q += n to m }
+                val r = rank[n]; if (m < t.far[r]) { t.far[r] = m; t.up[r] = c; push(n, m) }
             }
         }
-        return d to up
+        return t
     }
-    fun length(a: Int, b: Int): Float = tree(a).first[b] ?: 1e9f
-    fun path(a: Int, b: Int): List<Int>? {
-        if (a == b || length(a, b) >= 1e9f) return null
-        val up = tree(a).second
-        return generateSequence(b) { up[it] }.toList().reversed()
-    }
+    fun length(a: Int, b: Int): Float = if (a == b) 0f else if (b !in rank.indices || rank[b] < 0) 1e9f else tree(a).far[rank[b]]
+    fun path(a: Int, b: Int): List<Int>? = if (a == b || length(a, b) >= 1e9f) null else back(tree(a), b)
 
     // ---------------------------------------------------------------- ronds-points
     /** Passage d'une branche a une autre par l'anneau, toujours dans le meme sens. w : longueurs nominales avant et apres le centre. */
@@ -286,5 +310,5 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
-    companion object { const val LANE = 6f; /** Vitesse d'une peniche ; secondes dans un sas d'une marche. */ const val BARGE = 66f; const val LOCK = 1.9f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
+    companion object { private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'une peniche ; secondes dans un sas d'une marche. */ const val BARGE = 66f; const val LOCK = 1.9f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
 }
