@@ -38,7 +38,12 @@ class Lagoon(private val s: Sim, private val basins: Basins) {
     fun vaposFree() = g.vapoStock - g.vapos.size
     fun pier(id: Int) = g.piers.firstOrNull { it.id == id }
     /** Cote de la rive ou le ponton s'amarre. */
-    fun bank(c: Int): V2? = basins.bank(c) { n -> s.net.has(c, n) && !s.net.open(n) } ?: basins.bank(c)
+    fun bank(c: Int): V2? {
+        if (moored != s.net.version) { moored = s.net.version; banks.clear() }
+        return banks.getOrPut(c) { basins.bank(c) { n -> s.net.has(c, n) && !s.net.open(n) } ?: basins.bank(c) ?: NOWHERE }.takeIf { it !== NOWHERE }
+    }
+    /** Rives deja cherchees : l'image les redemande pour chaque passant. */
+    private val banks = HashMap<Int, V2>(); private var moored = -1
 
     // ---------------------------------------------------------------- a pied
     private val zones = HashMap<Int, Zone>(); private var known = -1; private var crossed = -1
@@ -209,6 +214,7 @@ class Lagoon(private val s: Sim, private val basins: Basins) {
 
     companion object {
         /** Chemin a pied le plus long depuis un ponton, ecart entre deux pontons, allure d'un passant, places. */
+        private val NOWHERE = V2(0f, 0f)
         const val REACH = 230f; const val APART = 90f; const val WALK = 52f; const val ROOM = 10; const val SEATS = 8
         /** Secondes entre deux departs a pied d'un meme lieu ; pour monter ou descendre. */
         const val PACE = .9f; const val STEP = .17f

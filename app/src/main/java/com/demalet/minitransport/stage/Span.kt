@@ -3,6 +3,14 @@ package com.demalet.minitransport.stage
 import com.demalet.minitransport.core.*
 import kotlin.math.*
 
+/** Route d'un bateau, et sa demi-largeur : aucune pile ne s'y dresse. */
+class Lane(way: Track, val half: Float) {
+    private val pts = way.samples(4f); private val frame = Frame(pts)
+    fun passes(p: V2, r: Float) = frame.near(p, r + half) && pts.any { it.dist(p) < r + half }
+    /** Points de la route a moins de r de ce cadre. */
+    fun within(f: Frame, r: Float) = if (frame.near(f, r)) pts.filter { f.near(it, r) } else emptyList()
+}
+
 /** Profil d'une voie dans la maquette : elle s'eleve a l'approche de l'eau et passe assez haut pour les bateaux. */
 class Span(val way: Track, land: Terrain) {
     /** Traversees : debut et fin de l'eau, debut et fin des rampes, hauteur. */
@@ -11,11 +19,27 @@ class Span(val way: Track, land: Terrain) {
         fun y(s: Float) = if (s <= from || s >= to) 0f else top * min(Relief.smooth((s - from) / (up - from)), Relief.smooth((to - s) / (to - down)))
         /** Partie de la traversee ou l'ouvrage doit etre au plus haut. */
         fun crest(s: Float) = s in up..down
-        /** Dessous de l'ouvrage : plein sur la terre, en arches sur l'eau. */
+        /** Piles dans l'eau : une tous les quatre-vingts environ, poussee hors de la route des bateaux, ou supprimee : l'arche est alors plus large. */
+        private var piles = floatArrayOf()
+        /** Culees : reculees sur la berge si un bateau la serre de pres. */
+        var lo = a; private set
+        var hi = b; private set
+        fun arrange(shut: List<FloatArray>) {
+            lo = min(a, shut.filter { it[0] < a + PILE && it[1] > a - PILE }.minOfOrNull { it[0] } ?: a); hi = max(b, shut.filter { it[0] < b + PILE && it[1] > b - PILE }.maxOfOrNull { it[1] } ?: b)
+            val n = if (b - a < 118f) 1 else ((b - a) / 84f).roundToInt().let { it + 1 - it % 2 }; val w = (b - a) / n; val out = ArrayList<Float>()
+            for (i in 1 until n) {
+                val c = a + w * i; val r = shut.firstOrNull { c > it[0] && c < it[1] }
+                (if (r == null) listOf(c) else r.sortedBy { abs(it - c) }).firstOrNull { it > lo + 24f && it < hi - 24f && abs(it - c) < w * .7f && it - (out.lastOrNull() ?: -1e9f) > 30f }?.let { out += it }
+            }
+            piles = out.toFloatArray()
+        }
+        fun mark() = piles.contentHashCode() * 31 + (lo * 8).toInt() * 7 + (hi * 8).toInt()
+        init { arrange(emptyList()) }
+        /** Dessous de l'ouvrage : plein sur la terre, en arches sur l'eau, cintrees large pour qu'une coque passe pres des piles. */
         fun foot(s: Float, y: Float = y(s)): Float {
-            if (s <= a || s >= b) return -9f
-            val n = if (b - a < 118f) 1 else ((b - a) / 84f).roundToInt().let { it + 1 - it % 2 }; val w = (b - a) / n; val u = ((s - a) % w) / w * 2 - 1; val k = abs(u) * (w / 2) / (w / 2 - 3.4f)
-            return if (k >= 1f) -27f else min(y - 2.6f, -9f + (y + 6.4f) * sqrt(1 - k * k))
+            if (s <= lo || s >= hi) return -9f
+            val i = piles.count { s > it }; val l = if (i == 0) lo else piles[i - 1]; val r = if (i == piles.size) hi else piles[i]; val k = abs(s - (l + r) / 2) / ((r - l) / 2 - PILE)
+            return if (k >= 1f) -27f else min(y - 2.6f, -9f + (y + 6.4f) * (1 - k * k * k).pow(1 / 3f))
         }
     }
     val leaps: List<Leap>
@@ -36,84 +60,111 @@ class Span(val way: Track, land: Terrain) {
         if (h != null) { val u = (s / way.length.coerceAtLeast(.01f) * (h.size - 1)).coerceIn(0f, h.size - 1.001f); val i = u.toInt(); return h[i] + (h[i + 1] - h[i]) * (u - i) }
         var o = 0f; for (x in leaps) o = max(o, x.y(s)); return o
     }
-    fun foot(s: Float) = y(s).let { y -> min(leaps.firstOrNull { s > it.a && s < it.b }?.foot(s, y) ?: -9f, y) }
+    fun foot(s: Float) = y(s).let { y -> min(leaps.firstOrNull { s > it.lo && s < it.hi }?.foot(s, y) ?: -9f, y) }
     private val pts by lazy { way.samples(6f) }
     private val frame by lazy { Frame(way.pts) }
     /** Hauteur sous un vehicule, et son ecart a la voie. */
     fun near(p: V2): Pair<Float, Float> {
         if (!raised || !frame.near(p, 20f)) return 0f to 1e9f
+        return along(p).let { (s, e) -> y(s) to e }
+    }
+    /** Point de la voie le plus proche, et son ecart. */
+    private fun along(p: V2): Pair<Float, Float> {
         var best = 1e9f; var s = 0f; val step = way.length / (pts.size - 1)
         for (i in 1 until pts.size) { val a = pts[i - 1]; val d = pts[i] - a; val t = (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (d.x * d.x + d.y * d.y).coerceAtLeast(1e-4f)).coerceIn(0f, 1f); val e = p.dist(a + d * t); if (e < best) { best = e; s = (i - 1 + t) * step } }
-        return y(s) to best
+        return s to best
     }
-    companion object { const val HIGH = 25f }
+    /** Ecarte les piles de la route des bateaux ; rend les routes qui passent dessous. half : demi-largeur du tablier. */
+    fun clear(lanes: List<Lane>, half: Float): List<Lane> {
+        if (leaps.isEmpty()) return emptyList()
+        val shut = ArrayList<FloatArray>(); val under = lanes.filter { l -> var hit = false
+            for (p in l.within(frame, half + l.half + 2f)) { val (s, e) = along(p); if (e < half + l.half + 2f) { hit = true; val r = l.half + PILE + 7f; shut += floatArrayOf(s - r, s + r) } }
+            hit }
+        shut.sortBy { it[0] }; val one = ArrayList<FloatArray>(); for (x in shut) { val o = one.lastOrNull(); if (o != null && x[0] <= o[1]) o[1] = max(o[1], x[1]) else one += x }
+        for (x in leaps) x.arrange(one)
+        return under
+    }
+    companion object { const val HIGH = 25f; /** Demi-epaisseur d'une pile. */ const val PILE = 3.4f }
 }
 
 /**
  * Ouvrages d'un reseau de rails : deux ponts qui se croisent se rejoignent. La hauteur ne depend que de la distance a l'eau et
  * aux stations, comptee le long des voies ; un croisement est un palier commun, ou l'on passe d'une voie a l'autre.
  */
-class Decks(private val parts: List<Part>, private val land: Terrain) {
+class Decks(private val parts: List<Part>, private val land: Terrain, private val lanes: List<Lane> = emptyList()) {
     /** half : demi-largeur du tablier. */
     class Part(val span: Span, val half: Float)
-    /** Rond de pierre sous un croisement en hauteur. */
-    class Joint(val p: V2, val y: Float, val r: Float, val wet: Boolean)
+    /** Rond de pierre sous un croisement en hauteur ; sans pile la ou passe un bateau. */
+    class Joint(val p: V2, val y: Float, val r: Float, val wet: Boolean, val pile: Boolean)
+    /** Routes de bateaux qui passent sous un pont : pas de voile haute la-dessous. */
+    val under = HashSet<Lane>()
     val joints = ArrayList<Joint>()
     private val n = parts.map { max(4, ceil(it.span.way.length / STEP).toInt()) + 1 }
     private val first = n.runningFold(0) { a, b -> a + b }; private val total = first.last()
     private val at = Array(total) { V2(0f, 0f) }; private val dir = Array(total) { V2(1f, 0f) }; private val owner = IntArray(total)
-    init { if (parts.any { it.span.leaps.isNotEmpty() }) solve() else for (p in parts) p.span.run { ys = null; open = emptyList(); mark = 0 } }
+    init { for (p in parts) under += p.span.clear(lanes, p.half); if (parts.any { it.span.leaps.isNotEmpty() }) solve() else for (p in parts) p.span.run { ys = null; open = emptyList(); mark = 0 } }
 
     private fun solve() {
         for ((k, p) in parts.withIndex()) for (i in 0 until n[k]) { val s = p.span.way.length * i / (n[k] - 1); val q = first[k] + i; at[q] = p.span.way.at(s); dir[q] = p.span.way.dir(s); owner[q] = k }
-        val grid = HashMap<Int, ArrayList<Int>>(); fun cell(v: Float) = floor(v / 24f).toInt()
-        for (q in 0 until total) grid.getOrPut(cell(at[q].y) * 4096 + cell(at[q].x)) { ArrayList() } += q
+        // Casiers de 24 : chaque point pointe vers le suivant du meme casier. Tout se refait a chaque voie posee : ni boite ni liste ici.
+        val head = IntArray(128 * 128) { -1 }; val then = IntArray(total)
+        fun cell(p: V2, a: Int = 0, b: Int = 0) = ((floor(p.y / 24f).toInt() + b) and 127) * 128 + ((floor(p.x / 24f).toInt() + a) and 127)
+        for (q in 0 until total) { val c = cell(at[q]); then[q] = head[c]; head[c] = q }
         // Voisins sur les autres voies. De biais : meme palier ; cote a cote : on compte le chemin fait dans le sens de la voie.
-        val links = arrayOfNulls<ArrayList<Pair<Int, Float>>>(total); val level = BooleanArray(total)
-        for (q in 0 until total) for (b in -1..1) for (a in -1..1) for (o in grid[(cell(at[q].y) + b) * 4096 + cell(at[q].x) + a] ?: continue) {
-            if (owner[o] == owner[q]) continue; val d = at[o] - at[q]; if (d.len > max(parts[owner[o]].half, parts[owner[q]].half) + 3f) continue
-            val across = abs(dir[q].x * dir[o].y - dir[q].y * dir[o].x) > .4f
-            if (across) level[q] = true
-            (links[q] ?: ArrayList<Pair<Int, Float>>().also { links[q] = it }) += o to if (across) 0f else abs(d.x * dir[q].x + d.y * dir[q].y)
-        }
-        fun spread(from: List<Pair<Int, Float>>, most: Float, stop: FloatArray?): FloatArray {
-            val d = FloatArray(total) { 1e6f }; val todo = java.util.PriorityQueue<Pair<Int, Float>>(compareBy { it.second })
-            for ((q, x) in from) if (x < d[q]) { d[q] = x; todo += q to x }
-            while (todo.isNotEmpty()) {
-                val (q, x) = todo.poll()!!; if (x > d[q] || stop != null && stop[q] <= DOOR) continue
-                fun go(o: Int, e: Float) { val v = x + e; if (v < d[o] && v < most) { d[o] = v; todo += o to v } }
+        val from = IntArray(total + 1); var to = IntArray(total * 4); var cost = FloatArray(total * 4); var m = 0; val level = BooleanArray(total)
+        for (q in 0 until total) { from[q] = m; val p = at[q]; val e = dir[q]; val w = parts[owner[q]].half
+            for (b in -1..1) for (a in -1..1) { var o = head[cell(p, a, b)]
+                while (o >= 0) { if (owner[o] != owner[q]) { val x = at[o].x - p.x; val y = at[o].y - p.y; val r = max(parts[owner[o]].half, w) + 3f
+                        if (x * x + y * y <= r * r) { val across = abs(e.x * dir[o].y - e.y * dir[o].x) > .4f; if (across) level[q] = true
+                            if (m == to.size) { to = to.copyOf(m * 2); cost = cost.copyOf(m * 2) }
+                            to[m] = o; cost[m++] = if (across) 0f else abs(x * e.x + y * e.y) } }
+                    o = then[o] } } }
+        from[total] = m
+        /** Plus courts chemins par paliers d'une unite. */
+        fun spread(most: Int, stop: FloatArray?, seeds: (Int) -> Boolean): FloatArray { val flat = stop != null // Vers l'eau, un croisement ne compte pas ; vers la station, on compte tout.
+            val d = FloatArray(total) { 1e6f }; val top = IntArray(most + 1) { -1 }; var node = IntArray(total * 2); var under = IntArray(total * 2); var u = 0
+            fun go(o: Int, v: Float) { if (v >= d[o] || v >= most) return; d[o] = v; if (u == node.size) { node = node.copyOf(u * 2); under = under.copyOf(u * 2) }; val b = v.toInt(); node[u] = o; under[u] = top[b]; top[b] = u++ }
+            for (q in 0 until total) if (seeds(q)) go(q, 0f)
+            for (b in 0..most) while (top[b] >= 0) {
+                val q = node[top[b]]; top[b] = under[top[b]]; val x = d[q]; if (x.toInt() < b || stop != null && stop[q] <= DOOR) continue
                 val k = owner[q]; val step = parts[k].span.way.length / (n[k] - 1)
-                for (o in intArrayOf(q - 1, q + 1)) if (o >= first[k] && o < first[k + 1]) go(o, if (level[q] && level[o]) 0f else step)
-                links[q]?.forEach { (o, e) -> go(o, e) }
+                if (q > first[k]) go(q - 1, x + if (flat && level[q] && level[q - 1]) 0f else step)
+                if (q + 1 < first[k + 1]) go(q + 1, x + if (flat && level[q] && level[q + 1]) 0f else step)
+                for (l in from[q] until from[q + 1]) go(to[l], x + if (cost[l] > 0f || flat) cost[l] else at[q].dist(at[to[l]]))
             }
             return d
         }
-        val doors = spread(parts.indices.flatMap { listOf(first[it] to 0f, first[it + 1] - 1 to 0f) }, 260f, null)
+        val doors = spread(260, null) { q -> q == first[owner[q]] || q == first[owner[q] + 1] - 1 }
         val h = FloatArray(total)
         for (top in parts.flatMap { p -> p.span.leaps.map { it.top } }.toSet()) {
-            val wet = spread((0 until total).filter { q -> val sp = parts[owner[q]].span; val s = sp.way.length * (q - first[owner[q]]) / (n[owner[q]] - 1); sp.leaps.any { it.top == top && it.crest(s) } }.map { it to 0f }, 110f, doors)
+            val wet = spread(110, doors) { q -> val k = owner[q]; val sp = parts[k].span; val s = sp.way.length * (q - first[k]) / (n[k] - 1); sp.leaps.any { it.top == top && it.crest(s) } }
             for (q in 0 until total) { if (wet[q] > 110f) continue; val e = max(0f, doors[q] - DOOR); if (e <= 0f) continue
                 val y = top * Relief.smooth(min(1f - wet[q] / 108f, e / (e + wet[q]))); val cap = e * .8f
                 h[q] = max(h[q], if (y < .01f) 0f else ((1 / y).pow(4) + (1 / cap).pow(4)).pow(-.25f)) }
         }
-        // Les ruptures de pente s'arrondissent, sans toucher aux paliers.
+        // Un palier est commun aux deux voies, puis les ruptures de pente s'arrondissent.
+        repeat(4) { val o = h.copyOf(); for (q in 0 until total) if (level[q] && doors[q] > DOOR) { var sum = o[q] * 2; var w = 2; for (l in from[q] until from[q + 1]) if (cost[l] == 0f) { sum += o[to[l]]; w++ }; h[q] = min(sum / w, (doors[q] - DOOR) * .8f) } }
         repeat(3) { val o = h.copyOf(); for (q in 1 until total - 1) if (!level[q] && owner[q - 1] == owner[q] && owner[q + 1] == owner[q]) h[q] = o[q] * .5f + (o[q - 1] + o[q + 1]) * .25f }
         for ((k, p) in parts.withIndex()) {
             p.span.ys = h.copyOfRange(first[k], first[k + 1])
         }
         for ((k, p) in parts.withIndex()) {
             val sp = p.span; if (!sp.raised) { sp.open = emptyList(); sp.mark = 0; continue }
-            val near = parts.filterIndexed { j, _ -> j != k }
-            sp.open = listOf(-1f, 1f).map { side -> BooleanArray(n[k]) { i -> val q = first[k] + i; h[q] > .3f && (at[q] + dir[q].perp() * (side * (p.half - .8f))).let { e -> near.any { o -> val (y, d) = o.span.near(e); d < o.half - .6f && abs(y - h[q]) < 5f } } } }
-            sp.mark = 31 * sp.ys!!.fold(7) { a, y -> a * 31 + (y * 20).roundToInt() } + sp.open.fold(3) { a, l -> a * 31 + l.contentHashCode() }
+            fun met(q: Int, e: V2): Boolean {
+                for (b in -1..1) for (a in -1..1) { var o = head[cell(e, a, b)]
+                    while (o >= 0) { if (owner[o] != k && abs(h[o] - h[q]) < 5f) { val x = e.x - at[o].x; val y = e.y - at[o].y; val w = dir[o]; if (abs(x * w.x + y * w.y) < STEP && abs(x * w.y - y * w.x) < parts[owner[o]].half - .6f) return true }; o = then[o] } }
+                return false
+            }
+            sp.open = listOf(-1f, 1f).map { side -> BooleanArray(n[k]) { i -> val q = first[k] + i; h[q] > .3f && met(q, at[q] + dir[q].perp() * (side * (p.half - .8f))) } }
+            sp.mark = sp.leaps.fold(1) { a, x -> a * 31 + x.mark() } + 31 * sp.ys!!.fold(7) { a, y -> a * 31 + (y * 20).roundToInt() } + sp.open.fold(3) { a, l -> a * 31 + l.contentHashCode() }
         }
         // Croisements francs, en hauteur.
         for (q in 0 until total - 1) { if (!level[q] || h[q] < 2.5f || owner[q + 1] != owner[q]) continue
-            for ((o, _) in links[q].orEmpty()) { if (o <= q || o + 1 >= total || owner[o + 1] != owner[o]) continue
+            for (l in from[q] until from[q + 1]) { val o = to[l]; if (o <= q || o + 1 >= total || owner[o + 1] != owner[o]) continue
                 val a = at[q + 1] - at[q]; val b = at[o + 1] - at[o]; val c = a.x * b.y - a.y * b.x; if (abs(c) < .3f * a.len * b.len) continue
                 val w = at[o] - at[q]; val t = (w.x * b.y - w.y * b.x) / c; val u = (w.x * a.y - w.y * a.x) / c; if (t !in 0f..1f || u !in 0f..1f) continue
                 val x = at[q] + a * t; val r = max(parts[owner[q]].half, parts[owner[o]].half) * 1.32f
-                if (joints.none { it.p.dist(x) < 9f }) joints += Joint(x, h[q], r, land.water(x, -2f)) } }
+                if (joints.none { it.p.dist(x) < 9f }) land.water(x, -2f).let { wet -> joints += Joint(x, h[q], r, wet, !wet || lanes.none { it.passes(x, r * .66f + 3f) }) } } }
     }
     companion object { private const val STEP = 4f; private const val DOOR = 13f }
 }

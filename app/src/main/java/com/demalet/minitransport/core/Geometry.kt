@@ -28,6 +28,7 @@ fun distToSegment(p: V2, a: V2, b: V2): Float {
 class Frame(pts: List<V2>) {
     private val x0 = pts.minOf { it.x }; private val x1 = pts.maxOf { it.x }; private val y0 = pts.minOf { it.y }; private val y1 = pts.maxOf { it.y }
     fun near(p: V2, m: Float) = p.x > x0 - m && p.x < x1 + m && p.y > y0 - m && p.y < y1 + m
+    fun near(o: Frame, m: Float) = o.x1 > x0 - m && o.x0 < x1 + m && o.y1 > y0 - m && o.y0 < y1 + m
 }
 
 fun inside(p: V2, poly: List<V2>): Boolean {

@@ -6,7 +6,7 @@ import kotlin.random.Random
 /** Bateaux de passage sur les cartes de trains : ils animent l'eau, sans rien changer au jeu. */
 class Cruise(land: Terrain, seed: Long) {
     /** kind : 0 peniche, 1 vedette, 2 voilier. */
-    class Boat(val way: Track, val loop: Boolean, val kind: Int, val lead: Float, val speed: Float)
+    class Boat(val way: Track, val loop: Boolean, val kind: Int, val lead: Float, val speed: Float) { /** Demi-largeur de la coque. */ val half get() = if (kind == 0) 7.4f else 5.8f }
     val boats: List<Boat>
 
     init {
