@@ -82,8 +82,19 @@ class CoreTest {
             for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, if (st.canal) .15f else .5f) }
             if (s.highwaysFree() > 0) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
             fun knot() = s.net.nodes.filter { s.net.crossing(it) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
+            if (active && st.canal && s.locksFree() > 0) twin()
             while (s.roundsFree() > 0) if (!s.addRound(knot() ?: break)) break
             while (s.lightsFree() > 0) if (!s.addLight(knot() ?: break)) break
+        }
+
+        /** Une ecluse encombree en recoit une seconde, a cote. */
+        private fun twin() {
+            val k = st.locks.maxByOrNull { k -> st.cars.count { c -> !c.stopped && c.way.zipWithNext().any { (x, y) -> Cell.key(x, y) == k } } } ?: return
+            if (st.cars.count { c -> !c.stopped && c.way.zipWithNext().any { (x, y) -> Cell.key(x, y) == k } } < 4) return
+            val (a, b) = Cell.ends(k)
+            for (o in listOf(1, -1, 64, -64)) { val x = a + o; val y = b + o
+                if (listOf(x, y).any { it in s.net.dead } || y == a || x == b || s.net.lock(x, y) || s.roadsFree() < 3) continue
+                if ((s.net.has(a, x) || s.addRoad(a, x)) && (s.net.has(b, y) || s.addRoad(b, y)) && s.addRoad(x, y)) return }
         }
 
         private fun secondLine() {
@@ -416,8 +427,8 @@ class CoreTest {
     @Test fun canalProbe() {
         for (c in PORTS) {
             val s = Sim.of(Game.PORT, c.id, 3); val b = Bot(s); var n = 0; val why = HashMap<String, Int>()
-            while (s.state.phase == Phase.PLAY && s.state.time < 80f) { if (n++ % 45 == 0) b.act(); s.step(dt); for (e in s.events) if (e is Event.Refused) why.merge(e.why, 1, Int::plus); s.events.clear() }
-            println("SONDE ${c.name} livre ${s.state.delivered} creuse ${s.state.roads.size}/${s.state.roadStock} ecluses ${s.state.locks.size} $why " + s.state.shops.joinToString { "U${it.pos.x.toInt()},${it.pos.y.toInt()} r${s.basins!!.shore(it.pos)}" } + " " + s.state.houses.joinToString { "M${it.pos.x.toInt()},${it.pos.y.toInt()} r${s.basins!!.shore(it.pos)} l${s.state.shops.minOf { x -> s.net.length(it.cell, x.cell) }.toInt()}" })
+            while (s.state.phase != Phase.OVER && s.state.time < 140f) { if (n++ % 45 == 0) b.act(); s.step(dt); for (e in s.events) if (e is Event.Refused) why.merge(e.why, 1, Int::plus); s.events.clear() }
+            println("SONDE ${c.name} perdu ${s.state.phase == Phase.OVER} ${s.state.time.toInt()} coule ${s.state.shops.firstOrNull { it.id == s.state.fatal }?.let { "${it.pos.x.toInt()},${it.pos.y.toInt()} c${it.color}" }} livre ${s.state.delivered} creuse ${s.state.roads.size}/${s.state.roadStock} ecluses ${s.state.locks.size} $why " + s.state.shops.joinToString { "U${it.pos.x.toInt()},${it.pos.y.toInt()} c${it.color} p${it.pins} n${it.born.toInt()} r${s.basins!!.shore(it.pos)}" } + " " + s.state.houses.joinToString { "M${it.pos.x.toInt()},${it.pos.y.toInt()} r${s.basins!!.shore(it.pos)} c${it.color} l${s.state.shops.filter { x -> x.color == it.color }.minOfOrNull { x -> s.net.length(it.cell, x.cell) }?.toInt()}" })
         }
     }
 

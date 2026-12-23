@@ -50,7 +50,7 @@ class Sim(val state: GameState) {
             // La premiere ville laisse un pont d'avance.
             if (rank == 0f) state.bridges++
             state.tunnels = peaks
-            if (canal) { state.lockStock = if (rank == 0f) 3 else 2; if (free) state.lockStock = 99 }
+            if (canal) { state.lockStock = 3; if (free) state.lockStock = 99 }
             if (free) state.run { bridges = 99; roadStock = 900; highwayStock = 12; roundStock = 20; lightStock = 20; tunnels = 99 }
             // Un batiment, deux maisons : la premiere route se devine.
             var n = 0; while (state.shops.isEmpty() && n++ < 40) buildShop(0)
@@ -236,12 +236,17 @@ class Sim(val state: GameState) {
         }
     }
 
+    /** Aller-retour normal d'une peniche vers cette usine : la distance a vol d'oiseau, un detour raisonnable et les manoeuvres. */
+    private fun voyage(s: Shop): Float {
+        val d = state.houses.filter { h -> h.color == s.color && state.shops.none { it.color == s.color && it.pos.dist(h.pos) < s.pos.dist(h.pos) - 1f } }.map { it.pos.dist(s.pos) }
+        return max(VOYAGE, 4f + DETOUR * 2f * (if (d.isEmpty()) 400f else d.average().toFloat()) / Roads.BARGE)
+    }
     /** Demandes par seconde d'un batiment : ce que ses maisons peuvent servir par une route directe, fois la pression. */
     private fun orders(s: Shop): Float {
         val homes = state.houses.count { it.color == s.color }.coerceAtLeast(1)
         // Une seule entree par batiment : au-dela d'un quartier normal, elle sature avant les voitures.
         val each = homes / state.shops.count { it.color == s.color }.toFloat()
-        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / (if (state.canal) VOYAGE else ROUND_TRIP) * rush() * if (state.time - s.born < 40f) .6f else 1f
+        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / (if (state.canal) voyage(s) else ROUND_TRIP) * rush() * if (state.time - s.born < 40f) .6f else 1f
     }
 
     // ---------------------------------------------------------------- temps
@@ -469,7 +474,7 @@ class Sim(val state: GameState) {
             if (!vacant(c)) return@repeat
             val q = Cell.pos(c)
             // Chantiers au bord de l'eau, souvent sur un autre plan d'eau que l'usine : c'est au joueur de les relier.
-            val score = if (basins != null) { val (d, l) = basins.shore(q); -abs(q.dist(shop.pos) - 400f) * .4f - max(0f, d - 90f) * 4f + (if (l != basins.shore(shop.pos).second) lerp(0f, 200f, hard) else 0f) + rng.nextFloat() * 120f }
+            val score = if (basins != null) { val (d, l) = basins.shore(q); -abs(q.dist(shop.pos) - 400f) * .4f - max(0f, d - 90f) * 4f + (if (l != basins.shore(shop.pos).second) lerp(0f, 90f, hard) else 0f) + rng.nextFloat() * 120f }
                 else -abs(q.dist(shop.pos) - 230f) - (if (crossed(q, shop.pos)) lerp(420f, 120f, rank) else 0f) + rng.nextFloat() * 90f
             if (score > top) { top = score; best = c }
         }
@@ -522,7 +527,7 @@ class Sim(val state: GameState) {
         else shop(c.to)?.let { bay(it, c) to it.way } ?: ((house(c.home)?.pos ?: V2(0f, 0f)) to V2(1f, 0f))
 
     private fun send(c: Car, from: Int, to: Int): Boolean {
-        c.way = net.path(from, to) ?: return false
+        c.way = net.route(from, to, state.cars) ?: return false
         c.i = 0; c.s = 0f; c.v = 0f; c.stuck = 0f; c.stopped = false
         return true
     }
@@ -1259,9 +1264,10 @@ class Sim(val state: GameState) {
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
         /** Jeu de canaux : pression au premier matin, aller-retour d'une peniche. */
-        const val CANAL_EASY = .3f
-        const val CANAL_HARD = .4f
+        const val CANAL_EASY = .44f
+        const val CANAL_HARD = .5f
         const val VOYAGE = 14f
+        const val DETOUR = 1.45f
         const val MAX_STATIONS = 30
         /** Port : usines et quais au plus, part des exports, part de la demande qui vient de la mer, jour des gros navires. */
         const val MAX_YARDS = 20

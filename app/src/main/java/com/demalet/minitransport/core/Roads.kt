@@ -132,7 +132,17 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return n
     }
 
-    private fun tree(from: Int) = trees.getOrPut(from) {
+    private fun tree(from: Int) = trees.getOrPut(from) { grow(from, emptyMap()) }
+    /** Peniches qui ont encore chaque ecluse sur leur route. */
+    private fun queues(cars: List<Car>): Map<Int, Int> { val out = HashMap<Int, Int>(); for (c in cars) if (!c.stopped) for (i in c.i until c.way.size - 1) if (lock(c.way[i], c.way[i + 1])) out.merge(Cell.key(c.way[i], c.way[i + 1]), 1, Int::plus); return out }
+    /** Trajet qui se repartit entre les ecluses : une file d'attente vaut un detour. */
+    fun route(a: Int, b: Int, cars: List<Car>): List<Int>? {
+        if (locks.size < 2) return path(a, b)
+        if (a == b || length(a, b) >= 1e9f) return null
+        val up = grow(a, queues(cars)).second
+        return generateSequence(b) { up[it] }.toList().reversed()
+    }
+    private fun grow(from: Int, wait: Map<Int, Int>): Pair<HashMap<Int, Float>, HashMap<Int, Int>> {
         val d = hashMapOf(from to 0f); val up = HashMap<Int, Int>()
         val q = java.util.PriorityQueue<Pair<Int, Float>>(compareBy { it.second })
         q += from to 0f
@@ -140,11 +150,11 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val (c, l) = q.poll()!!
             if (l > d.getValue(c) || c != from && c in dead) continue
             for (n in near[c].orEmpty()) {
-                val m = l + (if (lock(c, n)) pace * LOCK * (.8f + .4f * step(Cell.key(c, n))) else Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f)
+                val m = l + (if (lock(c, n)) pace * LOCK * (.8f + .4f * step(Cell.key(c, n)) + 1.3f * (wait[Cell.key(c, n)] ?: 0)) else Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f)
                 if (m < (d[n] ?: 1e9f)) { d[n] = m; up[n] = c; q += n to m }
             }
         }
-        d to up
+        return d to up
     }
     fun length(a: Int, b: Int): Float = tree(a).first[b] ?: 1e9f
     fun path(a: Int, b: Int): List<Int>? {
@@ -266,5 +276,5 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
-    companion object { const val LANE = 6f; /** Vitesse d'une peniche ; secondes dans un sas d'une marche. */ const val BARGE = 66f; const val LOCK = 3.2f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
+    companion object { const val LANE = 6f; /** Vitesse d'une peniche ; secondes dans un sas d'une marche. */ const val BARGE = 66f; const val LOCK = 1.9f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
 }
