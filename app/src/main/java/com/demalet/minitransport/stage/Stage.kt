@@ -23,10 +23,10 @@ class Stage(context: Context) : SurfaceView(context) {
     class Model(val vb: VertexBuffer, val ib: IndexBuffer, val size: Int, val box: Box)
     private class Node(val entity: Int, val paint: MaterialInstance) { var model: Model? = null; var shown = false; var tint = 0; var glow = -1f; var rough = -1f; var fade = -1f
         /** Derniere pose : une piece immobile n'est pas replacee. */
-        private val pose = FloatArray(8) { Float.NaN }
-        fun moved(x: Float, z: Float, h: Float, a: Float, k: Float, ky: Float, kx: Float, pitch: Float): Boolean {
-            val p = pose; if (p[0] == x && p[1] == z && p[2] == h && p[3] == a && p[4] == k && p[5] == ky && p[6] == kx && p[7] == pitch) return false
-            p[0] = x; p[1] = z; p[2] = h; p[3] = a; p[4] = k; p[5] = ky; p[6] = kx; p[7] = pitch; return true
+        private val pose = FloatArray(9) { Float.NaN }
+        fun moved(x: Float, z: Float, h: Float, a: Float, k: Float, ky: Float, kx: Float, pitch: Float, roll: Float): Boolean {
+            val p = pose; if (p[0] == x && p[1] == z && p[2] == h && p[3] == a && p[4] == k && p[5] == ky && p[6] == kx && p[7] == pitch && p[8] == roll) return false
+            p[0] = x; p[1] = z; p[2] = h; p[3] = a; p[4] = k; p[5] = ky; p[6] = kx; p[7] = pitch; p[8] = roll; return true
         }
     }
     private class Pool { val nodes = ArrayList<Node>(); var used = 0 }
@@ -65,7 +65,7 @@ class Stage(context: Context) : SurfaceView(context) {
         view.softShadowOptions = View.SoftShadowOptions().apply { penumbraScale = 1.4f }
         view.antiAliasing = View.AntiAliasing.NONE
         view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = true; sampleCount = 4 }
-        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = true; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.HIGH; lowPassFilter = View.QualityLevel.HIGH; upsampling = View.QualityLevel.HIGH }
+        shade(true)
         fine(1f)
         view.bloomOptions = View.BloomOptions().apply { enabled = true; strength = .14f; threshold = true }
         view.vignetteOptions = View.VignetteOptions().apply { enabled = true; midPoint = .74f; roundness = .4f; feather = .9f; color = floatArrayOf(.09f, .08f, .11f, 1f) }
@@ -84,12 +84,19 @@ class Stage(context: Context) : SurfaceView(context) {
     private var seen = 0L; private var slow = 0f; private var count = 0
     /** Essais : definition fixe, meme sur une machine lente. */
     var steady = false
+    /** Cadence visee, en images par seconde. */
+    var rate = 60; set(v) { field = v; count = 0; slow = 0f }
+    private var warmth = 0
     private fun pace(ns: Long) {
         if (steady) return
         val d = (ns - seen) / 1e6f; seen = ns; if (d > 200f) return
-        slow += ((if (d > 20f) 1f else 0f) - slow) * .02f; count++
+        slow += ((if (d > 1250f / rate) 1f else 0f) - slow) * .02f; count++
         if (count > 240 && slow > .45f && grain > .75f) { fine(if (grain > .9f) .86f else .74f); count = 0; slow = 0f }
     }
+    /** Telephone chaud : moins de points a calculer et plus d'ombre de contact ; tout revient quand il refroidit. */
+    fun ease(heat: Int) { if (steady || heat == warmth) return; warmth = heat; count = 0; slow = 0f
+        shade(heat == 0); fine(if (heat == 0) 1f else if (heat == 1) .82f else .7f) }
+    private fun shade(on: Boolean) { view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = on; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.MEDIUM; lowPassFilter = View.QualityLevel.MEDIUM; upsampling = View.QualityLevel.HIGH } }
 
     // ================================================================ modeles
     private fun upload(g: Mesh): Model {
@@ -153,19 +160,22 @@ class Stage(context: Context) : SurfaceView(context) {
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
-    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, make: Mesh.() -> Unit) {
+    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, make: Mesh.() -> Unit) {
         if (k <= .001f) return
         val x0 = models.getOrPut(key) { upload(Mesh().apply(make)) }
         val pool = pools.getOrPut(key) { Pool() }
         if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, true)
         val n = pool.nodes[pool.used++]
         val y = h + (lift?.invoke(x, z) ?: 0f)
-        if (!n.moved(x, z, y, a, k, ky, kx, pitch)) { dress(n, tint, glow, rough); return }
+        if (!n.moved(x, z, y, a, k, ky, kx, pitch, roll)) { dress(n, tint, glow, rough); return }
         val c = cos(a); val s = sin(a); val cp = cos(pitch); val sp = sin(pitch)
         // Cap autour de y, puis assiette : le nez se leve.
         m[0] = c * cp * kx; m[1] = sp * kx; m[2] = s * cp * kx; m[3] = 0f
         m[4] = -c * sp * ky; m[5] = cp * ky; m[6] = -s * sp * ky; m[7] = 0f
         m[8] = -s * k; m[9] = 0f; m[10] = c * k; m[11] = 0f
+        // Puis sur l'aile : positif, l'aile droite s'abaisse.
+        if (roll != 0f) { val cr = cos(roll); val sr = sin(roll) * k / ky; val q = sin(roll) * ky / k
+            for (i in 4..6) { val u = m[i]; val v = m[i + 4]; m[i] = u * cr + v * q; m[i + 4] = v * cr - u * sr } }
         m[12] = x * U; m[13] = y * U; m[14] = z * U; m[15] = 1f
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)

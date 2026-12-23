@@ -135,7 +135,10 @@ class Relief(private val t: Terrain, seed: Long) {
         }
         val water: Mesh.() -> Unit = {
             val at = IntArray(total) { -1 }
-            fun v(k: Int): Int { if (at[k] < 0) at[k] = vertex(px[k], SEA, pz[k], 0f, 1f, 0f, ((255 * (.15f + .85f * (EDGE - d[k]) / 70f).coerceIn(0f, 1f)).toInt() shl 16)); return at[k] }
+            // Au milieu d'une eau etroite, la seconde lisiere d'ecume dessinerait des losanges : le vert l'eteint.
+            val wide = max(2, (30f / g).toInt())
+            fun thin(k: Int): Float { val i = k % (w + 1); val j = k / (w + 1); var m = 0f; for (b in max(0, j - wide)..min(h, j + wide)) for (a in max(0, i - wide)..min(w, i + wide)) { val q = b * (w + 1) + a; if (used[q]) m = max(m, EDGE - d[q]) }; return 1f - smooth((m - 19f) / 10f) }
+            fun v(k: Int): Int { if (at[k] < 0) at[k] = vertex(px[k], SEA, pz[k], 0f, 1f, 0f, ((255 * (.15f + .85f * (EDGE - d[k]) / 70f).coerceIn(0f, 1f)).toInt() shl 16) or ((255 * thin(k)).toInt() shl 8)); return at[k] }
             for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val k = j * (w + 1) + i; if (minOf(d[k], d[k + 1], d[k + w + 1], d[k + w + 2]) < EDGE + .5f) quad(v(k), v(k + 1), v(k + w + 2), v(k + w + 1)) }
         }
     }

@@ -11,12 +11,15 @@ object Kit {
     fun lamp(c: Int) = (c and 0xFFFFFF) or (0x80 shl 24)
     fun tone(k: Float) = Mesh.tone(k)
     val INK = own(0x2B2B30); val PAPER = own(0xF4EFE3); val STEEL = own(0xA9ABB0); val RUBBER = own(0x222226); val WOOD = own(0x8A6A4C); val STONE = own(0xC9C2B4)
-    private val GLASS = lamp(0x39424E); private val WINDOW = lamp(0xF2CE84)
+    val GLASS = lamp(0x39424E); val WINDOW = lamp(0xFAD488); /** Balise de piste. */ val BEACON = lamp(0xFFDC82)
 
     val token: Array<Mesh.() -> Unit> = Array(Place.entries.size) { i -> { extrude(Glyphs.of(Place.entries[i]), 0f, .62f, .13f, tone(1f), tone(1f), Place.entries[i] == Place.ROND) } }
     val tokenKey = Array(Place.entries.size) { "token$it" }
     val stationKey = Array(Place.entries.size) { "station$it" }; val plinthKey = Array(Place.entries.size) { "plinth$it" }
     fun station(k: Place): Mesh.() -> Unit = { extrude(Glyphs.of(k).map { it * 22f }, 3f, 15f, 2.6f, tone(.86f), tone(1f), k == Place.ROND) }
+    /** La meme piece, allumee de l'interieur. */
+    val lanternKey = Array(Place.entries.size) { "lantern$it" }
+    fun lantern(k: Place): Mesh.() -> Unit = { lamp(0xFFFFFF).let { extrude(Glyphs.of(k).map { p -> p * 22f }, 3f, 15f, 2.6f, it, it, k == Place.ROND) } }
     fun plinth(k: Place): Mesh.() -> Unit = { extrude(Glyphs.of(k).map { it * 28.5f }, -9f, 4.4f, 1.4f, tone(.9f), tone(1f), k == Place.ROND) }
 
     private fun nose(m: Float): List<V2> { val h = 10.6f + m; val out = ArrayList<V2>()
@@ -110,6 +113,8 @@ object Kit {
     val signal: Mesh.() -> Unit = { lathe(0f, 0f, listOf(2f to 0f, 1f to 1.6f, .9f to 20f), 10) { INK }; pill(-3f, 3f, -3f, 3f, 1.6f, 19f, 29f, 1f, INK) }
     val bulb: Mesh.() -> Unit = { ball(0f, 30f, 0f, 3.6f, (tone(1f) and 0xFFFFFF) or (0x80 shl 24), 1f, 10) }
     val island: Mesh.() -> Unit = { disc(V2(0f, 0f), 30f, 1.7f, 2f, own(0x8F8C84), n = 40); disc(V2(0f, 0f), 27.5f, 2f, 2f, own(0x6A6B70), n = 40); disc(V2(0f, 0f), 11.5f, 4f, 3f, STONE, n = 28); disc(V2(0f, 0f), 9.4f, 5f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 4.5f, 0f, .8f, 0f) }
+    /** Ilot d'un bassin : un jardin rond et son arbre. */
+    val islet: Mesh.() -> Unit = { disc(V2(0f, 0f), 11.5f, 2f, 9f, STONE, n = 28); disc(V2(0f, 0f), 9.6f, 3f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 2.5f, 0f, .8f, 0f) }
     /** Portail : arc de pierre, mur de soutenement en gradins, et la voute sombre derriere. x : vers la sortie. */
     val portal: Mesh.() -> Unit = {
         for (s in intArrayOf(-1, 1)) { box(-6f, 5f, s * 18f - 3.6f, s * 18f + 3.6f, -4f, 21f, .8f, STONE); for (i in 0..2) { val z = s * (25.4f + i * 7.4f); box(-6f, 3f, z - 4f, z + 4f, -4f, 29f - i * 3.4f, .8f, STONE) } }
@@ -146,9 +151,18 @@ object Kit {
         for (s in intArrayOf(-1, 1)) face(wall, cx + s * w, h, cz + d * s, cx + s * w, h, cz - d * s, cx + s * w, p - 1f, cz)
         for (s in intArrayOf(-1, 1)) { var x = -w + 3f; while (x < w - 2.4f) { var q = 3f; while (q < h - 3.6f) { pane(cx + x, cz + s * (d + .2f), q, 3f, 0, s); q += 6.4f }; x += 5f } }
     }
+    /** Toit a quatre pans, faitage dans la longueur. */
+    private fun Mesh.hip(cx: Float, cz: Float, w: Float, d: Float, y: Float, h: Float, col: Int, e: Float = 1.6f) {
+        val x = w + e; val z = d + e; val u = max(0f, w - d); val v = max(0f, d - w)
+        for (s in intArrayOf(-1, 1)) {
+            slope(col, cx - x, y, cz + s * z, cx + x, y, cz + s * z, cx + u, y + h, cz + s * v, cx - u, y + h, cz + s * v)
+            slope(col, cx + s * x, y, cz - z, cx + s * x, y, cz + z, cx + s * u, y + h, cz + v, cx + s * u, y + h, cz - v)
+        }
+    }
     class Built(val r: Float, val make: Mesh.() -> Unit)
     private val CREAM = own(0xEFE7D6); private val OCHRE = own(0xE0C08E); private val ROSE = own(0xD8A692); private val BRICK = own(0xB4705A); private val SLATE = own(0xB7C2CA); private val SAGE = own(0xB9C4A6)
-    /** Vingt batiments differents. dim : assombrit les toits la nuit, pour que le reseau reste devant. */
+    private val BRASS = own(0xD9A94A)
+    /** Une quarantaine de batiments differents ; les pays (Clime) y puisent par leur rang. dim : assombrit les toits la nuit, pour que le reseau reste devant. */
     fun city(dim: (Int) -> Int): List<Built> {
         val tile = own(dim(0xB9694B)); val clay = own(dim(0xC67B57)); val slate = own(dim(0x737A84)); val rust = own(dim(0xA95C46)); val green = own(dim(0x7F9F68)); val zinc = own(dim(0xA9B0B5)); val flat = own(dim(0xD9D2C4))
         fun house(w: Float, d: Float, h: Float, t: Int, c: Int) = Built(hypot(w, d)) { gable(0f, 0f, w, d, h, t, c); box(w * .4f, w * .4f + 2.6f, -d * .5f - 1.3f, -d * .5f + 1.3f, h, h + d * .72f + 2f, 0f, BRICK) }
@@ -174,6 +188,40 @@ object Kit {
             Built(19f) { for ((i, c) in listOf(ROSE, CREAM, OCHRE, SLATE).withIndex()) { val x = -13.5f + i * 9f; val h = 14f + (i * 5 % 3) * 2.4f; walls(x, 0f, 4.4f, 7f, 0f, h, c, 5f, 3.4f); slope(if (i % 2 == 0) tile else slate, x - 4.4f, h, -7.6f, x - 4.4f, h + 5f, 0f, x + 4.4f, h + 5f, 0f, x + 4.4f, h, -7.6f); slope(if (i % 2 == 0) tile else slate, x - 4.4f, h, 7.6f, x + 4.4f, h, 7.6f, x + 4.4f, h + 5f, 0f, x - 4.4f, h + 5f, 0f); for (s in intArrayOf(-1, 1)) face(c, *(if (s > 0) floatArrayOf(x + 4.4f, h, 7f, x + 4.4f, h, -7f, x + 4.4f, h + 5f, 0f) else floatArrayOf(x - 4.4f, h, -7f, x - 4.4f, h, 7f, x - 4.4f, h + 5f, 0f))) } },
             // Chateau d'eau.
             Built(9f) { lathe(0f, 0f, listOf(3.4f to -6f, 2.4f to 20f, 8.4f to 27f, 8.4f to 34f, 0f to 37f), 18) { if (it < 2) CREAM else if (it == 2) own(dim(0xC4705A)) else zinc } },
+            // Corps de ferme : longere et grange.
+            Built(23f) { gable(-6f, 5f, 15f, 7f, 10f, tile, CREAM); gable(9f, -7f, 11f, 7.6f, 12f, rust, own(0xA8785A), .62f); box(4f, 14f, .7f, 1.1f, 0f, 8f, 0f, WOOD) },
+            // Silos.
+            Built(13f) { for ((x, z) in listOf(-6f to 0f, 6f to -2f)) { lathe(x, z, listOf(5.4f to -6f, 5.4f to 22f, 0f to 27f), 14) { if (it == 0) CREAM else zinc }; lathe(x, z, listOf(5.7f to 9f, 5.7f to 10.4f), 14) { zinc } }; beam(-6f, 27f, 0f, 6f, 27f, -2f, 1.3f, STEEL); box(-2.4f, 2.4f, 4f, 9f, -6f, 7f, 0f, BRICK) },
+            // Serres.
+            Built(21f) { val v = lamp(0xC6DCD2); for (s in -1..1) { val z = s * 9.4f; box(-17f, 17f, z - 4.2f, z + 4.2f, -6f, 5f, 0f, v); slope(v, -17f, 5f, z - 4.2f, -17f, 8.4f, z, 17f, 8.4f, z, 17f, 5f, z - 4.2f); slope(v, -17f, 5f, z + 4.2f, 17f, 5f, z + 4.2f, 17f, 8.4f, z, -17f, 8.4f, z); for (x in -2..2) beam(x * 8.4f, 5f, z - 4.3f, x * 8.4f, 8.6f, z, .6f, PAPER) } },
+            // Entrepot : toit plat, lanterneaux, quais.
+            Built(25f) { box(-21f, 21f, -12f, 12f, -6f, 11f, .5f, SLATE, flat); box(-21.3f, 21.3f, -12.3f, 12.3f, 8f, 9.6f, 0f, own(0x5F86A0)); for (x in -2..2) { box(x * 8f - 2.4f, x * 8f + 2.4f, -8f, 8f, 11f, 12f, 0f, WINDOW); box(x * 8f - 2.6f, x * 8f + 2.6f, 12f, 12.8f, -2f, 6f, 0f, own(0x70777E)) } },
+            // Usine a cheminees.
+            Built(22f) { walls(-3f, 0f, 15f, 10f, 0f, 14f, BRICK, 6.4f, 5f, 3.6f); box(-17f, 11f, -9f, 9f, 13.6f, 14.4f, 0f, flat); for (z in intArrayOf(-6, 5)) { lathe(16f, z.toFloat(), listOf(3f to -6f, 2.2f to 34f), 12) { BRICK }; for (y in listOf(25f, 30f)) lathe(16f, z.toFloat(), listOf(2.7f to y, 2.6f to y + 2.6f), 12) { PAPER } } },
+            // Cuves.
+            Built(20f) { for ((x, z) in listOf(-8f to -7f, 8.5f to -6f, 0f to 8.4f)) { lathe(x, z, listOf(7.2f to -6f, 7.2f to 11f, 0f to 13.4f), 18) { if (it == 0) PAPER else zinc }; lathe(x, z, listOf(7.4f to 3f, 7.4f to 4.6f), 18) { own(0xC4705A) } }; beam(-8f, 13f, -7f, 8.5f, 13f, -6f, 1f, STEEL) },
+            // Mairie et son horloge.
+            Built(19f) { walls(0f, 0f, 16f, 8f, 0f, 15f, CREAM, 6f, 4.6f, 3.4f); hip(0f, 0f, 16f, 8f, 15f, 6f, slate); walls(0f, 0f, 4.4f, 8.8f, 0f, 24f, CREAM, 6f, 4.6f, 3.4f); hip(0f, 0f, 4.4f, 4.4f, 24f, 8f, slate); box(-4.4f, 4.4f, -4.4f, 4.4f, 20f, 24f, 0f, CREAM); for (s in intArrayOf(-1, 1)) box(-2.2f, 2.2f, s * 8.8f - .2f, s * 8.8f + .2f, 17f, 21.4f, 0f, WINDOW) },
+            // Immeuble de pierre, comble a brisis.
+            Built(19f) { walls(0f, 0f, 15f, 11f, 0f, 21f, CREAM, 5f, 4f, 3f); box(-15.6f, 15.6f, -11.6f, 11.6f, 20.4f, 21.6f, 0f, STONE); box(-14f, 14f, -10f, 10f, 21f, 27f, 3.6f, slate, zinc); for (x in -2..2) for (s in intArrayOf(-1, 1)) box(x * 5.4f - 1.2f, x * 5.4f + 1.2f, s * 9.6f - .9f, s * 9.6f + .9f, 21.6f, 25f, 0f, WINDOW); for (x in intArrayOf(-9, 8)) box(x - 1.6f, x + 1.6f, -2f, 2f, 26f, 30f, 0f, BRICK) },
+            // Tour moderne en trois corps.
+            Built(15f) { walls(-3f, -2f, 7f, 8f, 0f, 46f, SLATE, 4.6f, 3.6f, 3f); walls(5f, 2f, 5f, 7f, 0f, 34f, PAPER, 4.6f, 3.6f, 3f); walls(-2f, 7f, 5f, 4f, 0f, 22f, SLATE, 4.6f, 3.6f, 3f); beam(-3f, 46f, -2f, -3f, 57f, -2f, .8f, STEEL) },
+            // Residence a balcons.
+            Built(16f) { walls(0f, 0f, 10f, 9f, 0f, 36f, PAPER, 5f, 4.2f, 3f); for (y in 1..6) for (s in intArrayOf(-1, 1)) box(-10.6f, 10.6f, s * 10.4f - 1.4f, s * 10.4f + 1.4f, y * 5f - .2f, y * 5f + 1.2f, 0f, ROSE); box(-4f, 4f, -4f, 4f, 36f, 39f, 0f, flat) },
+            // Maison rouge du Nord.
+            Built(15f) { gable(0f, 0f, 12f, 8f, 11f, slate, own(0xA2503F), .9f); for (s in intArrayOf(-1, 1)) for (q in intArrayOf(-1, 1)) box(s * 12f - .5f, s * 12f + .5f, q * 8f - .5f, q * 8f + .5f, -6f, 11f, 0f, PAPER); box(3f, 5.6f, -1.3f, 1.3f, 12f, 21f, 0f, BRICK) },
+            // Ecole : deux ailes et un preau.
+            Built(22f) { walls(-8f, 0f, 6f, 15f, 0f, 13f, OCHRE, 5.6f, 4.4f, 3.4f); hip(-8f, 0f, 6f, 15f, 13f, 5f, tile); walls(7f, -9f, 9f, 6f, 0f, 13f, OCHRE, 5.6f, 4.4f, 3.4f); hip(7f, -9f, 9f, 6f, 13f, 5f, tile) },
+            // Maison de terre, terrasse et coupole.
+            Built(16f) { val c = own(0xE3CBA0); walls(-3f, 0f, 9f, 9f, 0f, 14f, c, 7f, 6f, 3f); walls(8f, 3f, 5f, 6f, 0f, 9f, own(0xD6B98A), 7f, 5f, 3f); for (s in intArrayOf(-1, 1)) { box(-12f, 6f, s * 8.5f - .5f, s * 8.5f + .5f, 14f, 16f, 0f, c); box(-3f + s * 8.5f - .5f, -3f + s * 8.5f + .5f, -9f, 9f, 14f, 16f, 0f, c) }; ball(-5f, 13.6f, -2f, 4.6f, PAPER, 1f, 12) },
+            // Mosquee : coupole et minaret.
+            Built(19f) { val c = own(0xEAD9B6); walls(0f, 0f, 12f, 12f, 0f, 13f, c, 8f, 6f, 5f); lathe(0f, 0f, listOf(9f to 13f, 9f to 16f), 20) { c }; lathe(0f, 0f, (0..6).map { val a = it / 6f * PI.toFloat() / 2; 9f * cos(a) to 16f + 9.6f * sin(a) }, 20) { own(dim(0x7FA79B)) }; beam(0f, 25f, 0f, 0f, 29f, 0f, .7f, BRASS); lathe(13f, 13f, listOf(2.4f to -6f, 2f to 30f, 3.2f to 31f, 3.2f to 32.4f, 1.6f to 32.4f, 1.6f to 38f, 0f to 43f), 12) { if (it == 5) own(dim(0x7FA79B)) else c } },
+            // Pagode.
+            Built(16f) { for (i in 0..3) { val w = 9.6f - i * 1.7f; val y = i * 9f; walls(0f, 0f, w, w, y, y + 8f, own(0xB65A45), 7f, 4.4f, 3.6f); hip(0f, 0f, w, w, y + 7f, 4.6f, slate, 3.6f) }; beam(0f, 38f, 0f, 0f, 47f, 0f, .9f, BRASS) },
+            // Maison de bois a toit sombre.
+            Built(16f) { box(-13f, 13f, -8.6f, 8.6f, -6f, 8f, 0f, own(0xC9B08C)); for (x in -2..2) for (s in intArrayOf(-1, 1)) pane(x * 5f, s * 8.8f, 2f, 4f, 0, s, 1.7f); hip(0f, 0f, 13f, 8.6f, 7.6f, 6f, slate, 3f); box(-7f, 7f, -4.4f, 4.4f, 10f, 15f, 0f, PAPER); hip(0f, 0f, 7f, 4.4f, 14.6f, 4.4f, slate, 2f) },
+            // Maison sur pilotis, toit de palme.
+            Built(15f) { for (x in intArrayOf(-9, 0, 9)) for (z in intArrayOf(-5, 5)) beam(x.toFloat(), -6f, z.toFloat(), x.toFloat(), 5f, z.toFloat(), 1.4f, WOOD); box(-12f, 12f, -7.4f, 7.4f, 4.4f, 5.6f, 0f, WOOD); box(-9.6f, 9.6f, -5.6f, 5.6f, 5.6f, 12f, 0f, own(0xD0A878)); for (x in -1..1) for (s in intArrayOf(-1, 1)) pane(x * 6f, s * 5.8f, 7f, 3.4f, 0, s, 1.5f); hip(0f, 0f, 9.6f, 5.6f, 11.6f, 8f, own(dim(0xC2A062)), 3.4f) },
         )
     }
     /** Maison lointaine, en quelques faces. */
@@ -192,6 +240,30 @@ object Kit {
         for (i in 0..4) { val a = i * 1.1f; val b = (i + 1) * 1.1f; beam(a * a * .12f, i * 4f - 2f, 0f, b * b * .12f, i * 4f + 2.2f, 0f, 1.5f - i * .12f, WOOD) }
         for (i in 0..6) { val a = i * .9f; val c = cos(a); val s = sin(a); val x = 3.4f; for (q in intArrayOf(-1, 1)) { slope(tone(.95f), x, 18.6f, 0f, x + c * 6f - s * 1.6f * q, 19.6f, s * 6f + c * 1.6f * q, x + c * 6f, 20.4f, s * 6f); slope(tone(.95f), x + c * 6f - s * 1.6f * q, 19.6f, s * 6f + c * 1.6f * q, x + c * 11f, 15f, s * 11f, x + c * 6f, 20.4f, s * 6f) } }
     }
+    // ---------------------------------------------------------------- arbres et cultures des pays
+    private fun Mesh.trunk(r: Float, h: Float, col: Int = WOOD) = lathe(0f, 0f, listOf(r to -4f, r * .7f to h), 6) { col }
+    /** Pieces du decor par espece, celles qui ne sont pas deja plus haut. */
+    val flora: Map<Int, Mesh.() -> Unit> = mapOf(
+        POPLAR to { trunk(1.3f, 6f); ball(0f, 15f, 0f, 3.9f, tone(.96f), 2.9f, 8) },
+        CYPRESS to { lathe(0f, 0f, listOf(1f to -2f, 3.1f to 5f, 2.5f to 15f, 0f to 27f), 8) { tone(.84f + .06f * it) } },
+        BIRCH to { trunk(1.1f, 12f, PAPER); ball(0f, 14f, 0f, 4.7f, tone(1f), 1.35f, 8); ball(2f, 10.6f, 1.6f, 3f, tone(.92f), 1.1f, 6) },
+        FRUIT to { trunk(1.2f, 5f); ball(0f, 9f, 0f, 5f, tone(.94f), .95f, 8); for ((x, y, z) in listOf(Triple(4f, 9f, 1.6f), Triple(-2.6f, 11.6f, 3f), Triple(-3f, 9f, -3.4f), Triple(2f, 12.4f, -2.6f))) ball(x, y, z, 1.05f, own(0xD9694C), 1f, 4) },
+        CHERRY to { trunk(1.4f, 7f, own(0x6E5148)); ball(0f, 11f, 0f, 6f, own(0xE8B4BC), .92f, 8); ball(3.6f, 9.4f, 2.4f, 4.2f, own(0xF0C8CC), .9f, 7); ball(-3.4f, 10f, -2f, 4.2f, own(0xDFA3AF), .9f, 7) },
+        OLIVE to { trunk(1.6f, 5f, own(0x7D6A55)); ball(-1.6f, 8.6f, 0f, 4.4f, own(0x9DAA88), .8f, 7); ball(2.6f, 8f, 1.4f, 3.8f, own(0x8C9B7A), .8f, 7) },
+        PARASOL_PINE to { trunk(1.3f, 17f, own(0x93694E)); ball(0f, 18f, 0f, 7.6f, tone(1f), .42f, 9); ball(2.4f, 20f, 1.4f, 4.6f, tone(.92f), .5f, 7) },
+        HEDGE to { box(-7.6f, 7.6f, -1.9f, 1.9f, -4f, 4.6f, .7f, tone(.96f)) },
+        WHEAT to { val a = own(0xDDBB66); val b = own(0xD0AC58); for (i in -1..1) box(-7.4f, 7.4f, i * 4.94f - 2.47f, i * 4.94f + 2.47f, -4f, if (i == 0) 2.2f else 2.7f, 0f, if (i == 0) b else a) },
+        VINES to { box(-7.4f, 7.4f, -7.4f, 7.4f, -4f, .7f, 0f, own(0xB79A72)); for (i in intArrayOf(-1, 1)) box(-7.4f, 7.4f, i * 3.7f - 1.35f, i * 3.7f + 1.35f, 0f, 4.4f, 0f, own(if (i < 0) 0x86A266 else 0x91AC70)) },
+        LAVENDER to { box(-7.4f, 7.4f, -7.4f, 7.4f, -4f, .7f, 0f, own(0xB7A184)); for (i in -1..1) box(-7.4f, 7.4f, i * 4.94f - 1.5f, i * 4.94f + 1.5f, 0f, 2.8f, 0f, own(0x9A86B8)) },
+        RICE to { box(-7.4f, 7.4f, -7.4f, 7.4f, -4f, 1.6f, 0f, own(0x9FB277)); box(-6.7f, 6.7f, -6.7f, 6.7f, 0f, 1.8f, 0f, own(0x86B3B0)); for (i in -1..1) box(-6.2f, 6.2f, i * 4f - .7f, i * 4f + .7f, 0f, 3.3f, 0f, own(0x8DB56A)) },
+        GREENS to { box(-7.4f, 7.4f, -7.4f, 7.4f, -4f, .7f, 0f, own(0x9C7E5E)); for (i in 0..3) box(-7f, 7f, i * 3.7f - 6.6f, i * 3.7f - 4.5f, 0f, 2f, 0f, own(if (i % 2 == 0) 0x86A85E else 0x9DBB70)) },
+        RAPE to { val a = own(0xDDCB7A); for (i in -1..1) box(-7.4f, 7.4f, i * 4.94f - 2.47f, i * 4.94f + 2.47f, -4f, if (i == 0) 2.8f else 3.2f, 0f, if (i == 0) own(0xCFBE70) else a) },
+        HAY to { lathe(0f, 0f, listOf(3.4f to -2f, 3.4f to 4.2f, 0f to 4.8f), 10) { own(if (it == 0) 0xD2AE62 else 0xE0C07C) } },
+        SHEEP to { ball(0f, 3f, 0f, 2.3f, PAPER, .85f, 6); ball(2.5f, 3.5f, 0f, 1.1f, INK, 1f, 5) },
+        POND to { disc(V2(0f, 0f), 17.5f, 1.3f, 5f, STONE, n = 22); disc(V2(0f, 0f), 15.4f, 1.7f, 2f, own(0x6FA9BE), n = 22); ball(4f, 2f, 3f, 1.4f, PAPER, .8f, 6) },
+    )
+    /** Ilot de ville, sous un batiment. */
+    val plate: Mesh.() -> Unit = { box(-16.4f, 16.4f, -16.4f, 16.4f, -5f, 1.3f, 0f, own(0xCFC8B8)) }
     val rock: Mesh.() -> Unit = { ball(0f, .6f, 0f, 4f, STONE, .7f, 6); ball(4f, 0f, 2f, 2.6f, own(0xB5AEA0), .7f, 6) }
 
     // ---------------------------------------------------------------- campagne et ciel
@@ -217,18 +289,12 @@ object Kit {
     }
 
     // ================================================================ port et aeroport
-    /** Peniche du jeu de canaux : coque et cale a la couleur de son usine, cabine claire a l'arriere. */
-    val lighter: Mesh.() -> Unit = { hull(13f, 5.2f, -2f, 3.4f, tone(.72f), tone(1f), .5f); box(-4.8f, 6f, -3.2f, 3.2f, 3f, 5.4f, .6f, tone(.82f)); box(-11f, -6.6f, -3f, 3f, 3f, 8.2f, .6f, PAPER); box(-6.7f, -6.4f, -2.2f, 2.2f, 5.4f, 7.4f, 0f, WINDOW) }
-    /** Vantail d'ecluse, sa passerelle, et la maison de l'eclusier. */
-    val leaf: Mesh.() -> Unit = { box(0f, 12.4f, -.9f, .9f, -9f, 3.4f, .3f, own(0x4A4640)); box(0f, 12.4f, -1.5f, 1.5f, 3.4f, 4.1f, .2f, PAPER) }
-    val keeper: Mesh.() -> Unit = { gable(0f, 0f, 7f, 5.4f, 8f, BRICK, CREAM) }
-    val weir: Mesh.() -> Unit = { box(-3.4f, 3.4f, -20.5f, 20.5f, -14f, -4.4f, .6f, STONE); for (i in -2..2) box(-1.6f, 1.6f, i * 8f - 1.6f, i * 8f + 1.6f, -5f, -2.2f, .3f, PAPER) }
     val lighthouse: Mesh.() -> Unit = {
         disc(V2(0f, 0f), 19f, 3f, 5f, STONE, n = 24)
         val red = own(0xC4452F); for (i in 0..4) { lathe(0f, 0f, listOf(9.6f - i * .92f to 3f + i * 9.4f, 8.68f - i * .92f to 3f + (i + 1) * 9.4f), 24) { if (i % 2 == 0) PAPER else red } }
         disc(V2(0f, 0f), 7.6f, 51.4f, 1.8f, INK, n = 20); lathe(0f, 0f, listOf(4f to 51f, 4f to 58f), 14) { lamp(0xFFE9A8) }; lathe(0f, 0f, listOf(6f to 58f, 5f to 60.5f, 0f to 65f), 16) { red }; ball(0f, 65.4f, 0f, 1f, INK, 1f, 6)
     }
-    fun runway(p: V2, d: V2): Mesh.() -> Unit = { ribbon(listOf(p - d * 64f, p + d * 64f), 24f, 3f, own(0x5E6066), ends = false) { 1.8f }; for (i in intArrayOf(-3, -2, 2, 3)) ribbon(listOf(p + d * (i * 17f - 4f), p + d * (i * 17f + 4f)), 2.8f, .5f, PAPER, ends = false) { 2.1f }; for (i in -4..4) for (s in intArrayOf(-1, 1)) (p + d * (i * 15f) + d.perp() * (s * 13.4f)).let { ball(it.x, 2f, it.y, .8f, WINDOW, 1f, 6) } }
+    fun runway(p: V2, d: V2): Mesh.() -> Unit = { ribbon(listOf(p - d * 86f, p + d * 86f), 24f, 3f, own(0x5E6066), ends = false) { 1.8f }; for (i in intArrayOf(-4, -3, -2, 2, 3, 4)) ribbon(listOf(p + d * (i * 17f - 4f), p + d * (i * 17f + 4f)), 2.8f, .5f, PAPER, ends = false) { 2.1f }; for (i in -4..4) for (s in intArrayOf(-1, 1)) (p + d * (i * 15f) + d.perp() * (s * 13.4f)).let { ball(it.x, 2.2f, it.y, 1.25f, BEACON, 1f, 6) } }
     val terminal: Mesh.() -> Unit = { pill(-26f, 26f, -9f, 9f, 4f, 0f, 9f, .6f, GLASS); pill(-28f, 28f, -11f, 11f, 5f, 9f, 12.6f, 1.6f, PAPER); lathe(19f, 0f, listOf(3f to 12f, 2.4f to 30f, 5f to 32f, 5.4f to 37f, 0f to 39f), 14) { if (it == 2) GLASS else PAPER } }
     val pylon: Mesh.() -> Unit = { beam(0f, 0f, 0f, 0f, 34f, 0f, 3.6f, STEEL); beam(0f, 34f, -8f, 0f, 34f, 8f, 2.6f, tone(1f)); disc(V2(0f, 0f), 5f, 1.6f, 2f, STONE) }
 }

@@ -83,6 +83,8 @@ class Tram(
     @Transient var path: Track? = null
     /** Voies deja parcourues, la plus recente d'abord : la queue d'une longue rame y roule encore. */
     @Transient val trail = ArrayList<Track>()
+    /** Avion detourne en plein ciel : ce trajet-la ne commence pas au sol. */
+    @Transient var aloft = false
     val cars get() = locos + wagons
     /** La voiture k est-elle une motrice ? */
     fun engine(k: Int) = k == 0 || locos > 1 && k == cars - 1
@@ -101,12 +103,17 @@ enum class Gift(val title: String) {
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
     CAMION("Camions"),
-    /** Jeu de canaux. */ ECLUSE("Écluse"),
+    /** Villes d'eau. */ PONTON("Pontons"), VAPORETTO("Vaporetto"),
     CENTRALE("Centrale"), SOLAIRE("Panneaux solaires"), EOLIENNE("Éolienne"), POMPE("Pompe"), BATTERIE("Batterie"), RESERVOIR("Château d'eau"), LIGNES("Câbles et tuyaux"), DOUBLE("Ligne double");
+    /** Ce qu'un nouveau moyen de transport apporte, en une ligne. */
+    val boon get() = when (this) {
+        FERRY -> "Suit l'eau, sans ligne ni pont"; METRO -> "Rapide, passe sous l'eau sans pont"
+        CABLE -> "Survole tout, sans pont ; ses deux stations partagent leur foule"
+        SHINKANSEN -> "Le plus rapide, entre gares éloignées"; VAPORETTO -> "Emmène les passants, de ponton en ponton"; else -> null }
     /** Ouvrage que ce renfort pose sur la carte. */
     val knot get() = when (this) { CENTRALE -> Knot.PLANT; SOLAIRE -> Knot.SOLAR; EOLIENNE -> Knot.WIND; POMPE -> Knot.PUMP; BATTERIE -> Knot.BATTERY; RESERVOIR -> Knot.TOWER; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
-    val road get() = this in ROUTE..TUNNEL || this == ECLUSE
+    val road get() = this in ROUTE..TUNNEL || this == PONTON || this == VAPORETTO
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -141,8 +148,11 @@ class GameState(
     var novelty: Gift? = null,
     /** Montagnes (depuis la 3.2), et duree d'un jour quand la partie a ete commencee. */
     val peaks: Boolean = false, var pace: Float = 72f,
-    /** Jeu de canaux (depuis la 4.0) : le moteur des routes, sur l'eau. Ecluses posees, un nombre par troncon, et reserve. */
-    val canal: Boolean = false, val locks: MutableList<Int> = mutableListOf(), var lockStock: Int = 0,
+    /** Villes d'eau : le moteur des routes, sur les canaux. Depuis la 6.0, pontons, vaporetti et passants a pied. */
+    val canal: Boolean = false, val piers: MutableList<Pier> = mutableListOf(), var pierStock: Int = 0,
+    val vapos: MutableList<Vapo> = mutableListOf(), var vapoStock: Int = 0, val walkers: MutableList<Walker> = mutableListOf(),
+    /** Troncons redessines au doigt : couple d'arrets, et la forme choisie. */
+    val bends: MutableMap<Int, Int> = mutableMapOf(),
     /** Jeu de l'eau et de l'electricite ; absent des autres. */
     val grid: GridState? = null,
 ) { val game get() = if (grid != null) Game.GRID else if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
@@ -187,8 +197,10 @@ sealed interface Event {
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
-    /** Un bateau entre dans une ecluse. */
-    data class Sluice(val x: Float, val up: Boolean) : Event
+    /** Un vaporetto accoste : crew, passants a bord. Un passant y monte, ou en descend pres de chez lui. */
+    data class Moored(val pier: Int, val x: Float, val crew: Int) : Event
+    data class Aboard(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
+    data class Ashore(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
     data class Alarm(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event

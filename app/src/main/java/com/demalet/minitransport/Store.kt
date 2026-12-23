@@ -44,13 +44,18 @@ class Store(context: Context) {
     // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
     private fun read(k: String): GameState? = p.getString(k, null)?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
         // Avant la 4.0, le port etait un jeu de trains : ses parties ne se reprennent pas, ses records restent.
-        ?.takeIf { !it.port }
+        // Avant la 6.0, il se jouait avec des ecluses : ses villes ont change.
+        ?.takeIf { !it.port && (!it.canal || PORTS.any { c -> c.id == it.city }) }
     fun loadFree(city: String, g: Game) = read("free_${key(g)}$city")
     fun load(g: Game) = read("${key(g)}game")
 
     // Les versions 1.0 a 1.4 demandaient un jeton GitHub : on efface ce qui en resterait.
     init {
         if (p.contains("token")) p.edit().remove("token").apply()
+        // Avant la 6.0, le port avait ses seize villes : leurs records passent aux villes d'eau, rang pour rang.
+        if (DOCKS.any { p.contains("best_port_$it") || p.contains("free_port_$it") }) p.edit().apply {
+            DOCKS.forEachIndexed { i, old -> val was = best(old, Game.PORT); if (was > best(PORTS[i].id, Game.PORT)) putInt("best_port_${PORTS[i].id}", was); remove("best_port_$old"); remove("free_port_$old") }
+        }.apply()
         // Avant la 2.0, les villes etaient imaginaires : records reportes, y compris celui des parties en cours.
         if (FORMER.any { p.contains("best_$it") || p.contains("best_road_$it") } || listOf("game", "road_game").any { k -> p.getString(k, "")!!.let { g -> FORMER.any { "\"$it\"" in g } } }) p.edit().apply {
             for (g in listOf(Game.RAIL, Game.ROAD)) {

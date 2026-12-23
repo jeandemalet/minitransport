@@ -14,7 +14,7 @@ class River(private val points: List<V2>, val width: Float) {
 }
 
 /** Relief d'une partie, dessine comme un plan : pans a 0, 45 et 90 degres. */
-class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList(), val shores: List<Shore> = emptyList()) {
+class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList(), /** Phares, au bord de la mer. */ val lights: List<V2> = emptyList()) {
     /** Collines du jeu de routes : on les perce d'un tunnel. */
     val hills = hills.map { rounded(it, true, 60f) }
     fun hill(p: V2, margin: Float = 0f) = hills.any { l -> inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin } }
@@ -33,18 +33,18 @@ class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hi
 class Palette(val groundDay: Int, val waterDay: Int, val groundNight: Int, val waterNight: Int)
 
 /**
- * Ville ou port reel : ses eaux, relevees sur l'image satellite (ESA WorldCover 2021) puis dessinees comme un plan.
- * shores : rives a quais du jeu du port.
+ * Ville reelle : ses eaux, relevees sur l'image satellite (ESA WorldCover 2021) puis dessinees comme un plan.
+ * waters : ville du jeu de canaux, ou chaque bras d'eau se navigue.
  */
 class City(
     val id: String, val name: String,
     /** Voyageurs transportes, tous records additionnes, pour ouvrir la ville. */
     val unlock: Int,
-    val colors: Palette, val bridges: Int, val shores: List<Shore> = emptyList(),
+    val colors: Palette, val bridges: Int, private val waters: Boolean = false,
     private val draw: Pen.() -> Unit,
 ) {
     /** Les eaux ne changent pas : seules les collines du jeu de routes sont tirees au sort. */
-    fun terrain(layout: Long, hills: Int = 0, peaks: Int = 0): Terrain = Pen().apply(draw).done(shores).let { t ->
+    fun terrain(layout: Long, hills: Int = 0, peaks: Int = 0): Terrain = Pen().apply(draw).done(waters).let { t ->
         if (peaks > 0) return Terrain(t.center, t.rivers, t.raw, ranges(t, layout, peaks))
         if (hills == 0) return t
         val r = Random(layout * 17 + 5); val out = ArrayList<List<V2>>(); val at = ArrayList<V2>()
@@ -80,34 +80,20 @@ class City(
 class Pen {
     private val rivers = ArrayList<River>()
     private val lakes = ArrayList<List<V2>>()
+    private val lights = ArrayList<V2>()
     var middle = V2(800f, 450f)
     private fun p(vararg c: Int) = c.toList().chunked(2).map { V2(it[0].toFloat(), it[1].toFloat()) }
 
     fun river(w: Int, vararg c: Int) { rivers += River(p(*c), w.toFloat()) }
     fun sea(vararg c: Int) { lakes += p(*c) }
+    fun beacon(x: Int, y: Int) { lights += V2(x.toFloat(), y.toFloat()) }
     fun lake(x: Int, y: Int, w: Int, h: Int) {
         val c = minOf(w, h) / 40 * 20
         lakes += p(x - w + c, y - h, x + w - c, y - h, x + w, y - h + c, x + w, y + h - c, x + w - c, y + h, x - w + c, y + h, x - w, y + h - c, x - w, y - h + c)
     }
 
-    fun done(shores: List<Shore>): Terrain {
-        val north = shores.firstOrNull { it.sea > 0 }; val south = shores.firstOrNull { it.sea < 0 }
-        fun line(s: Shore) = s.flats.flatMap { (a, b, y) -> listOf(V2(a, y), V2(b, y)) }.let { l -> listOf(V2(-1200f, l[0].y)) + l.drop(1).dropLast(1) + V2(2800f, l.last().y) }
-        val strait = north != null && south != null && north.flats[0].third < south.flats[0].third
-        // Un fleuve entre ses deux rives, ou une mer devant chacune.
-        val seas = if (strait) listOf(line(north!!) + line(south!!).reversed())
-            else shores.map { s -> val far = if (s.sea > 0) 1900f else -900f; line(s) + listOf(V2(2800f, far), V2(-1200f, far)) }
-        val at = if (shores.isEmpty()) middle else V2(800f, if (strait) 480f else if (north == null) 500f else if (south == null) 470f else 430f)
-        // Aux ports, un fleuve couvre toujours les carreaux qu'il traverse : tout canal qui le croise le rejoint.
-        return Terrain(at, if (shores.isEmpty()) rivers else rivers.map { it.atLeast(46f) }, lakes + seas, shores = shores)
-    }
-}
-/** Rive a quais : hauteurs des paliers de gauche a droite, puis abscisses des marches ; chaque marche descend a 45 degres. */
-private fun shore(sea: Int, first: Int, vararg steps: Pair<Int, Int>): Shore {
-    val flats = ArrayList<Triple<Float, Float, Float>>(); var x = -400f; var y = first.toFloat()
-    for ((at, to) in steps) { flats += Triple(x, at.toFloat(), y); x = at + abs(to - y); y = to.toFloat() }
-    flats += Triple(x, 2000f, y)
-    return Shore(flats, sea)
+    /** Aux villes d'eau, un bras couvre toujours les carreaux qu'il traverse : tout canal qui le croise le rejoint. */
+    fun done(waters: Boolean) = Terrain(middle, if (waters) rivers.map { it.atLeast(46f) } else rivers, lakes, lights = lights)
 }
 
 private fun c(v: Long) = v.toInt()
@@ -195,45 +181,111 @@ val CITIES = listOf(
     },
 )
 
-/** Ports du troisieme jeu, dans le meme ordre d'ouverture. */
+/**
+ * Villes d'eau du troisieme jeu, dans leur ordre d'ouverture : lagunes, fleuves et canaux sont l'ossature, les iles restent a ouvrir.
+ * Un phare la ou la mer est au bout.
+ */
 val PORTS = listOf(
-    City("p_rotterdam", "Rotterdam", 0, AZUR, 4, listOf(shore(1, 250, 360 to 330, 900 to 290), shore(-1, 670, 640 to 710))) {
-        river(48, 620, 620, 620, 740, 780, 900, 780, 1800); river(28, 1120, -900, 1120, 80, 1200, 160, 1200, 340)
+    City("v_venise", "Venise", 0, LAGON, 4, waters = true) {
+        sea(-900, -900, 2500, -900, 2500, 1900, 1540, 1900, 1540, 500, 1460, 420, 1240, 420, 1020, 200, 940, 200, 820, 80, 520, 80, 380, 220, 380, 320, 220, 480, 220, 1900, -900, 1900)
+        sea(-900, 840, 1000, 840, 1100, 740, 1100, 660, 1020, 580, 1100, 500, 1220, 500, 1480, 760, 2500, 760, 2500, 1900, -900, 1900)
+        river(80, -900, 640, 640, 640, 700, 700, 980, 700, 1100, 580); river(46, 360, 640, 360, 900); river(46, 760, 700, 760, 900)
+        river(46, 360, 240, 480, 360, 600, 240, 840, 240, 960, 360, 960, 400, 920, 440, 760, 440, 680, 520, 720, 560, 1080, 560)
+        lake(1280, 480, 40, 40); river(46, 1280, 480, 1280, 640); river(46, 1400, 400, 1400, 740); river(46, 600, 240, 600, 60)
+        beacon(1140, 380)
     },
-    City("p_goteborg", "Göteborg", 0, MAUVE, 3, listOf(shore(1, 330, 760 to 290, 1160 to 210), shore(-1, 750, 440 to 670))) { river(26, 1080, -900, 1080, 340) },
-    City("p_hambourg", "Hambourg", 0, ACIER, 5, listOf(shore(1, 250, 300 to 290, 1080 to 330), shore(-1, 670, 700 to 710))) {
-        lake(1300, 60, 60, 70); river(28, 1260, 120, 1240, 140, 1240, 360); river(54, 860, 640, 860, 820, 960, 920, 960, 1800); river(32, 1120, 640, 1120, 1800)
+    City("v_amsterdam", "Amsterdam", 0, ROSE, 4, waters = true) {
+        river(110, 640, -900, 640, 120, 780, 260, 2500, 260)
+        river(46, 560, 120, 480, 200, 480, 440, 600, 560, 800, 560, 920, 440, 920, 260); river(46, 480, 160, 320, 320, 320, 560, 480, 720, 880, 720, 1080, 520, 1080, 260)
+        river(50, 760, 560, 760, 760, 840, 840, 840, 1800); river(46, 320, 320, 200, 200, -900, 200); river(46, 320, 480, 240, 480, 80, 640, 80, 1800)
+        river(60, 1480, 260, 1480, 1800); river(46, 1080, 440, 1480, 440); river(46, 1000, 600, 1480, 600)
     },
-    City("p_kobe", "Kobe", 250, AZUR, 2, listOf(shore(1, 690, 360 to 570, 760 to 530, 1080 to 450))) {},
-    City("p_lehavre", "Le Havre", 500, ACIER, 3, listOf(shore(1, 570, 440 to 650, 860 to 690, 1200 to 730))) {
-        sea(-900, -900, 140, -900, 140, 200, 300, 360, 300, 1900, -900, 1900); river(34, 2500, 380, 1120, 380, 1020, 280, 960, 280, 820, 420, 280, 420)
+    City("v_copenhague", "Copenhague", 0, AZUR, 3, waters = true) {
+        river(70, 880, -900, 880, 200, 800, 280, 800, 360, 440, 720, 440, 1800)
+        river(50, 880, 200, 960, 200, 1040, 280, 1040, 440, 880, 600, 560, 600); river(46, 800, 320, 880, 320, 920, 360, 920, 400, 840, 480, 680, 480)
+        river(46, 800, 320, 720, 320, 600, 440, 600, 560); river(60, 600, -900, 600, 40, 400, 240, 400, 440)
+        river(60, 1200, -900, 1200, 80, 1160, 120, 1160, 400, 1240, 480, 1240, 680, 1320, 760, 1320, 1800)
+        sea(2500, -900, 1240, -900, 1240, 100, 1360, 220, 1360, 480, 1440, 560, 1440, 1900, 2500, 1900)
+        beacon(1320, 260)
     },
-    City("p_marseille", "Marseille-Fos", 800, AZUR, 3, listOf(shore(1, 690, 480 to 570, 840 to 490, 1180 to 610))) {
-        river(50, -900, 480, 40, 480, 340, 780); river(26, -900, 400, 20, 400, 340, 80, 400, 80, 640, 320, 640, 640); lake(1200, 110, 60, 80); lake(1240, 280, 40, 40)
+    City("v_sete", "Sète", 250, AZUR, 2, waters = true) {
+        sea(-900, -900, 1000, -900, 1000, 80, 780, 300, 480, 300, 400, 220, 400, 140, 460, 80, 460, 40, 380, 40, 100, 320, 180, 400, -60, 640, -900, 640)
+        sea(-900, 880, 740, 880, 820, 800, 900, 800, 900, 720, 1100, 720, 1200, 620, 1200, 520, 1280, 440, 1360, 440, 1360, 320, 1420, 320, 1620, 120, 2500, 120, 2500, 1900, -900, 1900)
+        river(46, 720, 280, 800, 360, 800, 880); river(46, 760, 320, 1080, 320, 1320, 80); river(46, 960, 320, 960, 760); river(46, 800, 520, 960, 520); river(46, 960, 560, 1080, 560, 1080, 760); river(46, 960, 80, 1640, 80)
+        beacon(880, 760)
     },
-    City("p_hongkong", "Hong Kong", 1100, ROSE, 5, listOf(shore(1, 250, 440 to 330, 960 to 250), shore(-1, 710, 560 to 670, 1080 to 710))) { river(56, 480, -900, 480, 330); river(34, 1000, -900, 1000, 330) },
-    City("p_tanger", "Tanger Med", 1400, ROSE, 2, listOf(shore(-1, 390, 440 to 270, 860 to 190))) { lake(1060, 640, 60, 100) },
-    City("p_panama", "Panama", 1700, LAGON, 4, listOf(shore(1, 690, 900 to 650), shore(-1, 230, 300 to 150))) {
-        lake(420, 330, 120, 80); river(52, 420, 60, 420, 330, 640, 330, 1100, 790); river(28, 1240, 280, 1140, 280, 1000, 420, 730, 420); lake(1260, 290, 60, 50)
+    City("v_stockholm", "Stockholm", 500, GLACE, 4, waters = true) {
+        river(96, -900, 480, 680, 480); river(50, 640, 440, 720, 360, 840, 360, 920, 440, 920, 560); river(50, 640, 520, 680, 560, 920, 560); river(110, 900, 560, 2500, 560)
+        river(56, 920, 480, 920, 360, 960, 320, 1360, 320, 1480, 440, 1600, 440); sea(2500, -900, 1240, -900, 1240, 20, 1440, 220, 1440, 260, 1540, 360, 1540, 520, 2500, 520)
+        river(60, 360, 480, 360, 640, 480, 760, 1000, 760, 1080, 680, 1080, 560); river(80, -900, 120, 160, 120, 160, 480); river(46, 160, 200, 520, 200, 680, 360)
+        beacon(1080, 440)
     },
-    City("p_singapour", "Singapour", 2000, GLACE, 3, listOf(shore(1, 450, 360 to 570, 780 to 650, 1180 to 490))) {
-        river(34, 300, -900, 300, 160, 240, 220, 240, 560); river(34, 1280, -900, 1280, 100, 1320, 140, 1320, 640)
+    City("v_hambourg", "Hambourg", 800, ACIER, 4, waters = true) {
+        sea(760, -900, 760, 60, 700, 120, 700, 260, 720, 280, 820, 280, 940, 160, 940, 60, 880, 0, 880, -900); river(46, 720, 260, 720, 320); lake(680, 340, 60, 40); river(46, 680, 360, 680, 440, 560, 560, 560, 640)
+        river(100, -900, 620, 440, 620, 560, 740, 880, 740, 1040, 900, 1040, 1800); river(46, 480, 640, 560, 560, 680, 560, 720, 520, 800, 520, 920, 640, 1080, 640, 1120, 680, 1120, 1800); river(46, 760, 520, 760, 740)
+        river(56, 0, 640, 280, 920, 280, 1800); river(50, 400, 640, 400, 1800); river(46, 1080, 640, 1160, 560, 1160, 440, 1080, 360, 1080, 280); river(46, 1160, 560, 1440, 560, 1600, 720, 2500, 720); river(46, 1160, 440, 1200, 400, 2500, 400)
+        river(46, 920, 120, 1120, 120, 1240, 0, 1240, -900)
+        beacon(200, 520)
     },
-    City("p_zeebruges", "Zeebruges", 2300, GLACE, 3, listOf(shore(-1, 390, 360 to 270, 820 to 190))) {
-        river(44, 880, 120, 880, 520, 1080, 720, 1080, 1800); river(28, 700, 200, 700, 700, 760, 760, 760, 1800)
+    City("v_suzhou", "Suzhou", 1100, LAGON, 3, waters = true) {
+        river(50, 520, 160, 960, 160, 1000, 200, 1000, 680, 960, 720, 600, 720, 520, 640, 520, 160); river(46, 760, 160, 760, 720); river(46, 520, 440, 1000, 440)
+        river(60, -900, 360, 0, 360, 200, 560, 200, 1800); river(46, 200, 760, 400, 760, 520, 640); river(46, 280, -900, 280, 40, 400, 160, 520, 160); river(46, 1000, 200, 1040, 160, 1240, 160, 1320, 80, 2500, 80); river(46, 1000, 600, 1240, 600, 1360, 720, 1480, 720)
+        sea(2500, 180, 1540, 180, 1460, 260, 1460, 1900, 2500, 1900); river(46, 1520, 80, 1520, 240)
     },
-    City("p_genes", "Gênes", 2600, LAGON, 2, listOf(shore(1, 450, 300 to 570, 760 to 650, 1160 to 690))) { river(38, 1080, -900, 1080, 60, 1010, 130, 1010, 420, 900, 530, 900, 760) },
-    City("p_losangeles", "Los Angeles", 2900, ROSE, 3, listOf(shore(1, 690, 480 to 570, 860 to 650, 1200 to 490))) {
-        river(40, 920, -900, 920, 760); river(36, 740, -900, 740, 40, 500, 280, 500, 340, 380, 460, 380, 780)
+    City("v_recife", "Recife", 1400, ROSE, 3, waters = true) {
+        sea(2500, -900, 1280, -900, 1280, 80, 1240, 120, 1240, 360, 1100, 500, 1100, 580, 1000, 680, 880, 680, 760, 800, 760, 1900, 2500, 1900)
+        river(50, 440, -900, 440, 280, 520, 360, 520, 520, 560, 560, 680, 560, 760, 640, 800, 640, 840, 600, 840, 520, 880, 480, 960, 480, 1120, 320, 1120, -900); river(50, 1040, 400, 1040, 480, 1120, 560)
+        river(50, 520, 520, 440, 600, 440, 720, 520, 800, 520, 1800); river(46, 800, 640, 880, 720); river(46, 520, 360, 760, 360, 880, 240, 1120, 240)
+        beacon(1200, 160)
     },
-    City("p_busan", "Busan", 3200, MAUVE, 4, listOf(shore(1, 690, 360 to 570, 760 to 410, 1380 to 490))) {
-        river(76, 120, -900, 120, 300, 80, 340, 80, 560, 140, 620, 140, 900); river(28, 860, -900, 860, 480); river(38, 1420, -900, 1420, 560)
+    City("v_bruges", "Bruges", 1700, MAUVE, 3, waters = true) {
+        river(50, 560, 120, 960, 120, 1120, 280, 1120, 520, 880, 760, 640, 760, 480, 600, 480, 200, 560, 120)
+        river(46, 840, 120, 840, 320, 720, 440, 720, 520, 640, 600, 640, 760); river(46, 800, 360, 960, 360, 1040, 440, 1120, 440)
+        river(56, -900, 200, 480, 200); river(56, 880, 760, 880, 1800); river(46, 960, 120, 960, -900); river(46, 1120, 280, 1280, 120, 2500, 120)
     },
-    City("p_gdansk", "Gdansk", 3500, ACIER, 3, listOf(shore(-1, 190, 480 to 270, 840 to 390, 1240 to 470))) { river(38, 660, 120, 660, 240, 800, 380, 800, 400, 580, 620, 580, 720, 700, 840, 2500, 840) },
-    City("p_alexandrie", "Alexandrie", 3800, LAGON, 3, listOf(shore(-1, 390, 440 to 270, 880 to 190))) {
-        lake(980, 640, 180, 100); river(28, 2500, 640, 1160, 640); river(28, 640, 200, 640, 520, 760, 640, 820, 640)
+    City("v_lauderdale", "Fort Lauderdale", 2000, GLACE, 2, waters = true) {
+        sea(2500, -900, 1140, -900, 1140, 200, 1100, 240, 1100, 680, 1100, 1900, 2500, 1900)
+        river(70, 1000, -900, 1000, 80, 1040, 120, 1040, 240, 1000, 280, 1000, 560); river(70, 840, 400, 840, 1800); river(70, 840, 720, 2500, 720)
+        river(46, -900, 680, 160, 680, 200, 640, 200, 440, 320, 320, 640, 320, 720, 400, 1000, 400)
+        river(46, 1040, 120, 640, 120); river(46, 640, 120, 640, 240); river(46, 760, 120, 760, 280); river(46, 880, 120, 880, 280)
+        river(46, 840, 520, 640, 520); river(46, 840, 640, 640, 640); river(46, 840, 760, 640, 760)
+        beacon(1060, 640)
+    },
+    City("v_bangkok", "Bangkok", 2300, ROSE, 3, waters = true) {
+        river(84, 800, -900, 800, 0, 680, 120, 680, 240, 840, 400, 960, 400, 1040, 480, 1040, 680, 840, 880, 840, 1800)
+        river(46, 720, 80, 520, 80, 520, -900); river(46, 520, 80, 520, 280, 600, 360, 760, 360); river(46, 680, 360, 640, 400, 640, 560, 560, 640, -900, 640)
+        river(46, 760, 40, 840, 40, 960, 160, 960, 400); river(46, 960, 200, 1160, 200, 1240, 280, 2500, 280); river(46, 1040, 560, 1320, 560, 1320, 280)
+    },
+    City("v_strasbourg", "Strasbourg", 2600, ACIER, 3, waters = true) {
+        river(46, 560, 280, 840, 280, 920, 360, 920, 440, 840, 520, 560, 520, 480, 440, 480, 360, 560, 280)
+        river(50, 920, 360, 1000, 280, 1000, 160, 1080, 80, 1080, -900); river(50, 520, 480, 520, 720, 480, 760, 480, 1800); river(46, 520, 640, 1200, 640)
+        river(54, 1080, 80, 1240, 240, 1400, 240); river(60, 1400, 160, 1400, 360, 1320, 440, 1320, 760, 1440, 880, 1440, 1800); river(50, 1320, 520, 1200, 640, 1240, 680)
+        river(56, 2500, 200, 1560, 200, 1480, 280, 1480, 560); river(56, 1400, 240, 1520, 240); river(46, 520, 680, 360, 680, 280, 760, 160, 760, 160, 1800)
+    },
+    City("v_cantho", "Can Tho", 2900, LAGON, 2, waters = true) {
+        river(150, 860, -900, 860, 0, 1420, 560, 1420, 1800); river(80, 920, 160, 920, 440, 1240, 760, 1380, 900)
+        river(56, -900, 840, 480, 840, 640, 680, 640, 640, 680, 600, 800, 600, 880, 520, 880, 440); river(46, 560, -900, 560, 40, 760, 240, 880, 240); river(46, 440, 520, 600, 360, 800, 360, 880, 440)
+        river(46, 1040, 160, 1040, 80, 1160, 80, 1200, 120, 1360, -40, 1360, 160, 1440, 240, 1440, 480, 1600, 640, 2500, 640); river(46, 120, 840, 120, 640, 280, 480, 440, 480)
+    },
+    City("v_tigre", "Tigre", 3200, MAUVE, 3, waters = true) {
+        river(60, 120, -900, 120, 0, 200, 80, 280, 80, 480, 280, 560, 280, 720, 440, 880, 440, 1120, 680, 1320, 680); river(70, 2500, 200, 1600, 200, 1320, 480, 1320, 1800)
+        river(50, 840, -900, 840, 240, 880, 280, 880, 440); river(46, 560, -900, 560, 80, 520, 120, 520, 280); river(46, 120, 40, 120, 480, 480, 840, 480, 1800)
+        river(46, 720, 440, 720, 560, 600, 680); river(46, 1040, 600, 1040, 720, 960, 800); river(46, 1120, 680, 1120, 440, 1000, 320, 1000, -900); river(46, 1240, -900, 1240, 360, 1360, 480)
+    },
+    City("v_alappuzha", "Alappuzha", 3500, LAGON, 2, waters = true) {
+        sea(-900, -900, 160, -900, 160, 200, 240, 280, 240, 560, 320, 640, 320, 1900, -900, 1900); sea(720, -900, 720, 40, 780, 100, 780, 160, 960, 160, 1020, 220, 1100, 220, 1100, -900)
+        river(50, 760, 120, 760, 200, 720, 240, 720, 560, 880, 560); river(46, 360, 360, 720, 360); river(46, 400, 520, 720, 520); river(50, 1040, 200, 920, 320, 920, 400, 880, 440, 880, 1800)
+        river(50, 1080, 160, 1080, 400, 1120, 440, 1120, 680, 1160, 720, 1160, 1800); river(50, 1080, 120, 2500, 120); river(50, 1400, -900, 1400, 1800); river(60, 1080, 320, 1400, 320); lake(980, 540, 40, 60)
+        beacon(280, 440)
+    },
+    City("v_chioggia", "Chioggia", 3800, AZUR, 3, waters = true) {
+        sea(-900, -900, 960, -900, 960, 60, 900, 120, 440, 120, 440, 480, 320, 600, 320, 1900, -900, 1900); sea(2500, -900, 1240, -900, 1240, 80, 1160, 160, 1160, 640, 1240, 720, 1240, 1900, 2500, 1900)
+        river(80, 880, 80, 880, 480, 800, 560, 800, 840, 760, 880, 760, 1800); river(60, 420, 480, 880, 480); river(46, 600, 100, 600, 480); river(46, 720, 100, 720, 480); river(46, 560, 480, 560, 680, 640, 760, 800, 760); river(46, 880, 400, 1040, 400, 1040, 720, 960, 800, 800, 800)
+        beacon(1100, 160)
     },
 )
+/** Ports d'avant la 6.0, dans l'ordre : leurs records passent a la ville d'eau de meme rang. */
+val DOCKS = listOf("rotterdam", "goteborg", "hambourg", "kobe", "lehavre", "marseille", "hongkong", "tanger", "panama", "singapour", "zeebruges", "genes", "losangeles", "busan", "gdansk", "alexandrie").map { "p_$it" }
 
 /** Relief des villes du jeu de routes, de 1 (une colline ou deux) a 3 (des montagnes de tous cotes). */
 val PEAKS = mapOf("lyon" to 2, "geneve" to 3, "budapest" to 1, "montreal" to 1, "newyork" to 1, "lecaire" to 1, "sanfrancisco" to 3, "osaka" to 1, "istanbul" to 2, "tokyo" to 1, "hongkong" to 3)

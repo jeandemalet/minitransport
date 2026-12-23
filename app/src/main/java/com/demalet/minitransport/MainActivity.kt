@@ -95,14 +95,19 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // 120 images par seconde quand l'ecran le permet.
-        display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { m -> window.attributes = window.attributes.apply { preferredRefreshRate = m.refreshRate } }
+        val quick = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+        fun hertz(k: Float) { if (window.attributes.preferredRefreshRate != k) window.attributes = window.attributes.apply { preferredRefreshRate = k } }
+        hertz(quick)
         synth.volume = store.volume * 1.6f
         look = store.theme
         game = GameView(this, store, synth)
-        game.covered = true
+        game.covered = true; game.hidden = true
         // La maquette vit sous la vue de jeu ; elle n'est creee que si on la demande.
         game.models = { runCatching { com.demalet.minitransport.stage.Stage(this).also { floor3.addView(it) } }.onFailure { android.util.Log.e("mini", "maquette", it) }.getOrNull() }
         if (store.solid) game.post { game.solid(true) }
+        game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
+        // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
+        getSystemService(android.os.PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }
         game.onMenu = { show(Panel.PAUSE) }
         game.onPhase = {
             when (it) {
@@ -155,7 +160,7 @@ class MainActivity : ComponentActivity() {
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
         panel = p
-        game.covered = p != Panel.NONE
+        game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
 
     private fun play(state: GameState) {
@@ -309,12 +314,13 @@ class MainActivity : ComponentActivity() {
         s.state.houses.maxByOrNull { h -> s.state.shops.filter { it.color == h.color }.minOfOrNull { it.pos.dist(h.pos) } ?: 0f }?.let { h -> s.state.shops.firstOrNull { it.color == h.color }?.let { s.addHighway(h.cell, it.cell) } }
     }
 
-    /** Vitrine des canaux : trois usines, leurs chantiers, des ecluses et un pont-canal. */
+    /** Vitrine des villes d'eau : trois lieux, leurs palais, et une ligne de vaporetto. */
     private fun haven(id: String, seed: Long): Sim = Sim.of(Game.PORT, id, seed).also { s ->
-        s.state.run { roadStock = 900; lockStock = 99; highwayStock = 1; time = Sim.DAY * 2.2f; day = 4 }
+        s.state.run { roadStock = 900; pierStock = 4; vapoStock = 2; time = Sim.DAY * 2.2f; day = 4 }
         var n = 0
         while ((s.state.houses.size < 10 || s.state.shops.size < 3) && n++ < 60) { s.state.nextHouse = 0f; s.step(.02f) }
         for (h in s.state.houses) s.state.shops.filter { it.color == h.color }.minByOrNull { it.pos.dist(h.pos) }?.let { s.link(h.cell, it.cell, .15f) }
+        s.lagoon?.let { l -> repeat(4) { l.advise()?.let(l::add) }; if (s.state.piers.size > 1) { l.launch(s.state.piers[0]); if (s.state.piers.size > 2) l.launch(s.state.piers[1]) } }
         s.events.clear()
     }
 
@@ -437,15 +443,16 @@ class MainActivity : ComponentActivity() {
                 for ((o, k, q) in listOf(Triple(-9f, 9f, 2), Triple(9f, 13f, 1))) { val p = way.samples(6f * u).let { l -> val e = way.length / (l.size - 1); l.mapIndexed { n, v -> v + way.dir(n * e).perp() * (o * u) } }
                     line(p, hue(q), k); line(p, Cream.copy(alpha = .85f), if (q == 2) 3f else 4f, if (q == 2) dash(5f, 17f, -440f) else dash(8f, 26f, -204f)) }
             } else line(way.pts, Ink, 12f)
-            /** Porte-conteneurs vu d'en haut, proue pointue. */
-            fun ship(s: Float, half: Float, tall: Float, coat: Color, n: Int) {
+            /** Bateau vu d'en haut : une barque effilee, ou un vaporetto et ses passants. */
+            fun ship(s: Float, half: Float, tall: Float, coat: Color, crew: Int) {
                 if (s < -half * u || s > way.length + half * u) return
                 val o = way.at(s.coerceIn(0f, way.length)); val d = way.dir(s.coerceIn(0f, way.length))
                 rotate(Math.toDegrees(atan2(d.y, d.x).toDouble()).toFloat(), Offset(o.x, o.y)) {
-                    fun hull(k: Float) = Path().apply { val h = (half - k) * u; val b = (tall - k) * u; moveTo(o.x - h, o.y - b); lineTo(o.x + h * .55f, o.y - b); quadraticTo(o.x + h * .9f, o.y - b * .7f, o.x + h, o.y); quadraticTo(o.x + h * .9f, o.y + b * .7f, o.x + h * .55f, o.y + b); lineTo(o.x - h, o.y + b); close() }
-                    drawPath(hull(0f), coat)
-                    drawRoundRect(Cream, Offset(o.x - (half - 5) * u, o.y - (tall - 4) * u), androidx.compose.ui.geometry.Size(5 * u, 2 * (tall - 4) * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
-                    for (q in 0 until n) drawRoundRect(hue(intArrayOf(0, 2, 4)[q % 3]), Offset(o.x + (-half + 14 + q * 15) * u, o.y - (tall - 4) * u), androidx.compose.ui.geometry.Size(13 * u, 2 * (tall - 4) * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
+                    fun hull(k: Float) = Path().apply { val h = (half - k) * u; val b = (tall - k) * u; if (crew == 0) { moveTo(o.x - h, o.y); quadraticTo(o.x - h * .6f, o.y - b, o.x, o.y - b); quadraticTo(o.x + h * .6f, o.y - b, o.x + h, o.y); quadraticTo(o.x + h * .6f, o.y + b, o.x, o.y + b); quadraticTo(o.x - h * .6f, o.y + b, o.x - h, o.y) } else { moveTo(o.x - h, o.y - b); lineTo(o.x + h * .5f, o.y - b); quadraticTo(o.x + h * .85f, o.y - b * .85f, o.x + h, o.y); quadraticTo(o.x + h * .85f, o.y + b * .85f, o.x + h * .5f, o.y + b); lineTo(o.x - h, o.y + b) }; close() }
+                    drawPath(hull(0f), if (crew == 0) lerp(coat, Dark, .45f) else Dark); drawPath(hull(if (crew == 0) 1.8f else 2.4f), if (crew == 0) coat else Cream)
+                    if (crew == 0) drawRoundRect(Cream, Offset(o.x - half * .5f * u, o.y - tall * .5f * u), androidx.compose.ui.geometry.Size(7 * u, tall * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
+                    else drawRoundRect(Dark, Offset(o.x + half * .46f * u, o.y - tall * .5f * u), androidx.compose.ui.geometry.Size(4 * u, tall * u), androidx.compose.ui.geometry.CornerRadius(1.5f * u))
+                    for (q in 0 until crew) drawCircle(hue(intArrayOf(0, 1, 2, 4)[q % 4]), 4.2f * u, Offset(o.x + (half * .24f - (q / 2) * 12f) * u, o.y + (if (q % 2 == 0) -4.8f else 4.8f) * u))
                 }
             }
             fun car(s: Float, half: Float, tall: Float, hue: Color, nose: Boolean, side: Float = 0f, back: Boolean = false) {
@@ -458,7 +465,7 @@ class MainActivity : ComponentActivity() {
                     else drawRoundRect(Cream, Offset(o.x - (half - 3.5f) * u, o.y - (tall - 3.5f) * u), androidx.compose.ui.geometry.Size(2 * (half - 3.5f) * u, 2 * (tall - 3.5f) * u), androidx.compose.ui.geometry.CornerRadius(2 * u))
                 }
             }
-            if (run >= 0f) if (game == Game.PORT) { val z = run * (way.length + 300 * u) - 60 * u; ship(z, 42f, 12f, Dark, 3); ship(z - 124 * u, 25f, 9f, Dark, 1) }
+            if (run >= 0f) if (game == Game.PORT) { val z = run * (way.length + 300 * u) - 60 * u; ship(z, 40f, 12.5f, Dark, 8); ship(z - 96 * u, 23f, 7.6f, hue(0), 0); ship(z - 156 * u, 23f, 7.6f, hue(1), 0) }
             else if (game == Game.GRID) Unit else if (road) for (n in 0..4) { val z = ((run + n * .23f) % 1f) * way.length; car(if (n % 2 == 0) z else way.length - z, 11f, 5.6f, hue(n), true, 7.4f, n % 2 == 1) }
                 else { val z = run * (way.length + 160 * u); car(z, 21f, 11f, col, true); for (n in 1..2) car(z - n * 45 * u, 20f, 11f, col, false) }
         }
@@ -488,8 +495,8 @@ class MainActivity : ComponentActivity() {
             if (game != Game.GRID) to(game.ordinal + 1, Alignment.BottomCenter)
         }
     }
-    private val names = listOf("Vers les rails", "Vers les routes", "Vers le port", "Vers l'eau et l'électricité")
-    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.BARGE; Game.GRID -> Sign.BOLT }
+    private val names = listOf("Vers les rails", "Vers les routes", "Vers les canaux", "Vers l'eau et l'électricité")
+    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.GONDOLA; Game.GRID -> Sign.BOLT }
     /** Trois etoiles, pleines quand elles sont gagnees. */
     @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) hue(2) else off) }
 
@@ -585,10 +592,11 @@ class MainActivity : ComponentActivity() {
                 // Nouveau moyen de transport : la vedette de la soiree.
                 Spacer(Modifier.height(if (wide) 8.dp else 22.dp))
                 Row(Modifier.enter(entrance(Conductor.GRID * 2 + synth.latency), .2f).fillMaxWidth().background(Dark).padding(vertical = if (wide) 6.dp else 14.dp), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                    Icon(sign(new), if (wide) 44.dp else 60.dp, hue(2)); Text(new.title, fontSize = (if (wide || new.title.length > 10) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
+                    Icon(face(new), if (wide) 44.dp else 60.dp, hue(2)); Text(new.title, fontSize = (if (wide || new.title.length > 10) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
                 }
+                new.boon?.let { Text(it, Modifier.enter(entrance(Conductor.GRID * 3 + synth.latency)).padding(horizontal = 28.dp).padding(top = if (wide) 4.dp else 10.dp), fontSize = (if (wide) 16 else 19).sp, fontFamily = Heavy, color = Cream, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
-            Spacer(Modifier.height(if (wide) 10.dp else 30.dp))
+            Spacer(Modifier.height(if (wide) 8.dp else 30.dp))
             Rail(Cream, Dark, big + 4.dp) {
                 s.state.gifts.forEachIndexed { i, g ->
                     Box(Modifier.enter(entrance(Conductor.GRID * (3 + 2 * i) + synth.latency), .3f)) {
@@ -602,7 +610,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.ECLUSE || g == Gift.DOUBLE) " ×2" else if (g == Gift.LIGNES) " +${Grid.BONUS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON || g == Gift.DOUBLE) " ×2" else if (g == Gift.LIGNES) " +${Grid.BONUS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
     }
 
@@ -620,7 +628,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } } }
             // Un jeu vient de s'ouvrir : il s'annonce.
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
-            if (fresh != null) Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(face(fresh), 48.dp, hue(2)); Text(when (fresh) { Game.ROAD -> "Routes"; Game.PORT -> "Port"; else -> "Réseaux" }, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
+            if (fresh != null) Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(face(fresh), 48.dp, hue(2)); Text(when (fresh) { Game.ROAD -> "Routes"; Game.PORT -> "Canaux"; else -> "Réseaux" }, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
             Row(Modifier.enter(entrance(1.2f)).padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state.city, s.state.game)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))

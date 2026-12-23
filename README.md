@@ -1,17 +1,22 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) le **port** (creuser des canaux et des écluses pour que les péniches relient chantiers et usines) et les **réseaux** (porter l'eau et l'électricité). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) les **villes d'eau** (creuser des canaux pour que gondoles et vaporetti mènent les passants des palais aux lieux de la ville) et les **réseaux** (porter l'eau et l'électricité). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
 - Glisser d'une station à une autre ouvre une ligne. Tirer la poignée au bout d'une ligne la prolonge ; revenir en arrière enlève le dernier arrêt ; rejoindre l'autre bout ferme la boucle.
 - Tirer un tronçon vers une station l'y insère ; le tirer sur un de ses deux arrêts retire cet arrêt.
-- Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille choisit la couleur de la prochaine ligne ; la maintenir supprime la ligne.
+- Tirer un tronçon dans le vide le redessine entre les mêmes arrêts (`Sim.reshape`, formes gardées dans `GameState.bends`).
+- Repasser une poignée sur un arrêt déjà relié l'en décroche.
+- Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille libre choisit la prochaine ligne ; toucher celle d'une ligne en service montre une croix qui la retire, la maintenir la retire aussi.
+- Motrice ou wagon : le tirer, même contre une station, le pose à l'endroit voulu, sur sa ligne ou une autre.
+- Embarcadère, aéroport et pôle se retirent en les tirant hors de leur station (`Sim.strip`).
 - Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt. Une ligne sans tram est en tirets et ne compte pas dans les itinéraires ; toucher la ligne lui en envoie un.
-- Métro : double anneau, sous l'eau sans pont, six stations au plus. Ferry : deux embarcadères sur la même eau, 12 places.
+- Métro : double anneau, sous l'eau sans pont. Ferry : deux embarcadères sur la même eau, 12 places.
 - Péniches, vedettes et voiliers passent sur l'eau pour le décor, sans effet sur le jeu (`Cruise.kt`).
 - Tout véhicule se reprend au doigt. Tiré dans la barre, un métro, un téléphérique, un shinkansen ou un ferry rentre en réserve ; ses voyageurs descendent à la station la plus proche. Un ferry tiré sur une autre station de la même eau change d'escale (`Sim.recallBoat`, `moveBoat`).
-- Aéroport : poser un terminal sur deux stations éloignées, puis un avion. D'autres avions se gagnent en transportant des voyageurs (barre sous le compteur) ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
+- Téléphérique : droit par-dessus l'eau et les collines, sans pont, quatre cabines en ronde ; ses deux stations partagent leur foule (`Sim.mate`). Tirer le câble le décroche de sa station la plus proche ; lâché dans le vide, il est retiré.
+- Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 
 ## Routes
 
@@ -22,11 +27,11 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Villes de montagne (`PEAKS`, `Maps.kt`) : des crêtes barrent la carte, davantage de tunnels sont donnés.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
 
-## Port
+## Villes d'eau
 
-- Navigation fluviale : on creuse et on rebouche des canaux entre les chantiers, les usines de leur couleur et les plans d'eau. Sur l'eau naturelle, les péniches vont librement.
-- Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois ; deux écluses côte à côte doublent le passage, mais ne se croisent jamais. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
-- Rives : `Shore` et `PORTS` (`Maps.kt`). Le trafic est celui de `Roads`, avec niveaux et écluses. Dessin : `drawCanals` (`GameView`) et `canals` (`Diorama`, terrain creusé par `Relief.dig`).
+- Seize villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. On creuse des canaux depuis l'eau déjà là jusqu'aux palais et aux lieux de leur couleur ; les gondoles partent des palais, vont au lieu et rentrent (`core/Basins.kt`).
+- Pontons et vaporetti (`core/Lagoon.kt`) : un ponton se pose le long d'une rive et recueille les passants à distance de marche ; le vaporetto fait la ronde des pontons d'une même eau. Un ponton de plus chaque soir. Tirés dans la barre, ils reviennent en réserve.
+- Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Dessin : `Canals.kt` ; maquette : `stage/Venice.kt`.
 
 ## Réseaux
 
@@ -39,7 +44,7 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 
 ## Parties
 
-- Seize villes et seize ports réels (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes, le port et les réseaux.
+- Seize villes et seize villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes, les villes d'eau et les réseaux.
 - Trois étoiles par ville et par jeu (`goals`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
@@ -50,11 +55,15 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Deux doigts : pincer pour zoomer, pivoter pour tourner, monter ou descendre ensemble pour incliner, quelle que soit la façon de poser les doigts, jusqu'à la vue rasante ; la caméra passe au-dessus des montagnes (`Camera.over`). Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
 - `stage/Relief` : le terrain. La carte au centre, le pays autour jusqu'à l'horizon (relief, plages, fleuves prolongés, champs, montagnes), calculé depuis le tirage de la partie. Tout ce qui est posé suit le sol (`Stage.lift`, `Camera.rise`).
 - La journée de jeu fait tourner le soleil : aube, midi, heure dorée, nuit. En thème sombre, la nuit reste. La ville pousse avec les voyageurs transportés.
-- La définition est celle de l'écran ; elle ne baisse d'un cran que si le téléphone ne suit plus (`Stage.pace`).
+- La définition est celle de l'écran ; elle ne baisse d'un cran que si le téléphone ne suit plus (`Stage.pace`) ou chauffe (`Stage.ease`, état thermique d'Android).
+- Cadence (`GameView.pace`) : soixante images par seconde en maquette, trente en pause sans geste, aucune sous un menu opaque.
+- La nuit, en maquette seulement, stations et balises de piste s'allument en jaune chaud, jamais orange (`GameView.lantern`, `Kit.lantern`). Le plan sombre garde ses stations claires.
 - Matières : `MaterialTest` puis `tools/materials.sh`. Planches de vues : `ViewTest`.
 - `GameView` reste maîtresse des règles, des gestes et des animations ; `Diorama` lit son état et pose les pièces ; `stage/Stage` les rend avec Filament ; `stage/Kit` contient les modèles, construits en code (`stage/Mesh`).
 - `Camera.tilt` : la même caméra sert au plan (0) et à la maquette, donc le doigt vise juste dans les deux (`CoreTest.tiltedCamera`, `GestureTest` avec l'argument `maquette`).
 - Terrain et décor se construisent à part, par tuiles. Le plan reste affiché tant que la maquette n'est pas prête.
+- Ponts de rails (`stage/Span.kt`, `Decks`) : la hauteur dépend de la distance à l'eau et aux stations comptée le long des voies, donc deux ponts qui se croisent se rejoignent sur un palier commun, parapets ouverts (`CoreTest.bridgesJoin`).
+- Le pays (`stage/Country.kt`) : une ou deux villes en quartiers (tours, îlots de pierre, faubourgs, usines, parcs) qui s'effilochent en villages, fermes, champs, vergers et bois. `Clime` donne à chaque ville réelle ses arbres, ses cultures, ses maisons et sa terre. Les quartiers poussent depuis leur centre avec les voyageurs transportés, et tout s'efface pièce par pièce sous une voie.
 - Ponts en hauteur, les bateaux passent dessous (`stage/Span`). Un tunnel creuse vraiment sa colline (`Relief.cut`).
 - Chaque étoile gagnée lâche une montgolfière.
 - Matières : `MaterialTest`, puis `tools/materials.sh`. À refaire si la version de Filament change (1.70.0 : les suivantes demandent un SDK plus récent que 35).
@@ -63,13 +72,15 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
 
-Chaque port est joué de même, et `canalsJoinTheWaters` vérifie que jamais deux péniches ne partagent un sas.
+Chaque ville d'eau est jouée de même (`Sim.CANAL_EASY`, `CANAL_HARD`, `TRIM`).
 
 ## Sources des cartes
 
 Rives relevées sur ESA WorldCover 2021 : © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0.
 
 ## Son et animations
+
+La musique naît du réseau, mais reste calme quelle que soit sa taille : une gamme de cinq sons qui s'accordent tous, une basse et une nappe qui tournent lentement, une tonalité qui glisse d'une note à la fois. `Conductor.sing` limite la densité (environ deux notes par seconde au plus fort) : chaque ligne attend son tour et joue d'autant plus doucement que la ville est grande ; les détails se taisent d'abord.
 
 Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qui rend le délai avant sa note. L'animation part à cet instant, plus le retard mesuré de la sortie audio (`Synth.latency`) : arrêt, voyageur qui monte ou arrive, nouvelle station et alerte se voient et s'entendent ensemble.
 

@@ -48,7 +48,7 @@ class GestureTest {
             }
             ui(act) { a ->
                 val v = a.game
-                v.covered = false; v.speed = 0
+                v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!
                 val n = s.state.stations.map { it.id }
                 fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
@@ -94,6 +94,42 @@ class GestureTest {
         }
     }
 
+    /** Poignee ou troncon ramene sur un arret deja relie : il se decroche, et le doigt garde la ligne en main. */
+    @Test fun backOverAStop() = scene { act ->
+        ui(act) { a -> a.game.start(Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 520f, 300f, 0f), Station(901, Place.CARRE, 800f, 300f, 0f), Station(902, Place.TRIANGLE, 1080f, 300f, 0f), Station(903, Place.ROND, 1080f, 560f, 0f)); state.bridges = 99; state.nextStation = 1e9f }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            fun at(id: Int) = at(s.station(id).pos)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(901), at(902)))
+            val l = s.state.network.single(); assertEquals(listOf(900, 901, 902), l.stops)
+            // La poignee repasse sur son propre arret, puis s'arrete avant le precedent.
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, true)!!), at(902), at(V2(960f, 300f))))
+            assertEquals("la poignee decroche", listOf(900, 901), l.stops)
+            // Dans le meme geste : decrocher, puis relier une autre station.
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, true)!!), at(902), at(V2(960f, 400f)), at(903)))
+            assertEquals(listOf(900, 901, 902, 903), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, true)!!), at(903), at(V2(960f, 460f))))
+            assertEquals(listOf(900, 901, 902), l.stops)
+            // L'autre bout.
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, false)!!), at(900), at(V2(660f, 300f))))
+            assertEquals("l'autre poignee aussi", listOf(901, 902), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, false)!!), at(900)))
+            assertEquals(listOf(900, 901, 902), l.stops)
+            // Le troncon tire sur l'arret du milieu, puis lache dans le vide.
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(660f, 300f)), at(901), at(V2(800f, 460f))))
+            assertEquals("le troncon decroche", listOf(900, 902), l.stops)
+            // Une boucle se ferme, et se rouvre en repassant.
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, false)!!), at(V2(400f, 270f)), at(V2(400f, 460f)), at(V2(800f, 470f)), at(903), at(V2(1200f, 460f)), at(902)))
+            assertTrue("boucle ${l.stops}", l.loop)
+            // A deux arrets, la ligne se retire toute, puis repart de la meme couleur.
+            s.loosen(l); s.remove(l, 903); val was = l.id
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, false)!!), at(900), at(V2(660f, 420f)), at(901)))
+            assertEquals("meme couleur, nouvel arret", setOf(901, 902), s.state.network.single().stops.toSet()); assertEquals(was, s.state.network.single().id)
+        }
+    }
+
     /** Pastille de la reserve ; null : le metro. */
     private fun chip(v: GameView, k: Gift?): Pair<Float, Float> {
         val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
@@ -118,7 +154,7 @@ class GestureTest {
             Thread.sleep(9000)
             ui(act) { a ->
                 val v = a.game
-                v.covered = false; v.speed = 0
+                v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!
                 val dp = v.resources.displayMetrics.density
                 fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
@@ -161,7 +197,7 @@ class GestureTest {
         }
         Thread.sleep(9000)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
             fun dot(line: Int): Pair<Float, Float> {
                 val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
@@ -194,7 +230,7 @@ class GestureTest {
             }
             Thread.sleep(9000)
             for (kind in listOf(SEA, BULLET + 1, TRAMS)) {
-                ui(act) { a -> a.game.covered = false; a.game.speed = 1 }
+                ui(act) { a -> a.game.covered = false; a.game.hidden = false; a.game.speed = 1 }
                 // Attend qu'il soit en route, loin des stations.
                 var done = false; var n = 0
                 while (!done && n++ < 80) { Thread.sleep(100); ui(act) { a ->
@@ -211,14 +247,12 @@ class GestureTest {
         }
     }
 
-    /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
-    /** Port : tracer une voie, poser une seconde grue, ouvrir une route de camions. */
-    /** Canaux : creuser jusqu'a l'eau, franchir un seuil par une ecluse, reboucher, enjamber. */
+    /** Reseaux : cables et tuyaux, ouvrages, coupe. */
     @Test fun mains() = scene { act ->
         ui(act) { a -> a.game.start(Sim.of(Game.GRID, "paris", 5).apply { grid!!.state.spans = 200; state.bridges = 9; grid!!.state.spare += listOf(Knot.WIND, Knot.PUMP); grid!!.state.twins = 1 }) }
         Thread.sleep(5000)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
             fun free(k: Knot) = (0 until 1600).map { V2(it % 40 * 40f, it / 40 * 40f) }.filter { grid.fits(k, it) && at(it).let { (x, y) -> x > 150f && x < v.width - 150f && y > v.height * .25f && y < v.height * .72f } }.minByOrNull { it.dist(s.land.center) }!!
             val source = st.nodes.first { it.kind == Knot.PLANT }; val homes = st.nodes.filter { it.kind.client }
@@ -233,7 +267,7 @@ class GestureTest {
         }
         Thread.sleep(700)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
             // Un ouvrage se tire de la barre ; l'icone flotte au-dessus du doigt.
             val spot = (0 until 1600).map { V2(it % 40 * 40f, it / 40 * 40f) }.filter { grid.fits(Knot.WIND, it) && at(it).let { (x, y) -> x > 150f && x < v.width - 150f && y > v.height * .25f && y < v.height * .7f } }.minByOrNull { it.dist(s.land.center) }!!
@@ -253,44 +287,149 @@ class GestureTest {
         }
     }
 
+    /** Pastille d'une ligne dans la legende. */
+    private fun dot(v: GameView, line: Int): Pair<Float, Float> {
+        val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
+        fun f(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o)
+        val o = list.first { f(it!!, "kind") == null && f(it, "line") == line }!!
+        return f(o, "x") as Float to f(o, "y") as Float
+    }
+    private fun three(vararg more: Station) = Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 560f, 340f, 0f), Station(901, Place.CARRE, 860f, 340f, 0f), Station(902, Place.TRIANGLE, 860f, 600f, 0f)) + more; state.bridges = 99; state.nextStation = 1e9f }
+
+    /** Villes d'eau : creuser jusqu'a l'eau, poser deux pontons et un vaporetto, tout reprendre. */
     @Test fun canals() = scene { act ->
-        ui(act) { a -> a.game.start(Sim.of(Game.PORT, "p_hambourg", 5).apply { state.nextHouse = 1e9f; state.roadStock = 90; state.lockStock = 4; state.highwayStock = 1 }) }
+        ui(act) { a -> a.game.start(Sim.of(Game.PORT, "v_venise", 5).apply { state.nextHouse = 1e9f; state.roadStock = 90; state.pierStock = 4; state.vapoStock = 1 }) }
         Thread.sleep(5000)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!; val l = s.lagoon!!
             fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
-            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .84f }
+            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .8f }
             val shop = s.state.shops.first(); val home = s.state.houses.first { it.color == shop.color }
-            assertTrue("rien n'est relie au depart", s.net.length(home.cell, shop.cell) > 1e8f)
-            val first = b.cells.filter { it.value == 0 }.keys.minBy { Cell.pos(it).dist(Cell.pos(home.cell)) }; val sea = b.cells.keys.filter { it == first || s.net.length(first, it) < 1e8f }
-            for (c in listOf(home.cell, shop.cell)) { val w = sea.minBy { Cell.pos(it).dist(Cell.pos(c)) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(c), at(w))) }
-            assertTrue("un canal jusqu'a l'eau suffit", s.net.length(home.cell, shop.cell) < 1e8f)
-            assertTrue("creuse", s.state.roads.size in 2..12)
-            (Cell.pos(b.weirs.minBy { Cell.pos(it.first).dist(s.land.center) }.first) - s.land.center).let { v.panX = it.x; v.panY = it.y }
-        }
-        Thread.sleep(1200)
-        ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!
-            fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
-            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .84f }
-            val dug = s.state.roads.size
-            val sill = b.weirs.filter { (i, j) -> seen(i) && seen(j) && !s.net.has(i, j) }.minBy { Cell.pos(it.first).dist(s.land.center) }
-            stroke(v, TOOL_TYPE_STYLUS, listOf(at(sill.first), at(sill.second)))
-            assertEquals("une ecluse se pose", 1, s.state.locks.size); assertEquals(3, s.locksFree())
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.ROUTE)))
-            val m = (Cell.pos(sill.first) + Cell.pos(sill.second)) * .5f
-            stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(m) to v.cam.sy(m)))
-            assertEquals("reboucher rend l'ecluse", 4, s.locksFree()); assertEquals(dug, s.state.roads.size)
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.AUTOROUTE)))
-            val far = (2..20).flatMap { y -> (2..37).map { y * 64 + it } }.filter { seen(it) && s.ramp(it) && it !in s.net.dead && it !in s.net.levels }; val from = far.first(); val to = far.maxBy { Cell.pos(it).dist(Cell.pos(from)) }
-            stroke(v, TOOL_TYPE_FINGER, listOf(at(from), at(to)))
-            assertEquals("le pont-canal est pose", 1, s.state.highways.size)
+            for (c in listOf(home.cell, shop.cell)) if (!s.net.touches(c)) { val w = b.cells.minBy { Cell.pos(it).dist(Cell.pos(c)) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(c), at(w))) }
+            assertTrue("deux canaux suffisent", s.net.length(home.cell, shop.cell) < 1e8f); assertTrue("creuse", s.state.roads.isNotEmpty())
+            val was = s.state.piers.size
+            repeat(2) { n -> val spot = b.cells.filter { seen(it) && l.fits(it) }.minBy { Cell.pos(it).dist(s.land.center) }
+                stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.PONTON), at(spot).let { it.first to it.second + v.lift() })); assertEquals("ponton pose", was + n + 1, s.state.piers.size) }
+            val p = s.state.piers.last(); val free = l.vaposFree()
+            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.VAPORETTO), at(p.cell).let { it.first to it.second + v.lift() })); assertEquals("vaporetto lance", free - 1, l.vaposFree())
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(p.cell), chip(v, Gift.PONTON))); if (l.vaposFree() < free) stroke(v, TOOL_TYPE_FINGER, listOf(at(p.cell), chip(v, Gift.PONTON)))
+            assertTrue("ponton repris", s.state.piers.none { it.id == p.id })
             repeat(1500) { s.step(1 / 60f); s.state.shops.forEach { it.overload = 0f } }
-            assertTrue("les peniches livrent", s.state.delivered >= 1)
-            v.speed = 1
+            assertTrue("les bateaux livrent", s.state.delivered >= 1); v.speed = 1
         }
         Thread.sleep(1500)
     }
+
+    /** Telepherique : la croix de la legende, le cable lache dans le vide, le cable repose ailleurs. */
+    @Test fun cable() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.day = 9; state.time = Sim.DAY * 9.2f }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val id = BULLET + 1
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            assertNotNull(s.open(900, 901, id)); val spot = dot(v, id)
+            stroke(v, TOOL_TYPE_FINGER, listOf(spot)); assertNotNull("un toucher ne retire rien", s.line(id))
+            stroke(v, TOOL_TYPE_FINGER, listOf(spot.first to spot.second - 47 * v.dp)); assertNull("la croix retire la ligne", s.line(id)); assertTrue(s.state.fleet.none { hangs(it.line) })
+            s.open(900, 901, id); stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(760f, 340f)), at(V2(700f, 520f)))); assertNull("le cable lache disparait", s.line(id))
+            s.open(900, 901, id); stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(640f, 340f)), at(V2(700f, 480f)), at(V2(860f, 600f)))); assertEquals("le cable change de station", setOf(901, 902), s.line(id)!!.stops.toSet())
+            s.open(900, 901)!!.let { l -> val q = dot(v, l.id); stroke(v, TOOL_TYPE_FINGER, listOf(q)); stroke(v, TOOL_TYPE_FINGER, listOf(q.first to q.second - 47 * v.dp)); assertNull("la croix vaut pour toute ligne", s.line(l.id)) }
+        }
+    }
+
+    /** Un troncon tire dans le vide change de forme et garde ses arrets ; la forme survit a une reprise. */
+    @Test fun reshape() = scene { act ->
+        ui(act) { a -> a.game.start(three(Station(903, Place.ROND, 1160f, 480f, 0f)).apply { state.stations.removeAll { it.id in 901..902 } }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            val l = s.open(900, 903)!!; val seen = HashSet<List<V2>>(); seen += l.tracks[0].pts
+            for (d in listOf(V2(0f, 150f), V2(0f, -150f), V2(-60f, 120f), V2(60f, -120f))) {
+                val m = l.tracks[0].let { it.at(it.length * .5f) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(m), at(m + d))); assertEquals("memes arrets", listOf(900, 903), l.stops); seen += l.tracks[0].pts }
+            assertTrue("formes : ${seen.size}", seen.size >= 2); assertTrue(s.state.bends.isNotEmpty())
+            val r = Sim(kotlinx.serialization.json.Json.decodeFromString<GameState>(kotlinx.serialization.json.Json.encodeToString(GameState.serializer(), s.state)))
+            assertEquals("forme gardee", l.tracks[0].pts.map { it.x.toInt() }, r.state.network[0].tracks[0].pts.map { it.x.toInt() })
+        }
+    }
+
+    /** Une motrice ou un wagon se prend pres d'une station comme en pleine voie, et se pose sur une autre ligne. */
+    @Test fun carry() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { state.trams = 4; state.wagons = 2 }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val up = 30 * v.dp
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            val l = s.open(900, 901)!!; val m = s.open(901, 902)!!; val t = s.state.fleet.first { it.line == l.id }; val o = s.state.fleet.first { it.line == m.id }
+            assertTrue(s.addWagon(t)); var n = 0
+            // Juste apres le depart, le wagon encore contre la station.
+            while (n++ < 3000 && (t.stopped || t.s < 46f || t.s > 70f)) s.step(1 / 60f)
+            while (n++ < 6000 && (o.stopped || o.s < 90f)) { val k = t.s; val f = t.stopped; s.step(1 / 60f); if (t.stopped != f && k > 1e6f) break }
+            while (n++ < 9000 && t.stopped) s.step(1 / 60f)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.car(t, 1).first), at(s.car(o, 0).first).let { it.first to it.second + up })); assertEquals("wagon decroche", 0, t.wagons); assertEquals("wagon attele a l'autre rame", 1, o.wagons)
+            val mid = m.tracks[0].let { it.at(it.length * .3f) }
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.car(t, 0).first), at(mid).let { it.first to it.second + up })); val u = s.state.fleet.single { it.line == m.id && it.id != o.id }; assertTrue("la motrice quitte sa ligne", s.state.fleet.none { it.line == l.id })
+            assertTrue("posee ou le doigt la lache : ${s.car(u, 0).first.dist(mid)}", s.car(u, 0).first.dist(mid) < 60f)
+            // Toucher une station n'a jamais tort.
+            v.denied = null; for (id in listOf(900, 901, 902)) stroke(v, TOOL_TYPE_FINGER, listOf(at(s.station(id).pos))); assertNull("aucun refus au toucher", v.denied)
+        }
+    }
+
+    /** L'aeroport se retire par sa piste, le pole en maintenant sa station puis en tirant. */
+    @Test fun gear() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { state.airports = 2; state.hubs = 1; state.planes = 1 }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            assertTrue(s.addAirport(s.station(900))); assertTrue(s.addHub(s.station(902)))
+            val q = s.station(900).pos + Sim.AXIS * 74f
+            assertEquals(Gift.TERMINAL, v.gearAt(s, q)?.second)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(q), dot(v, 0).let { it.first to it.second })); assertFalse("aeroport retire", s.station(900).air); assertEquals(2, s.airFree())
+        }
+        // Maintenir la station, puis tirer.
+        var hold: P? = null
+        ui(act) { a -> val v = a.game; val q = v.sim!!.station(902).pos; hold = P(0, TOOL_TYPE_FINGER, v.cam.sx(q), v.cam.sy(q)); send(v, ACTION_DOWN, listOf(hold!!)) }
+        Thread.sleep(4000)
+        ui(act) { a -> val v = a.game; val p = hold!!; val (x, y) = dot(v, 0); repeat(10) { p.x += (x - p.x) * .4f; p.y += (y - p.y) * .4f; send(v, ACTION_MOVE, listOf(p)) }; send(v, ACTION_UP, listOf(p))
+            assertFalse("pole retire", v.sim!!.station(902).hub); assertEquals(1, v.sim!!.hubsFree()) }
+    }
+
+    /** L'avion avance toujours dans le sens de son nez, au sol comme en l'air, et ne tourne pas d'un coup. */
+    @Test fun planes() = scene { act ->
+        ui(act) { a -> a.game.start(three(Station(903, Place.ETOILE, 1360f, 560f, 0f)).apply { state.airports = 3; state.planes = 2; state.stations.first { it.id == 902 }.let { state.stations -= it; state.stations += Station(902, Place.TRIANGLE, 900f, 760f, 0f) } }) }
+        Thread.sleep(5000)
+        val bad = ArrayList<String>(); val last = HashMap<Int, Pair<V2, V2>>()
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 1; val s = v.sim!!; for (id in listOf(900, 902, 903)) assertTrue(s.addAirport(s.station(id))); assertEquals(2, s.state.fleet.count { flies(it.line) }) }
+        val end = SystemClock.uptimeMillis() + 40_000; var flown = 0; var k = 0
+        while (SystemClock.uptimeMillis() < end) { Thread.sleep(16); if (++k == 900) ui(act) { a -> val s = a.game.sim!!; s.state.fleet.firstOrNull { flies(it.line) && !it.stopped }?.let { t -> s.divert(t, listOf(900, 902, 903).first { it !in s.line(t.line)!!.stops }.let(s::station)) } }
+            ui(act) { a -> val v = a.game; val s = v.sim!!; for (t in s.state.fleet) if (flies(t.line)) { val p = v.cam.turn(v.plane(s, t).first); val w = v.turns[t.id] ?: continue; val d = V2(kotlin.math.cos(w), kotlin.math.sin(w)); if (!t.stopped) flown++; if (k < 90) continue
+                last[t.id]?.let { (q, e) -> val m = p - q; if (m.len > .6f && (m.x * d.x + m.y * d.y) / m.len < .3f) bad += "recule ${"%.1f".format(m.len)} arret=${t.stopped} s=${t.s.toInt()}"
+                    if (d.x * e.x + d.y * e.y < .5f && m.len > .6f) bad += "tourne d'un coup s=${t.s.toInt()}" }
+                last[t.id] = p to d } } }
+        assertTrue("vole", flown > 100); assertTrue(bad.size.toString() + bad.take(12), bad.size < 3)
+    }
+
+    /** Tourner le telephone en plein geste, carte deplacee et agrandie : la ville revient entiere, et rien ne reste en main. */
+    @Test fun turned() = scene { act ->
+        ui(act) { a -> a.game.start(three()) }
+        Thread.sleep(3000)
+        var wide = false; ui(act) { wide = it.game.width > it.game.height }
+        val ways = listOf(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        for (way in if (wide) ways.reversed() + ways[1] else ways + ways[0]) {
+            ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; v.zoom = 2.2f; v.panX = 400f; v.panY = -250f; v.camera(v.sim!!, 0f)
+                val p = P(0, TOOL_TYPE_FINGER, v.cam.sx(v.sim!!.station(900).pos), v.cam.sy(v.sim!!.station(900).pos)); send(v, ACTION_DOWN, listOf(p)); p.x += 120f; send(v, ACTION_MOVE, listOf(p)); a.requestedOrientation = way }
+            Thread.sleep(3500)
+            ui(act) { a -> val v = a.game; assertEquals(way == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, v.width > v.height)
+                assertNull("geste fini", GameView::class.java.getDeclaredField("drag").apply { isAccessible = true }.get(v)); assertEquals("recadre", 1f, v.zoom, .01f)
+                for (st in v.sim!!.state.stations) { val x = v.cam.sx(st.pos); val y = v.cam.sy(st.pos); assertTrue("station hors de l'ecran $x $y", x > 0 && x < v.width && y > 0 && y < v.height) }
+                val (x, y) = chip(v, Gift.TRAM); assertTrue("barre $x $y", x > 0 && x < v.width && y > v.height * .7f && y < v.height)
+                val s = v.sim!!; s.state.network.toList().forEach(s::close); fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
+                stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(901))); assertEquals("le jeu repond", 1, s.state.network.size) }
+        }
+        ui(act) { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+
+    /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
     @Test fun town() {
         scene { act ->
             var h = 0; var b = 0
@@ -307,7 +446,7 @@ class GestureTest {
             }
             Thread.sleep(2500)
             ui(act) { a ->
-                val v = a.game; v.covered = false; v.speed = 0
+                val v = a.game; v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!; val dp = v.resources.displayMetrics.density
                 fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
                 val home = Cell.pos(h); val shop = Cell.pos(b)
@@ -352,7 +491,7 @@ class GestureTest {
             ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.trams = 4; state.wagons = 2 }) }
             Thread.sleep(2500)
             ui(act) { a ->
-                val v = a.game; v.covered = false; v.speed = 0
+                val v = a.game; v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!; val dp = v.resources.displayMetrics.density
                 val n = s.state.stations.map { it.id }
                 assertNotNull(s.open(n[0], n[1])); val t = s.state.fleet[0]
@@ -421,7 +560,7 @@ class GestureTest {
             Thread.sleep(2500)
             ui(act) { a ->
                 val v = a.game
-                v.covered = false; v.speed = 0
+                v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!
                 val n = s.state.stations.map { it.id }
                 val l = s.open(n[0], n[1])!!
@@ -452,7 +591,7 @@ class GestureTest {
         ui(act) { it.game.start(Sim("bordeaux", 5)); it.game.leaning = true }
         Thread.sleep(2500)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val x = v.width / 2f; val y = v.height / 2f; val r = v.width.coerceAtMost(v.height) * .3f
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val x = v.width / 2f; val y = v.height / 2f; val r = v.width.coerceAtMost(v.height) * .3f
             fun two(at: (Float) -> List<Pair<Float, Float>>) {
                 val p = at(0f).mapIndexed { i, q -> P(i, TOOL_TYPE_FINGER, q.first, q.second) }
                 send(v, ACTION_DOWN, p.take(1)); send(v, ACTION_POINTER_DOWN or (1 shl ACTION_POINTER_INDEX_SHIFT), p)

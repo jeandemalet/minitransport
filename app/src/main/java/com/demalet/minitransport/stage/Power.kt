@@ -12,7 +12,7 @@ import kotlin.math.*
 
 /** Pieces de la maquette du jeu de l'eau et de l'electricite. Face vers +z. */
 object Power {
-    private val WINDOW = lamp(0xF2CE84); private val CONCRETE = own(0xDDD6C8)
+    private val WINDOW = Kit.WINDOW; private val CONCRETE = own(0xDDD6C8)
     private fun Mesh.roof(x0: Float, x1: Float, z: Float, h: Float, rise: Float, tile: Int, wall: Int) {
         val e = 1.2f
         slope(tile, x0 - e, h - .4f, -z - e, x0 - e, h + rise, 0f, x1 + e, h + rise, 0f, x1 + e, h - .4f, -z - e); slope(tile, x0 - e, h - .4f, z + e, x1 + e, h - .4f, z + e, x1 + e, h + rise, 0f, x0 - e, h + rise, 0f)

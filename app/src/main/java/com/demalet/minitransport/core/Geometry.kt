@@ -124,3 +124,22 @@ class Track(val pts: List<V2>, private val lead: Float = 0f) {
         return m
     }
 }
+
+/** Vol d'une pose a une autre, toujours vers l'avant et sans virer plus serre que r : un arc, un droit, un arc. */
+fun soar(a: V2, out: V2, b: V2, into: V2, r: Float): Track {
+    val tau = 2 * PI.toFloat(); var best: List<V2> = listOf(a, b); var least = Float.MAX_VALUE
+    fun sweep(u: V2, v: V2, side: Int): Float { val t = ((atan2(v.y, v.x) - atan2(u.y, u.x)) * side).mod(tau); return if (t > tau - .003f) 0f else t }
+    fun turn(c: V2, p: V2, t: Float, side: Int): List<V2> { val n = max(1, ceil(t / .1f).toInt()); return (0..n).map { c + (p - c).rot(side * t * it / n) } }
+    for (i in intArrayOf(1, -1)) for (j in intArrayOf(1, -1)) {
+        val c = a + out.perp() * (i * r); val e = b + into.perp() * (j * r); val d = e - c; val l = d.len
+        if (i != j && l < 2.02f * r) continue
+        val h = atan2(d.y, d.x) + if (i == j) 0f else i * asin(2 * r / l)
+        val u = if (l < .01f) out else V2(cos(h), sin(h))
+        val t0 = sweep(out, u, i); val t1 = sweep(u, into, j)
+        val all = (t0 + t1) * r + if (i == j) l else sqrt(max(0f, l * l - 4 * r * r))
+        if (all >= least) continue
+        least = all; best = turn(c, a, t0, i) + turn(e, e - u.perp() * (j * r), t1, j)
+    }
+    val out2 = ArrayList<V2>(); for (p in best) if (out2.isEmpty() || out2.last().dist(p) > .05f) out2 += p
+    return Track(if (out2.size > 1) out2 else listOf(a, b + V2(.1f, 0f)))
+}

@@ -33,6 +33,8 @@ class Shop(
     val body get() = pos + way * 60f
     /** Carreaux couverts : aucune route n'y passe. */
     val covers get() = listOf(40f, 80f).flatMap { a -> listOf(-40f, 0f, 40f).map { b -> Cell.of(pos + way * a + way.perp() * b) } }
+    /** Villes d'eau : place du passant i sur le parvis, face a l'eau. */
+    fun wait(i: Int) = pos + way * (31.5f + (i / 8) * 10.5f) + way.perp() * ((i % 8 - 3.5f) * 10.5f)
     companion object { val DIRS = listOf(V2(1f, 0f), V2(0f, 1f), V2(-1f, 0f), V2(0f, -1f)) }
 }
 
@@ -43,6 +45,8 @@ class Car(
     /** Carreaux a suivre, rang du carreau quitte, distance parcourue depuis. */
     var way: List<Int> = emptyList(), var i: Int = 0, var s: Float = 0f, var v: Float = 0f,
     var stopped: Boolean = true, var timer: Float = 0f, var stuck: Float = 0f,
+    /** Place prise en plus de celle d'une voiture, devant et derriere : un vaporetto est long. */
+    val long: Float = 0f,
 ) {
     /** Trace pour lequel ce trajet a ete verifie, et distance jusqu'au prochain carreau. */
     @kotlinx.serialization.Transient internal var seen = -1
@@ -53,7 +57,7 @@ private val NEAREST = compareBy<Car> { it.rest }
 
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
 class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList(),
-    /** Jeu de canaux : l'eau deja la, et les ecluses posees. */ private val basins: Basins? = null, val locks: MutableList<Int> = ArrayList()) {
+    /** Villes d'eau : l'eau deja la. */ private val basins: Basins? = null) {
     /** Voisins de chaque carreau, lus des milliers de fois par image : un tableau, pas une table. */
     private val near = arrayOfNulls<ArrayList<Int>>(CELLS)
     private val many = BooleanArray(CELLS)
@@ -68,7 +72,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var nodes: Set<Int> = emptySet(); private set
     private var linked = IntArray(0)
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
-    var dead: Set<Int> = emptySet(); set(v) { field = v; trees.clear(); fill() }
+    var dead: Set<Int> = emptySet(); set(v) { field = v; trees.clear() }
     var wet: Set<Int> = emptySet(); private set
     /** Un pont par traversee, quelle que soit sa longueur. */
     var bridges = 0; private set
@@ -80,19 +84,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Eau naturelle : on y navigue partout, sans attendre a un croisement. */
     fun open(c: Int) = basins != null && c in basins.cells
     fun natural(a: Int, b: Int) = basins != null && Cell.key(a, b) in basins.lanes
-    fun lock(a: Int, b: Int) = locks.isNotEmpty() && Cell.key(a, b) in locks
-    /** Niveau de l'eau sur chaque carreau relie a un plan d'eau ; un canal a sec n'y est pas. */
-    var levels: Map<Int, Int> = emptyMap(); private set
-    /** Marches que rattrape une ecluse. */
-    fun step(k: Int): Int { val (a, b) = Cell.ends(k); return abs((levels[a] ?: return 1) - (levels[b] ?: return 1)).coerceAtLeast(1) }
-    private fun fill() {
-        val b = basins ?: return; val out = HashMap(b.cells); val todo = ArrayList(b.cells.keys)
-        while (todo.isNotEmpty()) { val c = todo.removeAt(todo.size - 1); if (c in dead) continue; for (n in by(c)) if (n !in out && !lock(c, n)) { out[n] = out.getValue(c); todo += n } }
-        levels = out
-    }
-    /** Allure : une peniche va moins vite qu'une voiture. */
-    private val pace = if (basins == null) SPEED else BARGE
-    private fun sas(k: Int) = Cell.ends(k).let { (a, b) -> Cell.pos(a).dist(Cell.pos(b)) } / (LOCK * (.6f + .4f * step(k)))
+    /** Allure : un bateau va moins vite qu'une voiture. */
+    private val pace = if (basins == null) SPEED else BOAT
 
     init { refresh() }
 
@@ -133,7 +126,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         for (k in if (basins == null) edges + highways else edges + highways + basins.lanes) { val (a, b) = Cell.ends(k); tie(a, b); tie(b, a) }
         nodes = all; linked = all.toIntArray(); rank.fill(-1); for (i in linked.indices) { val c = linked[i]; rank[c] = i }
         for (c in many.indices) many[c] = (near[c]?.size ?: 0) >= 3 && !open(c)
-        fill()
         wet = if (basins != null) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
         dug = if (land.hills.isEmpty()) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.hill(it) } }
         bridges = runs(wet); tunnels = runs(dug)
@@ -152,15 +144,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return n
     }
 
-    private fun tree(from: Int) = trees.getOrPut(from) { grow(from, emptyMap()) }
-    /** Peniches qui ont encore chaque ecluse sur leur route. */
-    private fun queues(cars: List<Car>): Map<Int, Int> { val out = HashMap<Int, Int>(); for (c in cars) if (!c.stopped) for (i in c.i until c.way.size - 1) if (lock(c.way[i], c.way[i + 1])) out.merge(Cell.key(c.way[i], c.way[i + 1]), 1, Int::plus); return out }
-    /** Trajet qui se repartit entre les ecluses : une file d'attente vaut un detour. */
-    fun route(a: Int, b: Int, cars: List<Car>): List<Int>? {
-        if (locks.size < 2) return path(a, b)
-        if (a == b || length(a, b) >= 1e9f) return null
-        return back(grow(a, queues(cars)), b)
-    }
+    private fun tree(from: Int) = trees.getOrPut(from) { grow(from) }
     private fun back(t: Tree, b: Int): List<Int> { val out = ArrayList<Int>(); var c = b; while (c >= 0) { out += c; c = t.up[rank[c]] }; out.reverse(); return out }
     /** Tas binaire en tableaux : carreaux a visiter, le plus proche d'abord. */
     private var heapAt = FloatArray(256)
@@ -177,7 +161,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         while (true) { var k = 2 * i + 1; if (k >= heaped) break; if (k + 1 < heaped && heapAt[k + 1] < heapAt[k]) k++; if (heapAt[k] >= l) break; heapAt[i] = heapAt[k]; heapOf[i] = heapOf[k]; i = k }
         if (heaped > 0) { heapAt[i] = l; heapOf[i] = c }
     }
-    private fun grow(from: Int, wait: Map<Int, Int>): Tree {
+    private fun grow(from: Int): Tree {
         val t = Tree(FloatArray(linked.size) { 1e9f }, IntArray(linked.size) { -1 })
         if (from !in rank.indices || rank[from] < 0) return t
         t.far[rank[from]] = 0f; heaped = 0; push(from, 0f)
@@ -187,7 +171,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val to = near[c] ?: continue
             for (i in to.indices) {
                 val n = to[i]
-                val m = l + (if (lock(c, n)) pace * LOCK * (.8f + .4f * step(Cell.key(c, n)) + 1.3f * (wait[Cell.key(c, n)] ?: 0)) else Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f)
+                val m = l + Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f
                 val r = rank[n]; if (m < t.far[r]) { t.far[r] = m; t.up[r] = c; push(n, m) }
             }
         }
@@ -250,8 +234,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         fun lane(a: Int, b: Int) = a * 4096 + b
         val lanes = HashMap<Int, MutableList<Car>>()
         val busy = HashSet<Int>()
-        // Un seul bateau dans un sas, dans un sens ou dans l'autre.
-        val sluice = HashSet<Int>()
         for (c in run) {
             // Le trajet n'est relu que si le trace a change depuis.
             if (c.seen != version || c.seenWay !== c.way) { c.seen = version; c.seenWay = c.way; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) {
@@ -261,7 +243,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             } }
             lanes.getOrPut(lane(c.way[c.i], c.way[c.i + 1])) { ArrayList() } += c
             if (c.s < CLEAR && crossing(c.way[c.i])) busy += c.way[c.i]
-            if (lock(c.way[c.i], c.way[c.i + 1])) sluice += Cell.key(c.way[c.i], c.way[c.i + 1])
         }
         // Dans les anneaux : qui y roule, et ou.
         val inside = HashMap<Int, MutableList<Triple<Car, Float, Float>>>()
@@ -274,13 +255,12 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)
         for (c in order) {
             val rest = c.rest
-            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s) }
+            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s - o.long - c.long) }
             if (c.i + 2 < c.way.size) {
-                val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s } ?: 1e9f
-                if (gap > 1e8f) gap = rest + head
+                val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s - it.long } ?: 1e9f
+                if (gap > 1e8f) gap = rest + head - c.long
                 val node = c.way[c.i + 1]
                 if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
-                if (rest < STOP && lock(node, c.way[c.i + 2])) Cell.key(node, c.way[c.i + 2]).let { if (it in sluice) { gap = min(gap, GAP + max(0f, rest - 4f) * .5f); c.stuck = 0f } else sluice += it }
                 if (rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
             }
             val here = rings[c]
@@ -299,7 +279,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             }
             // Bouchon noue : au bout d'un moment quelqu'un force le passage.
             if (c.stuck > 7f) gap = 1e9f
-            val want = ((gap - GAP) * 4f).coerceIn(0f, if (lock(c.way[c.i], c.way[c.i + 1])) sas(Cell.key(c.way[c.i], c.way[c.i + 1])) else if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace)
+            val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace)
             c.v = if (want < c.v) want else min(want, c.v + 120f * dt)
             c.stuck = if (c.v < 4f || c.stuck > 7f) c.stuck + dt else 0f
             if (c.stuck > 8.5f) c.stuck = 0f
@@ -311,5 +291,5 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
-    companion object { private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'une peniche ; secondes dans un sas d'une marche. */ const val BARGE = 66f; const val LOCK = 1.9f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
+    companion object { private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
 }

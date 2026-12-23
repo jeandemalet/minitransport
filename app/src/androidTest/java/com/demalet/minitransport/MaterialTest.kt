@@ -97,7 +97,7 @@ class MaterialTest {
                 // Deux lisieres d'ecume viennent mourir sur la plage.
                 float d = deep * 7.0; float w = max(0.12, 0.8 * fwidth(d)); float n = noise(p * 4.0 + t * 0.2);
                 float s1 = 0.35 + 0.18 * sin(t * 0.8 + 3.0 * noise(p * 0.8)); float s2 = 1.15 + 0.35 * sin(t * 0.55 + 4.0 * noise(p * 0.6 + 3.0));
-                float foam = (1.0 - smoothstep(s1, s1 + w, d)) * 0.75 + (1.0 - smoothstep(0.05, 0.05 + w, abs(d - s2))) * 0.4 * smoothstep(0.35, 0.6, n);
+                float foam = (1.0 - smoothstep(s1, s1 + w, d)) * 0.75 + (1.0 - smoothstep(0.05, 0.05 + w, abs(d - s2))) * 0.4 * smoothstep(0.35, 0.6, n) * (1.0 - getColor().g);
                 float lum = dot(materialParams.tint.rgb, vec3(0.333)); c = mix(c, vec3(2.3) * lum + 0.05, clamp(foam, 0.0, 1.0) * 0.8);
                 material.baseColor = vec4(c * shade(p), 1.0); material.roughness = mix(0.2, 0.55, foam); material.metallic = 0.0; material.reflectance = 0.55;
             }""")
