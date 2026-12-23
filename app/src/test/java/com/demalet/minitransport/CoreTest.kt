@@ -175,6 +175,16 @@ class CoreTest {
         }
     }
 
+    /** Deux ecluses ne se croisent jamais ; cote a cote, elles doublent le passage. */
+    @Test fun locksNeverOverlap() {
+        var twins = 0
+        for (c in PORTS) for (k in 1L..3) {
+            val s = play(c.id, k, true, 5, game = Game.PORT); val l = s.state.locks.map { e -> Cell.ends(e).let { (a, b) -> (Cell.pos(a) + Cell.pos(b)) * .5f } }
+            for (i in l.indices) for (j in 0 until i) { assertTrue("${c.id} $k : ecluses croisees", l[i].dist(l[j]) > 36f); if (l[i].dist(l[j]) < 44f) twins++ }
+        }
+        assertTrue("aucune ecluse double", twins > 0)
+    }
+
     /** Chaque partie commence avec un batiment et deux maisons de sa couleur, dans la partie visible de la carte. */
     @Test fun everyTownHasAStart() {
         val bad = ArrayList<String>()

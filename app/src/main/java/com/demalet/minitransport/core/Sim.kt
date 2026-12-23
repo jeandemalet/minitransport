@@ -325,6 +325,7 @@ class Sim(val state: GameState) {
         // Deux plans d'eau de niveaux differents se rejoignent : une ecluse prend place ici.
         val sas = state.canal && a !in net.dead && b !in net.dead && net.levels[a].let { x -> val y = net.levels[b]; x != null && y != null && x != y }
         if (sas && locksFree() <= 0) { restore(gone); refuse("Plus d'écluse disponible"); return false }
+        if (sas && tight(a, b)) { restore(gone); refuse("Une écluse est déjà là"); return false }
         if (sas) state.locks += Cell.key(a, b)
         net.add(a, b)
         val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible"
@@ -333,6 +334,8 @@ class Sim(val state: GameState) {
         if (gone.isNotEmpty()) swaps[Cell.key(a, b)] = gone
         return true
     }
+    /** Deux ecluses qui se croisent ne tiennent pas : leurs quais se chevaucheraient. Cote a cote, elles doublent le passage. */
+    fun tight(a: Int, b: Int): Boolean { val m = (Cell.pos(a) + Cell.pos(b)) * .5f; return state.locks.any { k -> k != Cell.key(a, b) && Cell.ends(k).let { (x, y) -> ((Cell.pos(x) + Cell.pos(y)) * .5f).dist(m) < 36f } } }
     /** Route qui ne relie que des maisons : ni batiment au bout, ni bout encore libre. */
     private fun idle(a: Int, b: Int): Boolean {
         val homes = state.houses.mapTo(HashSet()) { it.cell }; val seen = hashSetOf(a, b); val todo = arrayListOf(a, b); var n = 0
@@ -372,7 +375,7 @@ class Sim(val state: GameState) {
                 val n = c + y * 64 + x
                 if (n == c || n % 64 !in 1..39 || n / 64 !in 1..21 || !Cell.next(c, n) || n in blocked) continue
                 if (!net.has(c, n) && (crosses(c, n) || c in net.dead && doors(c).isNotEmpty() || n in net.dead && doors(n).isNotEmpty())) continue
-                val m = l + if (net.has(c, n)) reuse else (if (x != 0 && y != 0) 1.2f else 1f) + (if (!state.canal && land.water(Cell.pos(n), 4f) || land.hill(Cell.pos(n))) 6f else 0f) + (if (state.canal && net.levels[c].let { x -> val y = net.levels[n]; x != null && y != null && x != y }) (if (locksFree() > 0) 4f else 60f) else 0f)
+                val m = l + if (net.has(c, n)) reuse else (if (x != 0 && y != 0) 1.2f else 1f) + (if (!state.canal && land.water(Cell.pos(n), 4f) || land.hill(Cell.pos(n))) 6f else 0f) + (if (state.canal && net.levels[c].let { x -> val y = net.levels[n]; x != null && y != null && x != y }) (if (locksFree() > 0 && !tight(c, n)) 4f else 60f) else 0f)
                 if (m < (d[n] ?: 1e9f)) { d[n] = m; up[n] = c; q += n to m }
             }
         }
