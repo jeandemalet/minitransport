@@ -34,7 +34,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (s.state.canal) plumb(s) else if (trenches.isNotEmpty()) trenches = emptyList()
         sky(s, n); country(n); scatter(s, n)
         if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
-        if (s.state.port) harbour(s, n)
         glows(s, n); balloons(s, n); air(s, n)
         stage.keep("", names); stage.end()
     }
@@ -58,7 +57,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {
         if (n < .05f) return
-        val spots = s.state.stations.filter { it.kind != Place.QUAI }.map { it.pos } + if (s.state.road && !s.state.canal) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
+        val spots = s.state.stations.map { it.pos } + if (s.state.road && !s.state.canal) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
         val rail = !s.state.road; names += "halo"
         stage.fix("halo", listOf(made, spots.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in spots) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
     }
@@ -141,7 +140,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val p = q.p; val m = q.r + 4f
         for (x in s.state.stations) {
             val d = p - x.pos
-            if (x.kind == Place.QUAI && abs(d.x) < 104f + m && abs(d.y) < 52f + m || d.len < 40f + m || x.air && d.len < 80f + m) return false
+            if (d.len < 40f + m || x.air && d.len < 80f + m) return false
             // La file des voyageurs garde sa place.
             if (if (g.cam.upright) d.x in -m..(104f + m) && abs(d.y) < 60f + m else d.x in -m..(145f + m) && abs(d.y) < 42f + m) return false
         }
@@ -324,8 +323,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
 
     private fun station(s: Sim, x: Station, n: Float) {
         val k = g.size(x); if (k <= 0f) return
-        val w = if (x.hub) 1.16f else 1f; val i = x.kind.ordinal; val y = if (x.kind == Place.QUAI) 1.6f else 0f
-        if (x.kind != Place.QUAI && x.hub) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * 1.32f, g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
+        val w = if (x.hub) 1.16f else 1f; val i = x.kind.ordinal; val y = 0f
+        if (x.hub) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * 1.32f, g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
         stage.put(Kit.plinthKey[i], x.x, x.y, y, 0f, k * w, g.mix(0xFFFAF6EC.toInt(), g.ground, n), make = Kit.plinth(x.kind))
         // Trop de monde : la piece vire au rouge et bat.
         val over = x.overload.coerceIn(0f, 1f)
@@ -334,7 +333,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val a = -PI.toFloat() / 4; fix("runway${x.id}", x.pos, glow = n * 2f, make = Kit.runway(x.pos, V2(.7071f, -.7071f)))
             val m = x.pos - V2(.7071f, -.7071f).perp() * 43f; stage.put("terminal", m.x, m.y, 0f, a, 1f, glow = .1f + n * 1.4f, make = Kit.terminal)
         }
-        if (x.kind == Place.QUAI) return
         val size = x.waiting.size; val landing = g.walks.count { it.way == 0 && it.station == x.id }; val pop = g.spawns[x.id]?.let { (g.clock - it) / .3f } ?: 1f
         for (j in 0 until min(size - landing, 24)) {
             var p = slot(x, j, size)
@@ -345,7 +343,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
     /** Place dans la file, sur la carte : meme rangement que le plan. */
     private fun slot(x: Station, i: Int, n: Int): V2 {
-        if (x.kind == Place.QUAI) g.cranes?.let { return it.yard(x, i) }
         val cols = if (n > 8) 6 else 4; val far = if (x.hub) 44f else 34f; val up = g.cam.upright
         val a = (if (up) -min(n, cols) * 9.75f else far) + (i % cols + .5f) * 19.5f; val b = (if (up) far else -21f) + (i / cols + .5f) * 19.5f
         return x.pos + if (up) V2(b, -a) else V2(a, b)
@@ -396,7 +393,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 t.line == SEA -> (g.poses[t.id] ?: continue) + g.boatSeat(w.seat).rot(yaw(g.turns[t.id] ?: 0f))
                 else -> g.seat(s, t, w.seat)
             }
-            val q = if (w.way < 0) (if (x.kind == Place.QUAI) g.cranes?.stock(x, x.stock - 1) else null) ?: x.pos else slot(x, if (w.way == 1) w.slot else x.waiting.size - 1, max(1, x.waiting.size))
+            val q = if (w.way < 0) x.pos else slot(x, if (w.way == 1) w.slot else x.waiting.size - 1, max(1, x.waiting.size))
             val e = smooth((g.clock - w.t0) / (w.t1 - w.t0)); val k = if (w.way == 1) e else 1f - e
             // Chaque voyageur saute dans la rame, en cloche.
             token(w.kind, q + (a - q) * k, lerp(if (w.way < 0) 15f else .4f, 17f, k) + 26f * sin(PI.toFloat() * k), lerp(7.4f, 4.6f, k))
@@ -493,7 +490,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Lits a creuser, axes des canaux et darses, recalcules quand le trace change. */
     private var trenches = emptyList<com.demalet.minitransport.stage.Relief.Trench>()
     private var axes = emptyList<List<V2>>(); private var dugOf: Any = 0; private var dugMade = -1
-    private fun wetCell(s: Sim, c: Int) = c in s.net.levels
     private fun plumb(s: Sim) {
         val of: Any = listOf(s.net.version, s.state.shops.size); if (of == dugOf && dugMade == made) return; dugOf = of; dugMade = made
         val roads = s.state.roads.toHashSet(); val homes = s.state.houses.mapTo(HashSet()) { it.cell }; val out = ArrayList<List<V2>>()
@@ -528,14 +524,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (b in q.shops) rim(basin(b))
             for (c in q.rounds) { val o = Cell.pos(c); rim((0..36).map { o + V2(cos(it * .1745f), sin(it * .1745f)) * 31.8f }) }
         }
-        // L'eau du canal, au ras du quai ; un canal qui ne touche aucun plan d'eau reste a sec.
-        val wet = lines.filter { l -> l.any { p -> wetCell(s, Cell.of(p)) } }; val full = q.shops.filter { wetCell(s, it.cell) }; val rounds = q.rounds.toList()
+        // L'eau du canal, au ras du quai ; une darse que rien ne relie reste a sec.
+        val full = q.shops.filter { s.net.touches(it.cell) }; val rounds = q.rounds.toList()
         names += "canal"
         stage.later("canal", made to key, sea, kind = 2, cast = false) {
             fun pour(l: List<V2>, w: Float) { val t = Track(l); if (t.length < 1f) return; val p = t.samples(6f); var run = ArrayList<V2>()
                 fun end() { if (run.size > 1) { val r = run; val u = Track(r); ribbon(r, w, .2f, 0x660000, ends = false) { d -> u.at(d).let { rel.lift(it.x, it.y) } - 6.1f } }; run = ArrayList() }
                 for (x in p) if (rel.dry(x) > -6f) run += x else end(); end() }
-            for (l in wet) pour(l, 23.6f)
+            for (l in lines) pour(l, 23.6f)
             for (b in full) pour(listOf(b.pos - b.way * 4f, b.pos + b.way * 42f), 45f)
             for (c in rounds) { val o = Cell.pos(c); pour(listOf(o - V2(20f, 0f), o + V2(20f, 0f)), 40f); pour((0..24).map { o + V2(cos(it * .2618f), sin(it * .2618f)) * 20f }, 18f) }
         }
@@ -610,56 +606,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
     }
     private fun pin(b: Shop, i: Int): V2 { val a = (i % 4 - 1.5f) * 12.5f; val c = -14f + (i / 4) * 12.5f; return b.body + if (g.cam.upright) V2(c, -a) else V2(a, c) }
-
-    // ================================================================ port
-    private fun crate(k: Place, p: V2, h: Float, a: Float = 0f) {
-        stage.put("crate", p.x, p.y, h, a, 1f, g.goods(k), rough = .5f, make = Kit.container)
-        token(k, p, h + 7.4f, 3.5f, Kit.PAPER, 1f)
-    }
-    private fun harbour(s: Sim, n: Float) {
-        val c = g.cranes ?: return; val now = g.clock
-        for (x in s.docks()) {
-            val sea = s.shore(x).sea; val edge = s.shore(x).edge(x.x)
-            stage.put("quay", x.x, edge - sea * 30f, 0f, if (sea > 0) 0f else PI.toFloat(), min(1f, g.size(x)), make = Kit.quay)
-            val m = x.waiting.size - c.flying(x, Crane.Goal.YARD) - g.walks.count { it.way == 0 && it.station == x.id }
-            for (i in 0 until min(24, m)) crate(x.waiting[i], c.yard(x, i), 1.6f + (i / 12) * 7.8f)
-            for (i in 0 until min(12, x.stock - g.walks.count { it.way == -1 && it.station == x.id })) crate(Place.QUAI, c.stock(x, i), 1.6f)
-            for (k in c.list) if (k.station === x && k.load == null) k.jobs.firstOrNull()?.takeIf { it.goal == Crane.Goal.SHIP }?.let { crate(it.kind, it.from(), 1.6f) }
-        }
-        for (v in s.state.ships) ship(s, c, v, n)
-        for (k in c.list) {
-            val x = k.station; val sea = s.shore(x).sea; val edge = s.shore(x).edge(x.x); val z = min(1f, g.size(x)); if (z <= 0f) continue
-            val h = k.head; val foot = edge - sea * 21f; val a = if (sea > 0) 0f else PI.toFloat()
-            stage.put("gantry", h.x, foot, 1.6f, a, z, LINE_COLORS[2], rough = .45f, make = Kit.gantry)
-            // La fleche s'abaisse sur le navire.
-            stage.swing("boom", h.x, foot + sea * 18f, 50.6f, a, (1f - k.boom) * 1.15f, z, LINE_COLORS[2], Kit.boom)
-            val low = if ((h.y - edge) * sea > 0) 4.9f else 1.6f; val hy = low + k.high * (32f - low)
-            stage.put("trolley", h.x, h.y, 48f, 0f, z, make = Kit.trolley); stage.put("spreader", h.x, h.y, hy, 0f, z, make = Kit.spreader)
-            stage.put("cable", h.x, h.y, hy + 9.4f, 0f, 1f, ky = max(.1f, 36.6f - hy), make = Kit.cable)
-            k.load?.let { crate(it, h, hy) }
-        }
-        // Phares : la lanterne tourne au pas de la musique.
-        for ((i, p) in g.lamps.withIndex()) {
-            stage.put("tower", p.x, p.y, 0f, 0f, 1f, glow = 1f + 3f * n, make = Kit.lighthouse)
-            val a = g.sweepAt() * (if (i % 2 == 0) 1 else -1) + Math.toRadians(i * 67.0).toFloat()
-            for (q in 0..1) stage.beam(i * 2 + q, p.x, p.y, 54f, a + q * PI.toFloat(), 0xFFF6E3A6.toInt(), .16f + .34f * n)
-        }
-    }
-    private fun ship(s: Sim, c: Cranes, v: Ship, n: Float) {
-        val (p, d) = s.shipPos(v); val x = s.station(v.dock); val now = g.clock; val a = d.yaw()
-        val h = -6.5f + .6f * sin(now * 1.1f + v.id) - 1.6f * if (v.phase == 1) g.bounce(now - c.shocks(x)) else 0f
-        stage.put(if (v.big) "shipB" else "shipS", p.x, p.y, h, a, 1f, g.mix(Kit.INK, LINE_COLORS[SEA], if (v.big) .3f else .75f), .1f + n * 1.8f, .42f, pitch = .006f * sin(now * .9f + v.id), make = Kit.ship(v.big))
-        fun at(i: Int) = v.slot(i).let { p + d * it.x + d.perp() * it.y }
-        for (i in v.cargo.indices) crate(v.cargo[i], at(i), h + 11.4f, a)
-        for (i in 0 until v.loaded - c.flying(x, Crane.Goal.SHIP)) crate(Place.QUAI, at(i), h + 11.4f, a)
-        for (k in c.list) if (k.station === x && k.load == null) k.jobs.firstOrNull()?.takeIf { it.goal == Crane.Goal.YARD }?.let { crate(it.kind, it.from(), h + 11.4f, a) }
-        // Ecume du sillage.
-        val go = v.v / Ship.SPEED
-        if (go > .05f) for (i in 0..4) for (q in intArrayOf(-1, 1)) {
-            val u = (now * .6f + i / 5f) % 1f; val o = p - d * (v.half + u * 60f) + d.perp() * (q * (v.beam * .6f + 14f * u))
-            stage.put("foam", o.x, o.y, -6.3f, a, (5f + 5f * u) * go, g.mix(Kit.PAPER, sea, u), ky = .5f * (1f - u) + .01f) { ball(0f, 0f, 0f, 1f, Kit.tone(1f), 1f, 8) }
-        }
-    }
 
     companion object {
         const val X0 = -260f; const val X1 = 1860f; const val Z0 = -220f; const val Z1 = 1120f

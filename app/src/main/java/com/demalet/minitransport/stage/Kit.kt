@@ -70,27 +70,10 @@ object Kit {
         pill(15.4f, 26f, -6.8f, 6.8f, 2f, 3.6f, 13f, 1.6f, tone(1f)); box(25.4f, 26.4f, -5.4f, 5.4f, 8f, 11.6f, .1f, GLASS)
         for (s in intArrayOf(-1, 1)) ball(26f, 5.4f, s * 4.6f, 1.1f, WINDOW, 1f, 6)
     }
-    fun ship(big: Boolean): Mesh.() -> Unit = {
-        val l = if (big) 88f else 50f; val b = if (big) 25f else 15f; val n = l * .62f
-        fun hull(k: Float): List<V2> { val o = ArrayList<V2>(); o += V2(-l + 5f, b - k); o += V2(-l, b * .55f); o += V2(-l, -b * .55f); o += V2(-l + 5f, -b + k)
-            for (i in 0..12) { val t = i / 12f; o += V2(n - k + (l - n) * sin(t * PI.toFloat() / 2), (-b + k) * max(0f, cos(t * PI.toFloat() / 2)).pow(.8f)) }
-            for (i in 11 downTo 0) { val t = i / 12f; o += V2(n - k + (l - n) * sin(t * PI.toFloat() / 2), (b - k) * max(0f, cos(t * PI.toFloat() / 2)).pow(.8f)) }
-            return o }
-        extrude(hull(1f), -9f, 1.5f, 0f, own(0x8A3D30), own(0x8A3D30), true); extrude(hull(0f), 1.5f, 11f, 1f, tone(1f), tone(1.0f), true)
-        extrude(hull(2.2f), 10.6f, 11.6f, .2f, own(0xB9A98C), own(0xB9A98C), true)
-        val x = -l + if (big) 20f else 12f
-        box(x - 6f, x + 5f, -b + 4f, b - 4f, 11f, if (big) 30f else 22f, 1f, PAPER); val y = if (big) 25f else 17.4f
-        box(x + 4.6f, x + 5.4f, -b + 6f, b - 6f, y, y + 3f, 0f, WINDOW); box(x - 7f, x + 6.4f, -b + 2.6f, b - 2.6f, y + 4.6f, y + 5.8f, .3f, PAPER)
-        lathe(x - 1f, 0f, listOf(3f to y + 5f, 2.6f to y + 13f, 0f to y + 13f), 12) { if (it == 0) own(0xC4452F) else INK }
-        ball(l - 6f, 13f, 0f, 1.2f, WINDOW, 1f, 6)
-    }
     val ferry: Mesh.() -> Unit = {
         val o = ArrayList<V2>(); o += V2(-32f, 11f); o += V2(-32f, -11f); for (i in 0..10) { val t = i / 10f * PI.toFloat() / 2; o += V2(12f + 27f * sin(t), -14f * max(0f, cos(t)).pow(.8f)) }; for (i in 9 downTo 0) { val t = i / 10f * PI.toFloat() / 2; o += V2(12f + 27f * sin(t), 14f * max(0f, cos(t)).pow(.8f)) }
         extrude(o, -6f, 6f, 1f, tone(1f), own(0xB9A98C), true); pill(19f, 27f, -7f, 7f, 2f, 6f, 15f, 1f, PAPER); box(26.4f, 27.4f, -5f, 5f, 10f, 13f, 0f, WINDOW)
         lathe(22f, 0f, listOf(2.2f to 15f, 2f to 20f, 0f to 20f), 10) { if (it == 0) own(0xE2AB3C) else INK }
-    }
-    val container: Mesh.() -> Unit = {
-        box(-7.75f, 7.75f, -5.5f, 5.5f, 0f, 7.6f, .5f, tone(1f)); for (s in intArrayOf(-1, 1)) for (i in 0..6) box(-6.6f + i * 2f, -5.6f + i * 2f, s * 5.5f - .3f, s * 5.5f + .3f, .8f, 6.8f, 0f, tone(.8f))
     }
     val plane: Mesh.() -> Unit = {
         fun ring(x: Float, r: Float, y: Float) = Triple(x, r, y)
@@ -245,17 +228,6 @@ object Kit {
         val red = own(0xC4452F); for (i in 0..4) { lathe(0f, 0f, listOf(9.6f - i * .92f to 3f + i * 9.4f, 8.68f - i * .92f to 3f + (i + 1) * 9.4f), 24) { if (i % 2 == 0) PAPER else red } }
         disc(V2(0f, 0f), 7.6f, 51.4f, 1.8f, INK, n = 20); lathe(0f, 0f, listOf(4f to 51f, 4f to 58f), 14) { lamp(0xFFE9A8) }; lathe(0f, 0f, listOf(6f to 58f, 5f to 60.5f, 0f to 65f), 16) { red }; ball(0f, 65.4f, 0f, 1f, INK, 1f, 6)
     }
-    /** Portique : pieds sur le rail, poutre ; la fleche se leve a part. */
-    val gantry: Mesh.() -> Unit = {
-        for (x in intArrayOf(-13, 13)) { for (z in intArrayOf(-17, 17)) { beam(x.toFloat(), 0f, z.toFloat(), x.toFloat(), 46f, z.toFloat(), 3.4f, tone(1f)); box(x - 4f, x + 4f, z - 2.4f, z + 2.4f, 0f, 3f, .4f, INK) }; beam(x.toFloat(), 14f, -17f, x.toFloat(), 44f, 17f, 1.6f, tone(.86f)); beam(x.toFloat(), 46f, -19f, x.toFloat(), 46f, 19f, 3.2f, tone(1f)) }
-        for (z in intArrayOf(-17, 17)) beam(-13f, 46f, z.toFloat(), 13f, 46f, z.toFloat(), 3.2f, tone(1f))
-        for (x in intArrayOf(-3, 3)) beam(x.toFloat(), 49f, -44f, x.toFloat(), 49f, 20f, 2.4f, tone(1f)); beam(0f, 46f, 14f, 0f, 68f, 14f, 3f, tone(1f)); beam(0f, 68f, 14f, 0f, 50f, -42f, 1f, INK); pill(-6f, 6f, -44f, -32f, 1f, 50f, 58f, .8f, PAPER)
-    }
-    val boom: Mesh.() -> Unit = { for (x in intArrayOf(-3, 3)) beam(x.toFloat(), 0f, 0f, x.toFloat(), 0f, 66f, 2.2f, tone(1f)); for (i in 0..5) beam(-3f, 0f, i * 13f, 3f, 0f, i * 13f, 1.4f, tone(.9f)); beam(0f, 19f, -6f, 0f, 1f, 56f, .9f, INK) }
-    val trolley: Mesh.() -> Unit = { box(-5f, 5f, -4f, 4f, -3f, 1f, .5f, INK) }
-    val spreader: Mesh.() -> Unit = { box(-8f, 8f, -5.6f, -4.2f, 7.8f, 9.4f, .2f, INK); box(-8f, 8f, 4.2f, 5.6f, 7.8f, 9.4f, .2f, INK); box(-2f, 2f, -5.6f, 5.6f, 7.8f, 10f, .2f, own(0xE2AB3C)) }
-    val cable: Mesh.() -> Unit = { for (x in intArrayOf(-3, 3)) beam(x.toFloat(), 0f, 0f, x.toFloat(), 1f, 0f, .55f, INK) }
-    val quay: Mesh.() -> Unit = { box(-94f, 94f, -37f, 29f, -24f, 1.6f, 1f, STONE); box(-94f, 94f, 26f, 30f, -20f, 2.6f, .5f, own(0x8C867B)); for (z in listOf(8f, 5f)) box(-90f, 90f, z - .5f, z + .5f, 1.4f, 2.4f, 0f, STEEL); for (i in -4..4) lathe(i * 21f, 24f, listOf(1.6f to 1.6f, 1.2f to 4f, 2f to 4.6f, 0f to 5.2f), 8) { INK } }
     fun runway(p: V2, d: V2): Mesh.() -> Unit = { ribbon(listOf(p - d * 64f, p + d * 64f), 24f, 3f, own(0x5E6066), ends = false) { 1.8f }; for (i in intArrayOf(-3, -2, 2, 3)) ribbon(listOf(p + d * (i * 17f - 4f), p + d * (i * 17f + 4f)), 2.8f, .5f, PAPER, ends = false) { 2.1f }; for (i in -4..4) for (s in intArrayOf(-1, 1)) (p + d * (i * 15f) + d.perp() * (s * 13.4f)).let { ball(it.x, 2f, it.y, .8f, WINDOW, 1f, 6) } }
     val terminal: Mesh.() -> Unit = { pill(-26f, 26f, -9f, 9f, 4f, 0f, 9f, .6f, GLASS); pill(-28f, 28f, -11f, 11f, 5f, 9f, 12.6f, 1.6f, PAPER); lathe(19f, 0f, listOf(3f to 12f, 2.4f to 30f, 5f to 32f, 5.4f to 37f, 0f to 39f), 14) { if (it == 2) GLASS else PAPER } }
     val pylon: Mesh.() -> Unit = { beam(0f, 0f, 0f, 0f, 34f, 0f, 3.6f, STEEL); beam(0f, 34f, -8f, 0f, 34f, 8f, 2.6f, tone(1f)); disc(V2(0f, 0f), 5f, 1.6f, 2f, STONE) }

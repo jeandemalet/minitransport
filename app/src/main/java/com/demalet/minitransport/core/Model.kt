@@ -56,8 +56,6 @@ class Station(
     val id: Int, val kind: Place, val x: Float, val y: Float, val born: Float,
     var hub: Boolean = false, val waiting: MutableList<Place> = mutableListOf(),
     var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false, var port: Boolean = false,
-    /** Port : grues, exports qui attendent un navire, prochain navire, instant ou la grue se libere. */
-    var cranes: Int = 1, var stock: Int = 0, var nextShip: Float = 0f, var busy: Float = 0f,
 ) { val pos get() = V2(x, y) }
 
 @Serializable
@@ -102,7 +100,7 @@ enum class Gift(val title: String) {
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
-    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo"),
+    CAMION("Camions"),
     /** Jeu de canaux. */ ECLUSE("Écluse");
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
     val road get() = this in ROUTE..TUNNEL || this == ECLUSE
@@ -133,7 +131,7 @@ class GameState(
     val road: Boolean = false,
     val lights: MutableList<Int> = mutableListOf(), var lightStock: Int = 0, var tunnels: Int = 0,
     /** Jeu du port : usines, quais et navires. */
-    val port: Boolean = false, val ships: MutableList<Ship> = mutableListOf(), var routes: Int = 0, var cranes: Int = 0,
+    val port: Boolean = false, var routes: Int = 0,
     /** Partie libre : tout le materiel, jamais de fin. */
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
@@ -173,7 +171,6 @@ sealed interface Event {
     /** Corne du ferry qui part. */
     data class Horn(val station: Int, val x: Float) : Event
     /** Grue de quai : way -1 du navire (seat) vers le quai (slot), 1 dans l'autre sens. */
-    data class Lift(val station: Int, val x: Float, val ship: Int, val kind: Place, val way: Int, val seat: Int, val slot: Int) : Event
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event

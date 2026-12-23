@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (décharger des navires et relier quais et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (creuser des canaux et des écluses pour que les péniches relient chantiers et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -24,9 +24,9 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Port
 
-- Des navires, petits puis gros, accostent aux quais. Les grues déchargent leurs conteneurs, puis les chargent de ce que les usines exportent.
-- Trains et camions relient quais et usines ; chaque conteneur porte le signe de sa destination. Une grue de plus accélère un quai.
-- Rives et quais : `Shore` et `PORTS` (`Maps.kt`). Navires et objectifs : `Harbor.kt`. Animation des grues : `Cranes.kt`.
+- Navigation fluviale : on creuse et on rebouche des canaux entre les chantiers, les usines de leur couleur et les plans d'eau. Sur l'eau naturelle, les péniches vont librement.
+- Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
+- Rives : `Shore` et `PORTS` (`Maps.kt`). Le trafic est celui de `Roads`, avec niveaux et écluses. Dessin : `drawCanals` (`GameView`) et `canals` (`Diorama`, terrain creusé par `Relief.dig`).
 
 ## Parties
 
@@ -54,7 +54,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
 
-Chaque port est joué de même, et `portsAreSafe` vérifie qu'aucun navire n'en aborde un autre.
+Chaque port est joué de même, et `canalsJoinTheWaters` vérifie que jamais deux péniches ne partagent un sas.
 
 ## Sources des cartes
 

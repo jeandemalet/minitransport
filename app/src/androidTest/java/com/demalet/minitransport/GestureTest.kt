@@ -213,27 +213,41 @@ class GestureTest {
 
     /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
     /** Port : tracer une voie, poser une seconde grue, ouvrir une route de camions. */
-    @Test fun harbour() = scene { act ->
+    /** Canaux : creuser jusqu'a l'eau, franchir un seuil par une ecluse, reboucher, enjamber. */
+    @Test fun canals() = scene { act ->
+        ui(act) { a -> a.game.start(Sim.of(Game.PORT, "p_hambourg", 5).apply { state.nextHouse = 1e9f; state.roadStock = 90; state.lockStock = 4; state.highwayStock = 1 }) }
+        Thread.sleep(5000)
         ui(act) { a ->
-            val s = Sim.of(Game.PORT, "p_kobe", 5)
-            s.state.routes = 1; s.state.cranes = 1; s.state.nextStation = 1e9f; s.state.day = 3
-            a.game.start(s)
+            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!
+            fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
+            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .84f }
+            val shop = s.state.shops.first(); val home = s.state.houses.first { it.color == shop.color }
+            assertTrue("rien n'est relie au depart", s.net.length(home.cell, shop.cell) > 1e8f)
+            val first = b.cells.filter { it.value == 0 }.keys.minBy { Cell.pos(it).dist(Cell.pos(home.cell)) }; val sea = b.cells.keys.filter { it == first || s.net.length(first, it) < 1e8f }
+            for (c in listOf(home.cell, shop.cell)) { val w = sea.minBy { Cell.pos(it).dist(Cell.pos(c)) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(c), at(w))) }
+            assertTrue("un canal jusqu'a l'eau suffit", s.net.length(home.cell, shop.cell) < 1e8f)
+            assertTrue("creuse", s.state.roads.size in 2..12)
+            (Cell.pos(b.weirs.minBy { Cell.pos(it.first).dist(s.land.center) }.first) - s.land.center).let { v.panX = it.x; v.panY = it.y }
         }
-        Thread.sleep(6000)
+        Thread.sleep(1200)
         ui(act) { a ->
-            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val n = s.state.stations
-            fun at(x: Station) = v.cam.sx(x.pos) to v.cam.sy(x.pos)
-            stroke(v, TOOL_TYPE_FINGER, listOf(at(n[0]), at(n[1])))
-            assertEquals("la voie s'ouvre", 1, s.state.network.size)
-            assertEquals("une rame comme au metro", 0, s.state.fleet.single().wagons)
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.GRUE), at(n[0])))
-            assertEquals("la grue est posee", 2, n[0].cranes)
-            val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>
-            fun f(o: Any, k: String) = o.javaClass.getDeclaredField(k).apply { isAccessible = true }.get(o)
-            val o = list.first { f(it!!, "kind") == null && f(it, "line") == TRUCKS }!!
-            stroke(v, TOOL_TYPE_FINGER, listOf(f(o, "x") as Float to f(o, "y") as Float))
-            stroke(v, TOOL_TYPE_FINGER, listOf(at(n[1]), at(n[2])))
-            assertEquals("la route s'ouvre", 3, s.state.fleet.count { it.line == TRUCKS })
+            val v = a.game; v.covered = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!
+            fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
+            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .84f }
+            val dug = s.state.roads.size
+            val sill = b.weirs.filter { (i, j) -> seen(i) && seen(j) && !s.net.has(i, j) }.minBy { Cell.pos(it.first).dist(s.land.center) }
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(sill.first), at(sill.second)))
+            assertEquals("une ecluse se pose", 1, s.state.locks.size); assertEquals(3, s.locksFree())
+            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.ROUTE)))
+            val m = (Cell.pos(sill.first) + Cell.pos(sill.second)) * .5f
+            stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(m) to v.cam.sy(m)))
+            assertEquals("reboucher rend l'ecluse", 4, s.locksFree()); assertEquals(dug, s.state.roads.size)
+            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.AUTOROUTE)))
+            val far = (2..20).flatMap { y -> (2..37).map { y * 64 + it } }.filter { seen(it) && s.ramp(it) && it !in s.net.dead && it !in s.net.levels }; val from = far.first(); val to = far.maxBy { Cell.pos(it).dist(Cell.pos(from)) }
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(from), at(to)))
+            assertEquals("le pont-canal est pose", 1, s.state.highways.size)
+            repeat(1500) { s.step(1 / 60f); s.state.shops.forEach { it.overload = 0f } }
+            assertTrue("les peniches livrent", s.state.delivered >= 1)
             v.speed = 1
         }
         Thread.sleep(1500)

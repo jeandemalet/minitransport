@@ -13,5 +13,9 @@ class Basins(private val land: Terrain) {
     /** Passages naturels : deux carreaux voisins de meme niveau, sans terre entre eux. */
     val lanes: Set<Int> = cells.keys.flatMapTo(HashSet()) { a -> listOf(a + 1, a + 63, a + 64, a + 65).filter { b -> cells[b] == cells[a] && Cell.next(a, b) && (1..3).all { level(Cell.pos(a) + (Cell.pos(b) - Cell.pos(a)) * (it / 4f)) == cells[a] } }.map { Cell.key(a, it) } }
     /** Seuils naturels : la ou deux eaux se touchent sans etre au meme niveau. Rien n'y passe sans ecluse. */
-    val weirs: List<Pair<Int, Int>> = cells.keys.flatMap { a -> listOf(a + 1, a + 64).filter { b -> cells[b] != null && cells[b] != cells[a] }.map { a to it } }
+    val weirs: List<Pair<Int, Int>> = cells.keys.flatMap { a -> listOf(a + 1, a + 64).filter { b -> cells[b] != null && cells[b] != cells[a] }.map { a to it } }.let { l ->
+        // En biais, seulement la ou aucun seuil droit ne ferme deja le passage.
+        val held = l.flatMapTo(HashSet()) { listOf(it.first, it.second) }
+        l + cells.keys.flatMap { a -> listOf(a + 63, a + 65).filter { b -> cells[b] != null && cells[b] != cells[a] && Cell.next(a, b) && a !in held && b !in held }.map { a to it } }
+    }
 }
