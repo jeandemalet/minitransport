@@ -52,7 +52,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             az = pi + .5f + (pi - 1f) * t; el = .62f + .3f * sin(pi * t); power = 1.7f * smooth(min(t, 1f - t) * 12f)
         }
         haze = g.mix(g.mix(0xFFCADCE2.toInt(), 0xFFEBC6A0.toInt(), warm), 0xFF26303F.toInt(), n)
-        stage.light(n, az + turn, el, power, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
+        val dim = if (s.grid != null) 1f - .5f * g.mains.gloom else 1f
+        stage.light(n, az + turn, el, power * dim, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
     }
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {
@@ -153,7 +154,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         stage.begin()
         if (land !== s.land) {
             land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val layout = s.state.layout; val road = s.state.road || s.grid != null; val t = s.land
-            stage.lift = null; g.cam.rise = null; tiles = emptyMap(); shownIds.clear(); rising.clear(); grown = -1
+            stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); grown = -1
             stage.aside { sown = runCatching { sow(id, t, layout, road) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
         val e = sown ?: return false; if (e.id != made) return false
@@ -163,7 +164,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (!stage.warm()) { show(s); stage.draw(g.cam, System.nanoTime()); return false }
         return true
     }
-    private var tiles = emptyMap<Int, List<Plant>>()
+    /** Plantes et batiments d'un carre de carte, une piece par matiere ; key ne change que si son contenu change. */
+    private class Grove(val name: String, val kind: Int, val some: List<Plant>, val ids: List<Int>) { var key = Any(); var late: Boolean? = null }
+    private var groves = emptyList<Grove>()
     /** Batiments qui sortent de terre, et ceux qui y sont deja. */
     private val rising = HashMap<Plant, Float>()
     private val shownIds = HashSet<Int>()
@@ -178,15 +181,17 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val near = ways(s); val first = grown < 0; grown = size
             val all = e.plants.filter { q -> (q.kind < 10 || q.id * 7 % 24 < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > q.r + 4f && clearOf(s, q) }
             if (plantKey != key) for (q in all) if (q.kind >= 10 && shownIds.add(q.id) && !first) rising[q] = now + q.id % 7 * .12f
-            plantKey = key; tiles = all.filter { it !in rising }.groupBy { ((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt() }
+            plantKey = key; val old = groves.associateBy { it.name }
+            groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= 10) 3 else if (it.kind == 1) 1 else if (it.kind == 0 || it.kind == 7) 0 else 2) }
+                .map { (k, l) -> val ids = l.map { it.id }; old["scene${k / 4}.${k % 4}"]?.takeIf { it.ids == ids } ?: Grove("scene${k / 4}.${k % 4}", k % 4, l, ids) }
         }
         val leaf = g.mix(0xFF7FA06B.toInt(), 0xFF56786A.toInt(), n); val dark = g.mix(0xFF5E8A6C.toInt(), 0xFF3F6457.toInt(), n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
         val late = n > .5f
         for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, if (q.a > 3.14f) PI.toFloat() / 2 else 0f, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), make = blocks[q.kind - 10].let { if (late) blocksNight[q.kind - 10].make else it.make })
-        for ((i, l) in tiles) for (kind in 0..3) {
-            val some = l.filter { (if (it.kind >= 10) 3 else if (it.kind == 1) 1 else if (it.kind == 0 || it.kind == 7) 0 else 2) == kind }; if (some.isEmpty()) continue
-            val name = "scene$i.$kind"; names += name
-            stage.later(name, listOf(some.map { it.id }, made, kind == 3 && late), if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f) {
+        for (q0 in groves) {
+            val kind = q0.kind; val some = q0.some; val name = q0.name; names += name
+            if (q0.late != (kind == 3 && late)) { q0.late = kind == 3 && late; q0.key = Any() }
+            stage.later(name, q0.key, if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f) {
                 for (q in some) when (q.kind) { 0 -> stamp(tree, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 1 -> stamp(pine, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 2 -> stamp(rock, q.p.x, q.y, q.p.y, q.k, q.a); in 3..6 -> stamp(shades[q.kind - 3], q.p.x, q.y, q.p.y, 1f, q.a); 7 -> stamp(palm, q.p.x, q.y, q.p.y, q.k, q.a)
                     else -> stamp((if (late) dusk else day)[q.kind - 10], q.p.x, q.y, q.p.y, 1f, if (q.a > 3.14f) PI.toFloat() / 2 else 0f) }
             }
@@ -596,17 +601,17 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val amber = g.hueOf(2); val blue = g.mix(g.hueOf(1), 0xFF5FA3CC.toInt(), .4f)
         for (w in st.wires) {
             val power = w.flux == Flux.POWER; val z = m.laying(w); if (z <= 0f) continue; val v = m.way(s, w); val t = v.track; val l = t.length * z
-            val id = "${w.flux.name[0]}${w.a}.${w.b}"; val key = listOf(System.identityHashCode(v), (z * 30).toInt(), w.twin); val live = abs(w.flow) > .05f; val full = abs(w.flow) > w.cap - .08f
-            val col = g.mix(if (power) amber else blue, if (full) GameView.ALERT else 0xFF9A968F.toInt(), if (full) .5f + .4f * g.beat() else if (live) 0f else .45f)
+            val id = "${w.flux.name[0]}${w.a}.${w.b}"; val key = listOf(System.identityHashCode(v), (z * 30).toInt(), w.twin); val live = abs(w.flow) > .05f; val out = w.off > 0f
+            val col = if (out) 0xFF8D8A84.toInt() else if (w.heat > .02f) g.mix(if (power) amber else blue, GameView.ALERT, w.heat * (.7f + .3f * g.beat())) else g.mix(if (power) amber else blue, 0xFF9A968F.toInt(), if (live) 0f else .45f)
             if (power) {
                 // Poteaux reguliers, cables qui pendent un peu entre eux.
-                val c = max(1, (t.length / 74f).roundToInt()); val at = (0..c).map { val q = 25f + (t.length - 50f) * it / c; q }
+                val c = max(1, (t.length / 74f).roundToInt()); val at = (0..c).map { 25f + (t.length - 50f) * it / c }.filterIndexed { i, q -> i == 0 || i == c || !s.land.water(t.at(q), 6f) }
                 for ((i, q) in at.withIndex()) if (q <= l) { val p = t.at(q); stage.put("pole", p.x, p.y, 0f, t.dir(q).yaw(), if (z < 1f) g.spring(((l - q) / 60f).coerceIn(0f, 1f)) else 1f, make = Power.pole) }
                 fix("cable$id", key, col, .5f, .25f + n * 1.2f) {
-                    for (i in 0 until c) for (o in if (w.twin) listOf(-7f, -2.4f, 2.4f, 7f) else listOf(-7f, 7f)) { var a = V2(0f, 0f); var h = 0f
+                    for (i in 0 until at.lastIndex) for (o in if (w.twin) listOf(-7f, -2.4f, 2.4f, 7f) else listOf(-7f, 7f)) { var a = V2(0f, 0f); var h = 0f
                         for (j in 0..5) { val q = at[i] + (at[i + 1] - at[i]) * j / 5; if (q > l) break; val p = t.at(q) + t.dir(q).perp() * o; val y = 27.4f - 5f * (1f - (j / 2.5f - 1f).pow(2)); if (j > 0) beam(a.x, h, a.y, p.x, y, p.y, if (w.twin) 1.7f else 1.5f, Kit.tone(1f)); a = p; h = y } }
                 }
-                if (live && z >= 1f) { val gap = 62f; var q = m.drift(w).mod(gap); while (q < t.length - 25f) { if (q > 25f) { val u = ((q - 25f) / (t.length - 50f) * c); val f = u - floor(u); val y = 27.6f - 5f * (1f - (f * 2f - 1f).pow(2)); val p = t.at(q); val d = t.dir(q).perp() * 7f
+                if (live && z >= 1f) { val gap = 62f; var q = m.drift(w).mod(gap); while (q < t.length - 25f) { if (q > 25f) { val k = at.indexOfLast { it <= q }.coerceIn(0, at.size - 2); val f = (q - at[k]) / (at[k + 1] - at[k]); val y = 27.6f - 5f * (1f - (f * 2f - 1f).pow(2)); val p = t.at(q); val d = t.dir(q).perp() * 7f
                     for (e in intArrayOf(-1, 1)) stage.put("spark", p.x + d.x * e, p.y + d.y * e, y, 0f, .85f, 0xFFFFF1C4.toInt(), 1.6f + 2f * n, make = Kit.spark) }; q += gap } }
             } else {
                 val u = span(t); val wide = if (w.twin) 15f else 9f
@@ -628,9 +633,11 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 val on = min(m.level(x, Flux.POWER), 1f); val glow = .05f + n * 1.7f * on
                 gauge("P", 97f, 166f, m.level(x, Flux.POWER), amber); gauge("W", 83f, -166f, m.level(x, Flux.WATER), blue)
                 when (x.kind) {
-                    Knot.FACTORY -> stage.put("works", p.x, p.y, 0f, turn, z, 0xFF6E7F8C.toInt(), glow, .7f, make = Power.factory)
-                    Knot.FARM -> stage.put("farm", p.x, p.y, 0f, turn, z, 0xFF7B9A5E.toInt(), glow, .7f, make = Power.farm)
-                    else -> (x.id % 3).let { stage.put("house$it", p.x, p.y, 2f, turn + PI.toFloat() / 2, z * 1.05f, HOMES[x.id % HOMES.size], glow, .6f, make = Kit.house(it)) }
+                    Knot.FACTORY -> stage.put("works", p.x, p.y, 0f, turn, z * (.88f + .12f * x.level), 0xFF6E7F8C.toInt(), glow, .7f, make = Power.factory)
+                    Knot.FARM -> stage.put("farm", p.x, p.y, 0f, turn, z * (.88f + .12f * x.level), 0xFF7B9A5E.toInt(), glow, .7f, make = Power.farm)
+                    else -> if (x.level > 1) { val b = if (x.level == 2) intArrayOf(10, 9, 18)[x.id % 3] else intArrayOf(11, 13, 12)[x.id % 3]; val late = n > .5f
+                        stage.put("city${10 + b}$late", p.x, p.y, 1.6f, turn, z, g.mix(-1, 0xFF9496A2.toInt(), n), glow, .8f, make = (if (late) blocksNight else blocks)[b].make) }
+                    else (x.id % 3).let { stage.put("house$it", p.x, p.y, 2f, turn + PI.toFloat() / 2, z * 1.05f, HOMES[x.id % HOMES.size], glow, .6f, make = Kit.house(it)) }
                 }
                 if (x.kind == Knot.FACTORY && on > .5f) puffs(p + V2(11f, -15f).rot(turn), 33f, x.id, .55f)
                 continue

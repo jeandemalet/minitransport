@@ -578,6 +578,7 @@ class MainActivity : ComponentActivity() {
             val new = s.state.novelty
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 val free = listOf(if (s.grid != null) Triple(Sign.WIRE, "+${s.nightly}", 0) else if (s.state.canal) Triple(Sign.CANAL, "+${Sim.CANALS_DAILY}", 0) else if (s.state.road) Triple(Sign.ROAD, "+${Sim.ROADS_DAILY}", 0) else Triple(Sign.TRAM, "+1", 0))
+                s.grid?.state?.weather?.let { w -> Row(Modifier.enter(entrance(Conductor.GRID + synth.latency)), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(game.mains.sign(w), 36.dp, hue(2)); Text(w.title, fontSize = 24.sp, fontFamily = Heavy, color = hue(2)) } }
                 for ((g, n, i) in free) Row(Modifier.enter(entrance(Conductor.GRID * i + synth.latency)), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(g, 36.dp, Cream); Text(n, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
             }
             if (new != null) {

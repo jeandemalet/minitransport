@@ -227,9 +227,9 @@ class GestureTest {
             stroke(v, TOOL_TYPE_FINGER, listOf(at(source.pos), at(home.pos)))
             assertNotNull("un cable se tire", grid.wire(source.id, home.id, Flux.POWER))
             homes.firstOrNull { it !== home && grid.refusal(home, it, Flux.POWER, 9) == null }?.let { stroke(v, TOOL_TYPE_STYLUS, listOf(at(home.pos), at(it.pos))); assertNotNull(grid.wire(home.id, it.id, Flux.POWER)) }
-            // Partir d'une pompe choisit l'eau.
-            val pump = st.nodes.first { it.kind == Knot.PUMP }; val near = homes.firstOrNull { grid.refusal(pump, it, Flux.WATER, 9) == null }
-            if (near != null) { stroke(v, TOOL_TYPE_FINGER, listOf(at(pump.pos), at(near.pos))); assertNotNull("un tuyau part de la pompe", grid.wire(pump.id, near.id, Flux.WATER)); assertEquals(Flux.WATER, v.mains.flux) }
+            // Une pompe sans courant en demande d'abord ; ensuite, elle donne l'eau.
+            val pump = st.nodes.first { it.kind == Knot.PUMP }; val near = homes.filter { grid.refusal(pump, it, Flux.WATER, 9) == null && it.id in grid.reached(Flux.POWER) }.minByOrNull { it.pos.dist(pump.pos) }
+            if (near != null) { if (pump.id !in grid.reached(Flux.POWER)) { stroke(v, TOOL_TYPE_FINGER, listOf(at(pump.pos), at(near.pos))); assertTrue("la pompe se branche au courant", pump.id in grid.reached(Flux.POWER)) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(pump.pos), at(near.pos))); assertTrue("l'eau part de la pompe", near.id in grid.reached(Flux.WATER)); assertEquals(Flux.WATER, v.mains.flux) }
         }
         Thread.sleep(700)
         ui(act) { a ->
@@ -243,6 +243,8 @@ class GestureTest {
             val w = st.wires.first { it.flux == Flux.POWER }; val m = v.mains.way(s, w).track.let { it.at(it.length / 2) }
             stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.DOUBLE), at(m).let { it.first to it.second + v.lift() }))
             assertTrue("la ligne double", w.twin)
+            // Une ligne sautee se rearme d'un toucher.
+            w.off = 9f; stroke(v, TOOL_TYPE_FINGER, listOf(at(m))); assertEquals("la ligne se rearme", 0f, w.off)
             // Le bouton du stylet coupe ; la pastille active passe aussi en coupe.
             val c = st.wires.size; stroke(v, TOOL_TYPE_STYLUS, listOf(at(m)), BUTTON_STYLUS_PRIMARY)
             assertEquals("le stylet coupe", c - 1, st.wires.size)
@@ -462,9 +464,24 @@ class GestureTest {
             assertTrue("inclinaison ${v.pitch}", v.pitch > Camera.TILT + .08f); assertEquals("une inclinaison ne tourne pas", yaw, v.yaw, .001f)
             val z = v.zoom; two { t -> listOf(x - r * (.5f + t * .5f) to y, x + r * (.5f + t * .5f) to y) }
             assertTrue("zoom", v.zoom > z * 1.4f); assertEquals("un zoom garde le cap", yaw, v.yaw, .001f)
-            v.homing = true
+            // De vrais doigts : en biais, l'un plus lent que l'autre, avec un peu de derive ; seul le glissement commun incline.
+            val bad = ArrayList<String>()
+            fun hand(name: String, deg: Int, tilts: Boolean, a: Pair<Float, Float>, b: Pair<Float, Float>) {
+                v.pitch = Camera.TILT; v.yaw = 0f; v.zoom = 1f; v.panX = 0f; v.panY = 0f; v.camera(v.sim!!, 0f)
+                val w = Math.toRadians(deg.toDouble()).toFloat(); val c = kotlin.math.cos(w) * r * .7f; val s = kotlin.math.sin(w) * r * .7f; val d = v.dp
+                two { t -> listOf(x - c + a.first * d * t to y - s + a.second * d * t, x + c + b.first * d * t to y + s + b.second * d * t) }
+                if ((kotlin.math.abs(v.pitch - Camera.TILT) > .1f) != tilts) bad += "$name $deg : ${v.pitch}"
+            }
+            for (deg in listOf(-70, -40, 0, 35, 55, 90)) {
+                hand("monter", deg, true, 6f to -70f, 14f to -95f); hand("descendre", deg, true, -12f to 95f, 4f to 62f)
+                hand("deplacer", deg, false, 80f to -14f, 95f to 10f)
+                val w = Math.toRadians(deg.toDouble()).toFloat(); val c = kotlin.math.cos(w) * 60f; val s = kotlin.math.sin(w) * 60f
+                hand("ecarter", deg, false, -c to -s, c to s); hand("ecarter d'un doigt", deg, false, 0f to 0f, c to s); hand("pivoter", deg, false, s to -c, -s to c)
+            }
+            assertTrue("gestes mal compris : $bad", bad.isEmpty())
+            v.yaw = .5f; v.homing = true
         }
-        Thread.sleep(1500)
+        Thread.sleep(3000)
         ui(act) { a -> assertEquals("retour au nord", 0f, a.game.yaw, 0f); assertEquals(Camera.TILT, a.game.pitch, 0f) }
     }
 }

@@ -26,7 +26,9 @@ class Sea(private val land: Terrain) {
     }
     private fun index(p: V2) = (p.y / STEP).roundToInt() * w + (p.x / STEP).roundToInt()
 
-    fun quay(p: V2): V2? = wet.indices.filter { wet[it] && at(it).dist(p) < REACH }.minByOrNull { at(it).dist(p) + if (deep[it]) 0f else 6f }?.let(::at)
+    private val quays = HashMap<V2, V2?>()
+    fun quay(p: V2): V2? = if (p in quays) quays[p] else find(p).also { quays[p] = it }
+    private fun find(p: V2): V2? = wet.indices.filter { wet[it] && at(it).dist(p) < REACH }.minByOrNull { at(it).dist(p) + if (deep[it]) 0f else 6f }?.let(::at)
     fun basin(q: V2) = zone[index(q)]
 
     fun route(a: V2, b: V2): Track = known.getOrPut(index(a) to index(b)) {

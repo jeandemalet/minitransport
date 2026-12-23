@@ -8,7 +8,9 @@ object Cell {
     const val SIZE = 40f
     private const val W = 64
     fun of(p: V2) = (p.y / SIZE).roundToInt() * W + (p.x / SIZE).roundToInt()
-    fun pos(c: Int) = V2((c % W) * SIZE, (c / W) * SIZE)
+    /** Centres des carreaux, poses une fois pour toutes. */
+    private val centres = Array(W * W) { V2((it % W) * SIZE, (it / W) * SIZE) }
+    fun pos(c: Int) = if (c in 0 until W * W) centres[c] else V2((c % W) * SIZE, (c / W) * SIZE)
     /** Carreau voisin de a en direction de b. */
     fun toward(a: Int, b: Int) = a + (b % W - a % W).sign + (b / W - a / W).sign * W
     fun next(a: Int, b: Int) = a != b && abs(a % W - b % W) <= 1 && abs(a / W - b / W) <= 1
@@ -41,7 +43,13 @@ class Car(
     /** Carreaux a suivre, rang du carreau quitte, distance parcourue depuis. */
     var way: List<Int> = emptyList(), var i: Int = 0, var s: Float = 0f, var v: Float = 0f,
     var stopped: Boolean = true, var timer: Float = 0f, var stuck: Float = 0f,
-)
+) {
+    /** Trace pour lequel ce trajet a ete verifie, et distance jusqu'au prochain carreau. */
+    @kotlinx.serialization.Transient internal var seen = -1
+    @kotlinx.serialization.Transient internal var seenWay: List<Int>? = null
+    @kotlinx.serialization.Transient internal var rest = 0f
+}
+private val NEAREST = compareBy<Car> { it.rest }
 
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
 class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList(),
@@ -220,11 +228,12 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         // Un seul bateau dans un sas, dans un sens ou dans l'autre.
         val sluice = HashSet<Int>()
         for (c in run) {
-            if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) {
+            // Le trajet n'est relu que si le trace a change depuis.
+            if (c.seen != version || c.seenWay !== c.way) { c.seen = version; c.seenWay = c.way; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) {
                 val fresh = path(c.way[c.i], c.way.last())
                 if (fresh == null) { lost(c); continue }
-                c.way = fresh; c.i = 0; c.s = 0f
-            }
+                c.way = fresh; c.i = 0; c.s = 0f; c.seenWay = fresh
+            } }
             lanes.getOrPut(lane(c.way[c.i], c.way[c.i + 1])) { ArrayList() } += c
             if (c.s < CLEAR && crossing(c.way[c.i])) busy += c.way[c.i]
             if (lock(c.way[c.i], c.way[c.i + 1])) sluice += Cell.key(c.way[c.i], c.way[c.i + 1])
@@ -237,9 +246,10 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         if (rounds.isNotEmpty()) for (c in run) if (!c.stopped) ring(c)?.let { join(c, it) }
         val full = 2 * PI.toFloat()
         fun left(c: Car) = Cell.pos(c.way[c.i]).dist(Cell.pos(c.way[c.i + 1])) - c.s
-        for (c in run.filter { !it.stopped }.sortedBy { left(it) }) {
-            val rest = left(c)
-            var gap = lanes[lane(c.way[c.i], c.way[c.i + 1])].orEmpty().filter { it !== c && (it.s > c.s || it.s == c.s && it.id < c.id) }.minOfOrNull { it.s - c.s } ?: 1e9f
+        val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)
+        for (c in order) {
+            val rest = c.rest
+            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s) }
             if (c.i + 2 < c.way.size) {
                 val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s } ?: 1e9f
                 if (gap > 1e8f) gap = rest + head

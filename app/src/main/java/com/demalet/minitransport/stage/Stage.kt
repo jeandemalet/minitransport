@@ -21,7 +21,14 @@ import kotlin.math.*
 class Stage(context: Context) : SurfaceView(context) {
     /** Modele charge sur la carte graphique. */
     class Model(val vb: VertexBuffer, val ib: IndexBuffer, val size: Int, val box: Box)
-    private class Node(val entity: Int, val paint: MaterialInstance) { var model: Model? = null; var shown = false; var tint = 0; var glow = -1f; var rough = -1f; var fade = -1f }
+    private class Node(val entity: Int, val paint: MaterialInstance) { var model: Model? = null; var shown = false; var tint = 0; var glow = -1f; var rough = -1f; var fade = -1f
+        /** Derniere pose : une piece immobile n'est pas replacee. */
+        private val pose = FloatArray(8) { Float.NaN }
+        fun moved(x: Float, z: Float, h: Float, a: Float, k: Float, ky: Float, kx: Float, pitch: Float): Boolean {
+            val p = pose; if (p[0] == x && p[1] == z && p[2] == h && p[3] == a && p[4] == k && p[5] == ky && p[6] == kx && p[7] == pitch) return false
+            p[0] = x; p[1] = z; p[2] = h; p[3] = a; p[4] = k; p[5] = ky; p[6] = kx; p[7] = pitch; return true
+        }
+    }
     private class Pool { val nodes = ArrayList<Node>(); var used = 0 }
 
     private val engine = Engine.Builder().backend(Engine.Backend.OPENGL).build()
@@ -152,12 +159,14 @@ class Stage(context: Context) : SurfaceView(context) {
         val pool = pools.getOrPut(key) { Pool() }
         if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, true)
         val n = pool.nodes[pool.used++]
+        val y = h + (lift?.invoke(x, z) ?: 0f)
+        if (!n.moved(x, z, y, a, k, ky, kx, pitch)) { dress(n, tint, glow, rough); return }
         val c = cos(a); val s = sin(a); val cp = cos(pitch); val sp = sin(pitch)
         // Cap autour de y, puis assiette : le nez se leve.
         m[0] = c * cp * kx; m[1] = sp * kx; m[2] = s * cp * kx; m[3] = 0f
         m[4] = -c * sp * ky; m[5] = cp * ky; m[6] = -s * sp * ky; m[7] = 0f
         m[8] = -s * k; m[9] = 0f; m[10] = c * k; m[11] = 0f
-        m[12] = x * U; m[13] = (h + (lift?.invoke(x, z) ?: 0f)) * U; m[14] = z * U; m[15] = 1f
+        m[12] = x * U; m[13] = y * U; m[14] = z * U; m[15] = 1f
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)
     }

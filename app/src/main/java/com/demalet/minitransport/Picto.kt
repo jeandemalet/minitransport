@@ -8,7 +8,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, SLUICE, CANAL, BARGE, CABLE, TRUCK, CROWN, BOLT, PLANT, SOLAR, WIND, DROP, BATTERY, TOWER, WIRE, TWIN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, SLUICE, CANAL, BARGE, CABLE, TRUCK, CROWN, BOLT, PLANT, SOLAR, WIND, DROP, BATTERY, TOWER, WIRE, TWIN, SNOW, CLOUD, STORM }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -138,6 +138,10 @@ object Picto {
             Sign.PEN -> { c.rotate(45f); poly(-2.6f, -10f, 2.6f, -10f, 2.6f, 4f, 0f, 10f, -2.6f, 4f); box(-2.6f, -7.4f, 2.6f, -5.8f, 0f) }
             Sign.AUTO -> { c.drawCircle(0f, 0f, 8.6f, line); p.addArc(-8.6f, -8.6f, 8.6f, 8.6f, 90f, 180f) }
             Sign.SUN -> { dot(0f, 0f, 4.6f); for (i in 0..7) { val a = i * PI.toFloat() / 4; c.drawLine(cos(a) * 7.8f, sin(a) * 7.8f, cos(a) * 10.2f, sin(a) * 10.2f, line) } }
+            Sign.SNOW -> for (i in 0..2) { val a = i * PI.toFloat() / 3 + PI.toFloat() / 2; val x = cos(a); val y = sin(a); c.drawLine(-x * 10f, -y * 10f, x * 10f, y * 10f, line)
+                for (s in intArrayOf(-1, 1)) for (b in floatArrayOf(-.8f, .8f)) c.drawLine(x * 5.4f * s, y * 5.4f * s, x * 5.4f * s + cos(a + b) * 4f * s, y * 5.4f * s + sin(a + b) * 4f * s, line) }
+            Sign.CLOUD -> { p.fillType = Path.FillType.WINDING; dot(-5f, 2.4f, 5f); dot(1f, -1.6f, 6.6f); dot(6.6f, 2.8f, 4.6f); box(-5f, 1.4f, 6.6f, 7.4f, 0f) }
+            Sign.STORM -> { p.fillType = Path.FillType.WINDING; dot(-5f, -2.6f, 4.6f); dot(1f, -5.6f, 5.8f); dot(6.4f, -2.2f, 4.2f); box(-5f, -3f, 6.4f, 2f, 0f); c.drawPath(p, fill); p.rewind(); poly(2.4f, 3f, -3.4f, 3.6f, -.4f, 6.4f, -2.6f, 11.4f, 4.4f, 5.6f, 1.2f, 5.4f) }
             Sign.MOON -> { p.addArc(-9f, -9f, 9f, 9f, 40f, 250f); p.arcTo(-4.6f, -11.4f, 10.6f, 3.8f, 230f, -160f, false); p.close() }
             Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
             Sign.CROWN -> { poly(-10f, 8f, -11f, -5f, -5f, 0f, 0f, -9f, 5f, 0f, 11f, -5f, 10f, 8f) }

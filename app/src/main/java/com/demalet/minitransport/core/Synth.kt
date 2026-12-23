@@ -246,6 +246,8 @@ class Conductor(private val synth: Synth) {
                 for (i in 0..1) synth.play(v, tone(1 + 3 * i) + 12, .13f, pan(e.x), d + i * GRID / 2); return d }
             is Event.Wired -> for (i in 0..2) synth.play(if (e.flux == Flux.POWER) Timbre.CORDE else Timbre.VERRE, tone(i + 1) + 12, if (e.flux == Flux.POWER) .19f else .13f, pan(e.x), i * GRID / 2)
             is Event.Unwired -> for (i in 0..1) synth.play(Timbre.CORDE, tone(3 - 3 * i), .16f, pan(e.x), i * .09f)
+            is Event.Tripped -> { val d = grid(GRID / 2); for (i in 0..2) synth.play(if (e.flux == Flux.POWER) Timbre.BOIS else Timbre.SOUFFLE, tone(4 - 2 * i), .2f, pan(e.x), d + i * GRID / 2); return d }
+            is Event.Reset -> for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i) + 12, .2f, pan(e.x), i * GRID / 2)
             is Event.Doubled -> for (i in 0..1) synth.play(Timbre.CORDE, tone(2 + 2 * i) + 12, .2f, pan(e.x), i * GRID / 2)
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(4 - i) + 24, .15f, pan(e.x), i * .13f)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note) + 24, .09f)

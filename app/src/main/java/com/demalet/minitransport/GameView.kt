@@ -11,7 +11,7 @@ import com.demalet.minitransport.core.Camera
 import kotlin.math.*
 
 /** Dessin et gestes. Le doigt ou le S Pen trace, deux doigts zooment et deplacent la carte. */
-class GameView(context: Context, private val store: Store, private val synth: Synth, /** Vitrine de l'accueil : la ville vit seule, sans tableau de bord ni geste. */ private val demo: Boolean = false) : View(context) {
+class GameView(context: Context, internal val store: Store, private val synth: Synth, /** Vitrine de l'accueil : la ville vit seule, sans tableau de bord ni geste. */ private val demo: Boolean = false) : View(context) {
     internal val isDemo get() = demo
     var sim: Sim? = null; private set
     /** 0 pause, 1 normal, 2 rapide. */
@@ -48,6 +48,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     internal val heavy = Typeface.create(font, 800, false)
     internal val path = Path()
     internal var lastNs = 0L
+    /** Images dessinees depuis l'ouverture. */
+    internal var drawn = 0
     internal var acc = 0f
     internal var clock = 0f
     /** Duree de la derniere image. */
@@ -154,6 +156,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     override fun onDraw(c: Canvas) {
         // Pendant un glissement de menu, le fond ne deborde pas sur la vue voisine.
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        drawn++
         val now = System.nanoTime()
         val dt = if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
         lastNs = now
@@ -342,14 +345,14 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             Event.DayEnd -> { dusk = now; burst(width / 2f, height * .3f, 70) }
             Event.GiftTaken -> gifted = now
             Event.Over -> for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) }
-            is Event.NewNode, is Event.Wired, is Event.Unwired, is Event.Doubled -> mains.on(s, e, now, t)
+            is Event.NewNode, is Event.Wired, is Event.Unwired, is Event.Doubled, is Event.Tripped, is Event.Reset -> mains.on(s, e, now, t)
             Event.Unlinked, is Event.Tap, is Event.Grab, is Event.Placed, Event.Back -> Unit
         }
     }
     internal fun buzz(k: Int) { if (store.haptics) performHapticFeedback(k) }
 
     internal fun camera(s: Sim, dt: Float) {
-        shownReveal += (s.reveal() - shownReveal) * min(1f, dt * .8f)
+        shownReveal += ((if (s.grid != null) mains.span(s) else s.reveal()) - shownReveal) * min(1f, dt * .8f)
         val goalDock = (if (!upright) 58 else if (s.state.road) (if (twoRows) 126 else 76) else if (twoRows) 158 else 108) * dp
         dock = if (dt == 0f || abs(goalDock - dock) > 60 * dp) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
@@ -363,7 +366,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         depth = (depth + dt * (if (set) 1.25f else -1.6f)).coerceIn(0f, 1f)
         val lean = if (leaning) 1f else if (diorama?.stage?.ready == true) ease(0f, 1f, depth) else 0f
         if (homing) { val k = min(1f, dt * 9f); yaw -= yaw * k; pitch += (Camera.TILT - pitch) * k; if (abs(yaw) < .002f && abs(pitch - Camera.TILT) < .002f) { yaw = 0f; pitch = Camera.TILT; homing = false } }
-        cam.tilt = pitch * lean
+        cam.tilt = min(pitch, roof) * lean
         // Les angles d'ecran gardes d'une image a l'autre tournent avec la vue.
         val was = cam.yaw; cam.yaw = yaw * lean
         (cam.yaw - was).let { e -> if (e != 0f) { for (k in turns.keys.toList()) turns[k] = turns.getValue(k) - e; for (k in facing.keys.toList()) facing[k] = facing.getValue(k) - Math.toDegrees(e.toDouble()).toFloat(); heldA -= e } }
@@ -379,6 +382,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         if (end) s.fatalPos()?.let {
             cam.cx = lerp(cam.cx, it.x, focus); cam.cy = lerp(cam.cy, it.y, focus); cam.scale = lerp(cam.scale, base * 2.4f, focus)
         }
+        if (depth > 0f && dt > 0f && pitch > Camera.TILT) roof += (cam.over() - roof) * min(1f, dt * 5f)
     }
 
     // ================================================================ couleurs
@@ -397,14 +401,16 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     // ================================================================ projection
     internal fun x(p: V2) = cam.sx(p)
     internal fun y(p: V2) = cam.sy(p)
+    /** Le plan est cache sous la maquette : ses animations avancent, ses traces ne sont pas calcules. */
+    private var mute = false
     internal fun trace(pts: List<V2>, closed: Boolean): Path {
-        path.rewind()
-        for (i in pts.indices) if (i == 0) path.moveTo(x(pts[i]), y(pts[i])) else path.lineTo(x(pts[i]), y(pts[i]))
+        path.rewind(); if (mute) return path
+        for (i in pts.indices) { val p = pts[i]; if (i == 0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
         if (closed) path.close()
         return path
     }
     /** Trait dont la largeur est donnee en unites de monde. */
-    internal fun band(c: Canvas, pts: List<V2>, w: Float) { stroke.strokeWidth = w * cam.scale; c.drawPath(trace(pts, false), stroke) }
+    internal fun band(c: Canvas, pts: List<V2>, w: Float) { if (mute) return; stroke.strokeWidth = w * cam.scale; c.drawPath(trace(pts, false), stroke) }
     // ================================================================ ville
     /** Maquette en volume, sous cette vue ; creee au premier passage en 3D. */
     var models: () -> com.demalet.minitransport.stage.Stage? = { null }
@@ -418,6 +424,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     /** Rotation et inclinaison choisies a deux doigts ; homing : la vue revient au nord. */
     internal var yaw = 0f
     internal var pitch = Camera.TILT
+    /** Inclinaison permise par le relief devant la camera. */
+    private var roof = Camera.MOST
     internal var homing = false
     private var needle = 0f
     internal fun beat() = conductor.beat()
@@ -435,7 +443,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         // Le plan s'efface pendant que la camera s'incline ; ses animations continuent sans etre vues.
         val plan = 1f - ease(.05f, .5f, depth)
         if (plan > 0f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * plan).toInt()) else { c.save(); c.clipRect(0f, 0f, 0f, 0f) }
-        drawWorld(c, s); c.restore()
+        mute = plan <= 0f; drawWorld(c, s); mute = false; c.restore()
         // Sous un menu installe, la derniere image reste : rien a recalculer.
         if (!covered) seenAt = clock
         if (clock - seenAt < 1f) { d.show(s); d.stage.draw(cam, ns) }
@@ -472,7 +480,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         for (l in s.land.lakes) { fill.color = water; c.drawPath(trace(l, true), fill) }
         for (r in s.land.rivers) { stroke.color = water; band(c, r.pts, r.width) }
         if (s.state.road) { drawTown(c, s); return }
-        if (s.grid != null) { mains.world(c, s); return }
+        if (s.grid != null) { if (!mute) mains.world(c, s); return }
         // Ponts : l'eau s'ecarte de part et d'autre de la voie.
         stroke.strokeCap = Paint.Cap.BUTT
         stroke.color = ground
@@ -743,8 +751,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             // Trame discrete, plus marquee pendant qu'on trace.
             gridK += ((if (drag is Drag.Road || drag is Drag.Way || drag == Drag.Dig) 1f else 0f) - gridK) * min(1f, frame * 10f)
             stroke.color = alpha(ink, .07f + .2f * gridK); stroke.strokeWidth = (3f + gridK) * cam.scale
-            for (i in 0 until DOTS.size / 2) { val p = V2(DOTS[2 * i], DOTS[2 * i + 1]); dots2[2 * i] = x(p); dots2[2 * i + 1] = y(p) }
-            c.drawPoints(dots2, stroke)
+            if (!mute || gridK > .02f) for (i in 0 until DOTS.size / 2) { val p = V2(DOTS[2 * i], DOTS[2 * i + 1]); dots2[2 * i] = x(p); dots2[2 * i + 1] = y(p) }
+            if (!mute) c.drawPoints(dots2, stroke)
         }
         // Troncons retires : ils retrecissent et disparaissent.
         val now = g.roads.toHashSet()
@@ -1506,6 +1514,7 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
 
     internal fun drawHud(c: Canvas, s: Sim) {
         val g = s.state
+        if (s.grid != null) mains.sky(c, s)
         // Voyageurs transportes et heure de la journee.
         text.textAlign = Paint.Align.LEFT
         // Le compteur avance quand le voyageur touche la station, sur sa note.
@@ -1711,9 +1720,11 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
     }
 
     /** Geste montre par une main fantome : d'un point a un autre, ou sur place (to nul) pour un toucher. */
-    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null)
+    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false)
     internal fun drawHint(c: Canvas, s: Sim) {
-        val h = hint(s)
+        // La maquette a sa propre lecon : deux doigts cote a cote qui montent, et la camera se couche.
+        val lean = depth >= 1f && store.tips and TILTED == 0 && s.state.phase == Phase.PLAY
+        val h = hint(s) ?: if (lean) Hint(V2(width / 2f, height * .56f + 34 * dp), V2(width / 2f, height * .56f - 34 * dp), pair = true) else null
         // Elle s'efface des qu'on touche l'ecran, et revient apres un moment sans rien faire.
         if (h == null || drag != null || covered) { idleAt = clock; return }
         val x = (clock - idleAt - 1.2f) / 2.1f
@@ -1726,6 +1737,13 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
             return
         }
         val p = h.from + (h.to - h.from) * ease(.16f, .72f, f)
+        if (h.pair) {
+            if (x > 4f) store.tips = store.tips or TILTED
+            for (o in floatArrayOf(-25f, 25f)) { val px = p.x + o * dp; val py = p.y - o * .22f * dp
+                stroke.color = alpha(ink, .22f * a); stroke.strokeWidth = 9 * dp; c.drawLine(px, h.from.y - o * .22f * dp, px, py, stroke)
+                fill.color = alpha(ink, .45f * a); c.drawCircle(px, py, dp * (19f - 6f * ease(.04f, .16f, f)), fill) }
+            return
+        }
         if (h.kind == null) { stroke.color = alpha(ink, .22f * a); stroke.strokeWidth = LINE_W * cam.scale; c.drawLine(h.from.x, h.from.y, p.x, p.y, stroke) }
         else Picto.draw(c, signOf(h.kind), p.x, p.y - 34 * dp, 34 * dp, alpha(ink, .75f * a))
         fill.color = alpha(ink, .4f * a); c.drawCircle(p.x, p.y, dp * (19f - 6f * ease(.04f, .16f, f)), fill)
@@ -2219,10 +2237,17 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         var y = (e.getY(0) + e.getY(1)) / 2
         var span = span(e)
         var angle = kotlin.math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0))
-        /** Depart du geste, et ce qu'il s'est revele etre : 0 pas encore, 1 inclinaison, 2 deplacement. */
-        val x0 = x; val y0 = y; val span0 = span; val angle0 = angle
-        val a0 = e.getY(0); val b0 = e.getY(1)
+        /** Ce que le geste s'est revele etre : 0 pas encore, 1 inclinaison, 2 deplacement, zoom et rotation. */
         var kind = 0
+        var angle0 = angle
+        /** Point de depart de chaque doigt, repris quand le geste change de nature. */
+        private val from = FloatArray(4)
+        init { mark(e) }
+        fun mark(e: MotionEvent) { from[0] = e.getX(0); from[1] = e.getY(0); from[2] = e.getX(1); from[3] = e.getY(1) }
+        /** Chemin fait ensemble, en travers puis en hauteur, et chemin fait l'un contre l'autre. */
+        val across get() = x - (from[0] + from[2]) / 2
+        val up get() = y - (from[1] + from[3]) / 2
+        fun apart(e: MotionEvent) = hypot(e.getX(1) - e.getX(0) - from[2] + from[0], e.getY(1) - e.getY(0) - from[3] + from[1]) / 2
         var turning = false
         companion object { fun span(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f) }
     }
@@ -2234,17 +2259,22 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
         val now = Gesture(e)
         val deep = depth > .9f || leaning
         fun turn(d: Float) = (d + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()
-        if (deep && g.kind == 0) {
-            // Deux doigts cote a cote qui glissent ensemble vers le haut ou le bas : la camera s'incline.
-            val u = e.getY(0) - g.a0; val v = e.getY(1) - g.b0; val lone = abs(turn(now.angle - g.angle0)) < .16f && abs(now.span - g.span0) < 22 * dp
-            if (lone && abs(sin(g.angle0)) < .5f && u * v > 0 && min(abs(u), abs(v)) > 9 * dp && abs(now.y - g.y0) > 1.6f * abs(now.x - g.x0)) g.kind = 1
-            else if (!lone || hypot(now.x - g.x0, now.y - g.y0) > 26 * dp) g.kind = 2
-            else return
-            g.x = now.x; g.y = now.y; g.span = now.span; g.angle = now.angle; homing = false
-            return
-        }
-        if (deep && g.kind == 1) {
-            pitch = (pitch - (now.y - g.y) / height * 2.2f).coerceIn(Camera.LEAST, Camera.MOST); g.x = now.x; g.y = now.y; camera(s, 0f); return
+        if (deep && g.kind < 2) {
+            // Comme sur un globe : deux doigts qui montent ou descendent ensemble inclinent, quelle que soit la facon de les poser.
+            val was = g.y; g.x = now.x; g.y = now.y; g.span = now.span; g.angle = now.angle
+            val up = abs(g.up); val across = abs(g.across); val apart = g.apart(e)
+            if (g.kind == 0) {
+                if (max(hypot(up, across), apart) < 9 * dp) return
+                homing = false; g.kind = if (up > 1.15f * across && up > 1.15f * apart) 1 else 2
+                g.mark(e); g.angle0 = now.angle; if (g.kind == 1) buzz(HapticFeedbackConstants.CLOCK_TICK)
+                return
+            }
+            // En route, un vrai pincement ou un vrai glissement de cote reprend la main.
+            if (apart > 30 * dp && apart > 1.3f * up || across > 44 * dp && across > 1.8f * up) { g.kind = 2; g.angle0 = now.angle; return }
+            val free = pitch - (now.y - was) / min(width, height) * 2.2f
+            val most = roof.coerceIn(Camera.TILT, Camera.MOST)
+            if (free < Camera.LEAST || free > most) g.mark(e)
+            pitch = free.coerceIn(Camera.LEAST, most); store.tips = store.tips or TILTED; camera(s, 0f); return
         }
         val a = cam.world(g.x, g.y)
         zoom = (zoom * now.span / g.span).coerceIn(if (deep) .62f else .8f, 4f)
@@ -2264,6 +2294,8 @@ class GameView(context: Context, private val store: Store, private val synth: Sy
 
     companion object {
         const val STEP = 1 / 60f
+        /** Lecon de l'inclinaison a deux doigts apprise. */
+        const val TILTED = 131072
         /** Trame des carreaux. */
         private val DOTS = (1 until (WORLD_W / Cell.SIZE).toInt()).flatMap { i -> (1 until (WORLD_H / Cell.SIZE).toInt()).flatMap { j -> listOf(i * Cell.SIZE, j * Cell.SIZE) } }.toFloatArray()
         const val LINE_W = 11f

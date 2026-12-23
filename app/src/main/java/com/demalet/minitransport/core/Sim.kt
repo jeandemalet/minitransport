@@ -33,6 +33,8 @@ class Sim(val state: GameState) {
     // Avant init : le reseau se reconstruit des la reprise.
     private var blocked: Set<Int> = emptySet()
     /** Reseaux d'eau et d'electricite, dans leur jeu seulement. */
+    /** Meilleurs trajets deja calcules, oublies a chaque changement de reseau. */
+    private val bests = HashMap<Int, Float>()
     val grid = state.grid?.let { Grid(it, land) { rng } }
     private val sea by lazy { Sea(land) }
     private var taken: Map<Int, IntArray> = emptyMap()
@@ -227,13 +229,17 @@ class Sim(val state: GameState) {
         st.nextNode -= dt
         if (st.nextNode <= 0f) {
             st.nextNode = max(12f, 28f - state.day * .9f) * (.8f + rng.nextFloat() * .4f)
-            if (st.nodes.count { it.kind.client } < Grid.MAX) {
+            // Un quartier bien servi grandit sur place : ses lignes d'hier ne suffisent plus.
+            val old = st.nodes.filter { it.kind.client && it.level < 3 && it.lack == 0f && state.time - it.born > DAY * .8f * it.level }
+            if (state.day >= 1 && old.isNotEmpty() && rng.nextFloat() < .4f) old.random(rng).let { it.level++; events += Event.NewNode(it.id, it.x, it.kind) }
+            else if (st.nodes.count { it.kind.client } < Grid.MAX) {
                 val r = rng.nextFloat(); val kind = if (state.day < 1 || r < .66f) Knot.HOUSE else if (r < .84f) Knot.FACTORY else Knot.FARM
                 g.grow(kind, state.nextId++, state.time, reveal(), state.bridges)?.let { events += Event.NewNode(it.id, it.x, kind) }
             }
         }
         val calm = st.nodes.filter { it.lack < .02f }.map { it.id }
         val lost = g.step(dt, state.time, dayPart, pressure(), state.free)
+        for (w in g.tripped) ((g.node(w.a).pos + g.node(w.b).pos) * .5f).let { events += Event.Tripped(it.x, it.y, w.flux, w === g.struck) }
         for (n in st.nodes) if (n.lack >= .02f && n.id in calm) events += Event.Alarm(n.id)
         while (st.sold >= Grid.POINT) { st.sold -= Grid.POINT; arrived() }
         if (lost != null) { state.phase = Phase.OVER; state.fatal = lost.id; events += Event.Over }
@@ -246,6 +252,7 @@ class Sim(val state: GameState) {
         g.link(a, b, f, state.bridges); events += Event.Wired(a, b, f, g.node(b).x); return true
     }
     fun unwire(w: Wire) { val g = grid ?: return; g.cut(w); events += Event.Unwired(g.node(w.a).x) }
+    fun reset(w: Wire) { val g = grid ?: return; if (w.off > 0f) { g.reset(w); events += Event.Reset(g.node(w.a).x) } }
     fun twin(w: Wire): Boolean { val g = grid ?: return false; if (!g.double(w)) return false; events += Event.Doubled((g.node(w.a).x + g.node(w.b).x) / 2); return true }
 
     /** Longueur de ligne recue chaque soir. */
@@ -254,8 +261,10 @@ class Sim(val state: GameState) {
         val st = g.state
         st.spans += nightly
         // Une source chaque soir, tour a tour courant et eau : ce qui manque le plus passe devant.
-        val need = Flux.entries.map { f -> st.nodes.filter { it.kind.client }.sumOf { it.kind.needs(f).toDouble() } / max(1.0, (st.nodes.map { it.kind } + st.spare).filter { !it.client && !it.store && it.takes(f) }.sumOf { it.give * (if (it == Knot.SOLAR) .4 else if (it == Knot.WIND) .6 else 1.0) }) }
+        val need = Flux.entries.map { f -> st.nodes.filter { it.kind.client }.sumOf { it.needs(f).toDouble() } / max(1.0, (st.nodes.map { it.kind } + st.spare).filter { !it.client && !it.store && it.takes(f) }.sumOf { it.give * (if (it == Knot.SOLAR) .4 else if (it == Knot.WIND) .6 else 1.0) }) }
         val dry = need[1] > need[0]
+        // Le temps du lendemain : rien les deux premiers jours, puis un jour sur deux, puis presque tous.
+        st.weather = if (state.day >= 2 && !state.free && (state.day % 2 == 0 || rng.nextFloat() < .12f * state.day)) Weather.entries.filter { it != st.weather }.random(rng) else null; st.bolt = 14f
         state.novelty = when (state.day) { 2 -> Gift.EOLIENNE; 3 -> Gift.BATTERIE; 4 -> Gift.DOUBLE; 6 -> Gift.RESERVOIR; else -> null }
         state.novelty?.let(::give)
         val sources = if (dry) listOf(Gift.POMPE) else if (state.day < 2) listOf(Gift.CENTRALE, Gift.SOLAIRE) else listOf(Gift.CENTRALE, Gift.SOLAIRE, Gift.EOLIENNE)
@@ -877,6 +886,7 @@ class Sim(val state: GameState) {
 
     /** Cout pour atteindre chaque type de lieu, depuis chaque couple ligne et station. */
     private fun route() {
+        bests.clear()
         val c = HashMap<Int, FloatArray>()
         for (l in state.network) for (s in l.stops)
             c[key(l.id, s)] = FloatArray(Place.entries.size) { if (station(s).kind.ordinal == it) 0f else INF }
@@ -900,10 +910,11 @@ class Sim(val state: GameState) {
     private fun along(l: Line, s: Int, n: Int, k: Place) = hop(l, s, n) + (cost[key(l.id, n)]?.get(k.ordinal) ?: INF)
     private fun stay(l: Line, s: Int, next: Int, k: Place): Float =
         if (l.loop) around(l, s).minOf { along(l, s, it, k) } else along(l, s, next, k)
-    private fun best(s: Int, k: Place): Float {
+    /** Meilleur trajet d'une station vers un type de lieu. */
+    private fun best(s: Int, k: Place): Float = bests.getOrPut(s * 32 + k.ordinal) {
         var b = INF
         for (l in state.network) if (s in l.stops) for (n in around(l, s)) b = min(b, along(l, s, n, k))
-        return b
+        b
     }
 
     // ---------------------------------------------------------------- voies

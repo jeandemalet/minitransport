@@ -12,7 +12,7 @@ class GridTest {
 
     @Test fun flowRespectsCapacityAndSupply() {
         val g = grid(at(1, Knot.PLANT, 100f), at(2, Knot.FACTORY, 300f), at(3, Knot.FACTORY, 500f), at(4, Knot.FACTORY, 700f))
-        for (i in 1..3) assertTrue(g.link(i, i + 1, Flux.POWER, 0))
+        for (i in 1..3) assertTrue(g.link(i, i + 1, Flux.POWER, 0)); g.node(1).run = 1f
         g.step(.1f, 10f, .45f, 1f, false)
         assertTrue(g.state.wires.all { kotlin.math.abs(it.flow) <= it.cap + .01f })
         // Trois usines sur une seule ligne simple : la derniere manque de courant.
@@ -37,13 +37,31 @@ class GridTest {
     }
     private fun partOf(g: Grid) = Grid::class.java.getDeclaredField("part").apply { isAccessible = true }.getFloat(g)
 
-    @Test fun networksStayApart() {
+    @Test fun networksLeanOnEachOther() {
         val g = grid(at(1, Knot.PLANT, 100f), at(2, Knot.HOUSE, 300f), at(3, Knot.PUMP, 500f))
-        assertFalse("pas d'eau d'une centrale", g.link(1, 2, Flux.WATER, 9)); assertFalse(g.link(3, 2, Flux.POWER, 9)); assertFalse("trop loin", g.link(1, 3, Flux.POWER, 9))
-        assertTrue(g.link(1, 2, Flux.POWER, 9)); g.step(.1f, 10f, .4f, 1f, false)
-        assertEquals(1f, g.node(2).served[0], .01f); assertEquals(0f, g.node(2).served[1], .01f)
-        assertTrue("sans eau, le manque monte", g.node(2).lack > 0f)
-        assertTrue(g.link(3, 2, Flux.WATER, 9)); g.step(.1f, 10f, .4f, 1f, false); assertEquals(1f, g.node(2).served[1], .01f)
+        assertFalse("trop loin", g.link(1, 3, Flux.POWER, 9)); assertTrue(g.link(1, 2, Flux.POWER, 9)); assertTrue(g.link(3, 2, Flux.WATER, 9))
+        fun live(n: Int) = repeat(n) { g.step(.1f, 10f, .4f, 1f, false) }
+        live(100); assertEquals("une pompe sans courant ne donne rien", 0f, g.node(2).served[1], .01f); assertTrue("sans eau, le manque monte", g.node(2).lack > 0f)
+        assertEquals("une centrale sans eau tourne au tiers", 9f * Grid.DRY, g.supply(g.node(1), 0f, .4f), .05f)
+        assertTrue(g.link(2, 3, Flux.POWER, 9)); live(100); assertEquals(1f, g.node(2).served[1], .01f)
+        assertTrue(g.link(1, 2, Flux.WATER, 9)); live(100); assertEquals("refroidie, elle donne tout", 9f, g.supply(g.node(1), 0f, .4f), .05f)
+    }
+
+    /** Trois branchements par quartier, deux par ouvrage ; un cable et un tuyau entre les memes noeuds suivent la meme route. */
+    @Test fun portsAreCountedAndPairsRunTogether() {
+        val g = grid(at(1, Knot.HOUSE, 800f), *Array(4) { at(2 + it, Knot.HOUSE, 620f + it * 120f, 250f) }, at(9, Knot.WIND, 800f, 640f))
+        for (i in 2..4) assertTrue(g.link(1, i, Flux.POWER, 0)); assertEquals("Plus de place", g.refusal(g.node(1), g.node(5), Flux.POWER, 0)); assertTrue(g.link(1, 5, Flux.WATER, 0))
+        assertTrue(g.link(2, 1, Flux.WATER, 0)); val p = g.line(g.wire(1, 2, Flux.POWER)!!); val w = g.line(g.wire(1, 2, Flux.WATER)!!); assertEquals(p, w.reversed())
+        assertEquals(g.state.wires.sumOf { Grid.cost(g.node(it.a).pos, g.node(it.b).pos) }, g.spansUsed())
+    }
+
+    /** Une ligne pleine chauffe, saute, et se remet ; doublee, elle tient. */
+    @Test fun fullLinesTrip() {
+        fun run(two: Boolean): Pair<Grid, Boolean> { val g = grid(at(1, Knot.WIND, 100f), at(2, Knot.FACTORY, 300f).apply { level = 3 }); g.link(1, 2, Flux.POWER, 0); if (two) { g.state.twins = 1; g.double(g.state.wires[0]) }
+            var out = false; repeat(300) { g.step(.1f, 14f, .45f, 1.2f, false); if (g.tripped.isNotEmpty()) out = true }; return g to out }
+        val (g, out) = run(false); assertTrue("elle disjoncte", out); val w = g.state.wires[0]
+        repeat(400) { if (w.off <= 0f) g.step(.1f, 14f, .45f, 1.2f, false) }; assertEquals(0f, w.flow, .01f); g.reset(w); assertTrue("reenclenchee", kotlin.math.abs(w.flow) > 1f)
+        assertFalse("doublee, elle tient", run(true).second)
     }
 
     @Test fun batteryCarriesTheSunIntoTheNight() {
@@ -61,7 +79,7 @@ class GridTest {
             val a = V2(100f + r.nextInt(1400), 100f + r.nextInt(700)); val b = a + V2(r.nextInt(300).toFloat(), 0f)
             if (seen < 5 && a.dist(b) > 120f && !t.water(a, 30f) && !t.water(b, 30f) && b.x < 1500f) {
                 val g = Grid(GridState(mutableListOf(at(1, Knot.HOUSE, a.x, a.y), at(2, Knot.HOUSE, b.x, b.y)), spans = 50), t) { r }
-                if (g.wet(a, b)) { seen++; assertFalse(g.link(1, 2, Flux.WATER, 0)); assertTrue(g.link(1, 2, Flux.POWER, 0)); assertTrue(g.link(1, 2, Flux.WATER, 1)) }
+                if (g.wet(a, b)) { seen++; assertFalse(g.link(1, 2, Flux.WATER, 0)); assertTrue(g.link(1, 2, Flux.POWER, 0)); assertTrue(g.link(1, 2, Flux.WATER, 1)); assertEquals(1, g.bridgesUsed()) }
             }
         }
         assertEquals(5, seen)
@@ -85,16 +103,21 @@ class GridTest {
             val r = Random(st.nodes.size * 31 + s.state.day)
             poor.asSequence().flatMap { p -> (0..60).asSequence().map { p.pos + V2(1f, 0f).rot(r.nextFloat() * 6.28f) * (95f + it * 4f) } }.firstOrNull { g.fits(k, it) }?.let { s.build(k, it) }
         }
-        for (f in listOf(Flux.POWER, Flux.WATER)) for (n in st.nodes.filter { it.kind.takes(f) && (it.kind.client && it.served[f.ordinal] < .97f || !it.kind.client && st.wires.none { w -> w.a == it.id || w.b == it.id }) }.sortedByDescending { it.lack }.take(4)) {
-            if (if (n.kind.client) n.served[f.ordinal] >= .97f else st.wires.any { w -> w.a == n.id || w.b == n.id }) continue
-            val full = st.wires.filter { it.flux == f && !it.twin && kotlin.math.abs(it.flow) > it.cap - .1f }
-            if (full.isNotEmpty() && g.twinsFree() > 0) s.twin(full.first())
-            val opts = st.nodes.filter { it.id != n.id && it.kind.takes(f) && g.refusal(n, it, f, s.state.bridges) == null }
-            // Il essaie les plus courtes et garde celle qui sert vraiment, comme on le voit a l'ecran.
-            if (!n.kind.client) { opts.minByOrNull { Grid.cost(n.pos, it.pos) }?.let { s.wire(n.id, it.id, f) }; continue }
-            var best: Node? = null; var top = n.served[f.ordinal] + .05f
-            for (o in opts.sortedBy { Grid.cost(n.pos, it.pos) }.take(6)) { if (!g.link(n.id, o.id, f, s.state.bridges)) continue; val v = n.served[f.ordinal]; g.cut(g.wire(n.id, o.id, f)!!); if (v > top) { top = v; best = o }; if (top > .97f) break }
-            best?.let { s.wire(n.id, it.id, f) }
+        // Il reenclenche ce qui a saute, et double ce qui chauffe.
+        for (w in st.wires.toList()) { if (w.off > 0f && w.off < Grid.OFF - 3f) s.reset(w); if (w.heat > .25f && !w.twin && g.twinsFree() > 0) s.twin(w) }
+        for (f in listOf(Flux.POWER, Flux.WATER)) {
+            fun hungry(n: Node) = n.needs(f) > 0f && n.served[f.ordinal] < .97f
+            // Une source qui n'est reliee a rien, puis les ouvrages qui attendent l'autre reseau, puis les quartiers.
+            for (n in st.nodes.filter { it.kind.takes(f) && (hungry(it) || it.needs(f) == 0f && st.wires.none { w -> w.flux == f && (w.a == it.id || w.b == it.id) }) }.sortedByDescending { if (it.kind.client) it.lack else 2f }.take(4)) {
+                val opts = st.nodes.filter { it.id != n.id && it.kind.takes(f) && g.refusal(n, it, f, s.state.bridges) == null }
+                if (n.needs(f) == 0f) { opts.minByOrNull { Grid.cost(n.pos, it.pos) }?.let { s.wire(n.id, it.id, f) }; continue }
+                if (!hungry(n)) continue
+                fun worth() = n.served[f.ordinal] - st.wires.count { it.flux == f && kotlin.math.abs(it.flow) > it.cap * Grid.HOT } * .06f
+                var best: Node? = null; var top = worth() + .05f
+                for (o in opts.sortedBy { Grid.cost(n.pos, it.pos) }.take(6)) { if (!g.link(n.id, o.id, f, s.state.bridges)) continue; val v = worth(); g.cut(g.wire(n.id, o.id, f)!!); if (v > top) { top = v; best = o } }
+                if (best == null && st.wires.none { it.flux == f && (it.a == n.id || it.b == n.id) }) best = opts.minByOrNull { Grid.cost(n.pos, it.pos) }
+                best?.let { s.wire(n.id, it.id, f) }
+            }
         }
     }
     private fun play(city: String, seed: Long, active: Boolean): Sim {

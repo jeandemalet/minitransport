@@ -175,12 +175,14 @@ sealed interface Event {
     data class NewShop(val id: Int, val x: Float) : Event
     /** Corne du ferry qui part. */
     data class Horn(val station: Int, val x: Float) : Event
-    /** Grue de quai : way -1 du navire (seat) vers le quai (slot), 1 dans l'autre sens. */
     /** Un ouvrage ou un quartier apparait ; une ligne se pose, se coupe ou se double. */
     data class NewNode(val id: Int, val x: Float, val kind: Knot) : Event
     data class Wired(val a: Int, val b: Int, val flux: Flux, val x: Float) : Event
     data class Unwired(val x: Float) : Event
     data class Doubled(val x: Float) : Event
+    /** Une ligne disjoncte ou se perce ; le joueur la remet en service. */
+    data class Tripped(val x: Float, val y: Float, val flux: Flux, /** Par la foudre. */ val bolt: Boolean) : Event
+    data class Reset(val x: Float) : Event
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event
