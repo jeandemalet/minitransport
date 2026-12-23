@@ -7,7 +7,7 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Glisser d'une station à une autre ouvre une ligne. Tirer la poignée au bout d'une ligne la prolonge ; revenir en arrière enlève le dernier arrêt ; rejoindre l'autre bout ferme la boucle.
 - Tirer un tronçon vers une station l'y insère ; le tirer sur un de ses deux arrêts retire cet arrêt.
 - Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille choisit la couleur de la prochaine ligne ; la maintenir supprime la ligne.
-- Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt.
+- Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt. Une ligne sans tram est en tirets et ne compte pas dans les itinéraires ; toucher la ligne lui en envoie un.
 - Métro : double anneau, sous l'eau sans pont, six stations au plus. Ferry : deux embarcadères sur la même eau, 12 places.
 - Péniches, vedettes et voiliers passent sur l'eau pour le décor, sans effet sur le jeu (`Cruise.kt`).
 - Tout véhicule se reprend au doigt. Tiré dans la barre, un métro, un téléphérique, un shinkansen ou un ferry rentre en réserve ; ses voyageurs descendent à la station la plus proche. Un ferry tiré sur une autre station de la même eau change d'escale (`Sim.recallBoat`, `moveBoat`).
@@ -25,7 +25,7 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 ## Port
 
 - Navigation fluviale : on creuse et on rebouche des canaux entre les chantiers, les usines de leur couleur et les plans d'eau. Sur l'eau naturelle, les péniches vont librement.
-- Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
+- Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois ; deux écluses côte à côte doublent le passage, mais ne se croisent jamais. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
 - Rives : `Shore` et `PORTS` (`Maps.kt`). Le trafic est celui de `Roads`, avec niveaux et écluses. Dessin : `drawCanals` (`GameView`) et `canals` (`Diorama`, terrain creusé par `Relief.dig`).
 
 ## Réseaux
