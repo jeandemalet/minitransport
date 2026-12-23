@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (décharger des navires et relier quais et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et le **port** (creuser des canaux et des écluses pour que les péniches relient chantiers et usines). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -9,6 +9,8 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille choisit la couleur de la prochaine ligne ; la maintenir supprime la ligne.
 - Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt.
 - Métro : double anneau, sous l'eau sans pont, six stations au plus. Ferry : deux embarcadères sur la même eau, 12 places.
+- Péniches, vedettes et voiliers passent sur l'eau pour le décor, sans effet sur le jeu (`Cruise.kt`).
+- Tout véhicule se reprend au doigt. Tiré dans la barre, un métro, un téléphérique, un shinkansen ou un ferry rentre en réserve ; ses voyageurs descendent à la station la plus proche. Un ferry tiré sur une autre station de la même eau change d'escale (`Sim.recallBoat`, `moveBoat`).
 - Aéroport : poser un terminal sur deux stations éloignées, puis un avion. D'autres avions se gagnent en transportant des voyageurs (barre sous le compteur) ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 
 ## Routes
@@ -16,13 +18,15 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Une seule entrée par maison et par bâtiment ; jamais un angle droit avec sa diagonale, ni deux diagonales en croix (`Sim.addRoad`).
 - Le doigt trace, la pastille de route passe à la gomme. Ponts sur l'eau et tunnels sous les collines sont comptés par ouvrage.
 - Autoroute : tendue entre deux points, par-dessus tout ; ses bouts se reprennent. Rond-point et feu tricolore se posent sur un carrefour.
+- Une route mène toujours à un bâtiment : deux maisons ne se relient pas entre elles seules (`Sim.idle`).
+- Villes de montagne (`PEAKS`, `Maps.kt`) : des crêtes barrent la carte, davantage de tunnels sont donnés.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
 
 ## Port
 
-- Des navires, petits puis gros, accostent aux quais. Les grues déchargent leurs conteneurs, puis les chargent de ce que les usines exportent.
-- Trains et camions relient quais et usines ; chaque conteneur porte le signe de sa destination. Une grue de plus accélère un quai.
-- Rives et quais : `Shore` et `PORTS` (`Maps.kt`). Navires et objectifs : `Harbor.kt`. Animation des grues : `Cranes.kt`.
+- Navigation fluviale : on creuse et on rebouche des canaux entre les chantiers, les usines de leur couleur et les plans d'eau. Sur l'eau naturelle, les péniches vont librement.
+- Mer, fleuves et lacs sont à trois niveaux (`Basins.kt`). Là où un canal joint deux niveaux, une écluse se pose seule ; une seule péniche passe à la fois. Un pont-canal enjambe tout, entre deux bouts de même niveau ; un bassin fluidifie un croisement.
+- Rives : `Shore` et `PORTS` (`Maps.kt`). Le trafic est celui de `Roads`, avec niveaux et écluses. Dessin : `drawCanals` (`GameView`) et `canals` (`Diorama`, terrain creusé par `Relief.dig`).
 
 ## Parties
 
@@ -42,6 +46,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - `GameView` reste maîtresse des règles, des gestes et des animations ; `Diorama` lit son état et pose les pièces ; `stage/Stage` les rend avec Filament ; `stage/Kit` contient les modèles, construits en code (`stage/Mesh`).
 - `Camera.tilt` : la même caméra sert au plan (0) et à la maquette, donc le doigt vise juste dans les deux (`CoreTest.tiltedCamera`, `GestureTest` avec l'argument `maquette`).
 - Terrain et décor se construisent à part, par tuiles. Le plan reste affiché tant que la maquette n'est pas prête.
+- Ponts en hauteur, les bateaux passent dessous (`stage/Span`). Un tunnel creuse vraiment sa colline (`Relief.cut`).
 - Chaque étoile gagnée lâche une montgolfière.
 - Matières : `MaterialTest`, puis `tools/materials.sh`. À refaire si la version de Filament change (1.70.0 : les suivantes demandent un SDK plus récent que 35).
 
@@ -49,7 +54,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
 
-Chaque port est joué de même, et `portsAreSafe` vérifie qu'aucun navire n'en aborde un autre.
+Chaque port est joué de même, et `canalsJoinTheWaters` vérifie que jamais deux péniches ne partagent un sas.
 
 ## Sources des cartes
 

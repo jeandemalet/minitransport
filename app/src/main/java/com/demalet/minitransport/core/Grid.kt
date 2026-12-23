@@ -84,7 +84,7 @@ class Grid(val state: GridState, val land: Terrain, private val rng: () -> Rando
     }
 
     /** Un quartier de plus, dans la partie ouverte de la carte et a portee du reseau. */
-    fun grow(kind: Knot, id: Int, time: Float, open: Float, near: V2? = null, span: Float = 260f): Node? {
+    fun grow(kind: Knot, id: Int, time: Float, open: Float, bridges: Int = 99, near: V2? = null, span: Float = 260f): Node? {
         val r = rng()
         repeat(400) { n ->
             val c = near ?: land.center
@@ -93,10 +93,13 @@ class Grid(val state: GridState, val land: Terrain, private val rng: () -> Rando
             val s = V2((q.x / STEP).roundToInt() * STEP, (q.y / STEP).roundToInt() * STEP)
             // Coins du haut : compteur et boutons.
             if (s.y < 170f && (s.x < 330f || s.x > 1180f)) return@repeat
-            if (fits(kind, s) && (near != null || state.nodes.any { it.pos.dist(s) < REACH * .9f })) return Node(id, kind, s.x, s.y, time).also { state.nodes += it }
+            if (fits(kind, s) && (near != null || reachable(s, bridges))) return Node(id, kind, s.x, s.y, time).also { state.nodes += it }
         }
         return null
     }
+
+    /** Un nouveau quartier est toujours a portee de ligne, et sans pont quand il n'en reste plus. */
+    private fun reachable(q: V2, bridges: Int): Boolean { val near = state.nodes.filter { it.pos.dist(q) < REACH * .9f }; return near.isNotEmpty() && (bridgesUsed() < bridges || near.any { it.kind.takes(Flux.WATER) && !wet(it.pos, q) }) }
 
     /** Production d'une source a cette heure, avant le reseau. part : heure du jour, de 0 a 1. */
     fun supply(n: Node, time: Float, part: Float): Float = when (n.kind) {
@@ -120,7 +123,7 @@ class Grid(val state: GridState, val land: Terrain, private val rng: () -> Rando
             // Un nouvel abonne laisse le temps de le raccorder.
             if (free || now - n.born < GRACE) { n.lack = 0f; continue }
             val worst = min(n.served[0], n.served[1])
-            n.lack = if (worst < .97f) n.lack + dt / Sim.PATIENCE * (1f - .55f * worst) else max(0f, n.lack - dt / (Sim.PATIENCE * .5f))
+            n.lack = if (worst < .97f) n.lack + dt / (Sim.PATIENCE * 1.35f) * (1f - .55f * worst) else max(0f, n.lack - dt / (Sim.PATIENCE * .5f))
             if (n.lack >= 1f) { n.lack = 1f; return n }
         }
         return null
@@ -170,19 +173,22 @@ class Grid(val state: GridState, val land: Terrain, private val rng: () -> Rando
 
     companion object {
         /** Debit d'une ligne simple, portee d'une ligne, longueur d'un troncon, reserve de depart. */
-        const val CAP = 6f
+        const val CAP = 7f
         const val REACH = 380f
         const val SPAN = 60f
-        const val START = 24
-        const val DAILY = 12
+        const val START = 44
+        /** Longueur recue chaque soir, dans la premiere ville et dans la derniere ; et celle du renfort. */
+        const val DAILY = 40
+        const val DAILY_HARD = 36
+        const val BONUS = 18
         const val GAP = 92f
         const val STEP = 20f
         const val SHORE = 72f
         const val STOCK = 160f
-        const val GRACE = 20f
+        const val GRACE = 24f
         const val MAX = 34
         /** Unites livrees pour un point au compteur. */
-        const val POINT = 14f
+        const val POINT = 26f
         private const val EPS = .01f
         private const val SLICE = 1.5f
         fun cost(a: V2, b: V2) = max(1, ceil(Track(path(a, b, Flux.POWER)).length / SPAN - .05f).toInt())

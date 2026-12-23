@@ -108,8 +108,9 @@ class Mesh {
             if (prev >= 0) for (i in 0 until sides) quad(prev + i, prev + i + 1, first + i + 1, first + i)
             prev = first }
     }
+    /** foot : hauteur du dessous, pour une arche ou un remblai ; sinon l'epaisseur est constante. */
     /** Ruban le long d'un trace, a section trapezoidale. y : hauteur du dessus en fonction de la distance parcourue. */
-    fun ribbon(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, off: Float = 0f, ends: Boolean = true, y: (Float) -> Float) {
+    fun ribbon(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, off: Float = 0f, ends: Boolean = true, foot: ((Float) -> Float)? = null, y: (Float) -> Float) {
         var p = pts.filterIndexed { i, q -> i == 0 || q.dist(pts[i - 1]) > .05f }
         // Sur un sol vallonne, un long segment se coupe en petits pour epouser le relief.
         if (lift != null) { val o = ArrayList<V2>(); for (i in p.indices) { if (i > 0) { val a = p[i - 1]; val k = ceil(a.dist(p[i]) / 14f).toInt(); for (j in 1 until k) o += a + (p[i] - a) * (j / k.toFloat()) }; o += p[i] }; p = o }
@@ -119,10 +120,11 @@ class Mesh {
             if (i > 0) s += p[i].dist(p[i - 1])
             val a = if (i > 0) (p[i] - p[i - 1]).unit() else (p[1] - p[0]).unit(); val b = if (i < p.size - 1) (p[i + 1] - p[i]).unit() else a
             val m = a.perp() + b.perp(); val t = m.unit(); val k = 1f / max(.4f, t.x * a.perp().x + t.y * a.perp().y); val yy = y(s)
+            val low = foot?.invoke(s) ?: (yy - thick)
             fun at(d: Float) = p[i] + t * ((d + off) * k)
             val l = at(-h); val li = at(-h + chamfer); val ri = at(h - chamfer); val r = at(h)
-            val row = intArrayOf(vertex(l.x, yy - thick, l.y, -t.x, 0f, -t.y, side), vertex(l.x, yy - chamfer, l.y, -t.x, .3f, -t.y, side), vertex(l.x, yy - chamfer, l.y, -t.x, 1.4f, -t.y, col), vertex(li.x, yy, li.y, 0f, 1f, 0f, col),
-                vertex(ri.x, yy, ri.y, 0f, 1f, 0f, col), vertex(r.x, yy - chamfer, r.y, t.x, 1.4f, t.y, col), vertex(r.x, yy - chamfer, r.y, t.x, .3f, t.y, side), vertex(r.x, yy - thick, r.y, t.x, 0f, t.y, side))
+            val row = intArrayOf(vertex(l.x, low, l.y, -t.x, 0f, -t.y, side), vertex(l.x, yy - chamfer, l.y, -t.x, .3f, -t.y, side), vertex(l.x, yy - chamfer, l.y, -t.x, 1.4f, -t.y, col), vertex(li.x, yy, li.y, 0f, 1f, 0f, col),
+                vertex(ri.x, yy, ri.y, 0f, 1f, 0f, col), vertex(r.x, yy - chamfer, r.y, t.x, 1.4f, t.y, col), vertex(r.x, yy - chamfer, r.y, t.x, .3f, t.y, side), vertex(r.x, low, r.y, t.x, 0f, t.y, side))
             last?.let { o -> for (j in intArrayOf(0, 2, 3, 4, 6)) quad(o[j], o[j + 1], row[j + 1], row[j]) }
             last = row
         }

@@ -3,6 +3,7 @@ package com.demalet.minitransport
 import com.demalet.minitransport.core.*
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.min
 import kotlin.random.Random
 
 class GridTest {
@@ -85,11 +86,15 @@ class GridTest {
             poor.asSequence().flatMap { p -> (0..60).asSequence().map { p.pos + V2(1f, 0f).rot(r.nextFloat() * 6.28f) * (95f + it * 4f) } }.firstOrNull { g.fits(k, it) }?.let { s.build(k, it) }
         }
         for (f in listOf(Flux.POWER, Flux.WATER)) for (n in st.nodes.filter { it.kind.takes(f) && (it.kind.client && it.served[f.ordinal] < .97f || !it.kind.client && st.wires.none { w -> w.a == it.id || w.b == it.id }) }.sortedByDescending { it.lack }.take(4)) {
+            if (if (n.kind.client) n.served[f.ordinal] >= .97f else st.wires.any { w -> w.a == n.id || w.b == n.id }) continue
             val full = st.wires.filter { it.flux == f && !it.twin && kotlin.math.abs(it.flow) > it.cap - .1f }
             if (full.isNotEmpty() && g.twinsFree() > 0) s.twin(full.first())
             val opts = st.nodes.filter { it.id != n.id && it.kind.takes(f) && g.refusal(n, it, f, s.state.bridges) == null }
-            val best = opts.minByOrNull { o -> Grid.cost(n.pos, o.pos) + (if (!o.kind.client) -2f else (1f - o.served[f.ordinal]) * 9f) } ?: continue
-            if (st.wires.count { it.flux == f && (it.a == n.id || it.b == n.id) } < 3) s.wire(n.id, best.id, f)
+            // Il essaie les plus courtes et garde celle qui sert vraiment, comme on le voit a l'ecran.
+            if (!n.kind.client) { opts.minByOrNull { Grid.cost(n.pos, it.pos) }?.let { s.wire(n.id, it.id, f) }; continue }
+            var best: Node? = null; var top = n.served[f.ordinal] + .05f
+            for (o in opts.sortedBy { Grid.cost(n.pos, it.pos) }.take(6)) { if (!g.link(n.id, o.id, f, s.state.bridges)) continue; val v = n.served[f.ordinal]; g.cut(g.wire(n.id, o.id, f)!!); if (v > top) { top = v; best = o }; if (top > .97f) break }
+            best?.let { s.wire(n.id, it.id, f) }
         }
     }
     private fun play(city: String, seed: Long, active: Boolean): Sim {
@@ -110,5 +115,19 @@ class GridTest {
         if (mid[0] < mid.drop(1).average() + 1f) bad += "la premiere ville doit etre la plus facile"
         if (mid.take(5).average() < mid.takeLast(5).average() + .7) bad += "la difficulte ne monte pas"
         assertTrue(bad.toString(), bad.isEmpty())
+    }
+    @Test fun why() { for (c in listOf("paris", "lyon", "tokyo")) for (seed in 1L..2L) { val s = play(c, seed, true); val st = s.grid!!.state
+        println("MORT $c jour ${"%.2f".format(s.state.time / Sim.DAY)} press ${"%.2f".format(s.pressure())} libres ${s.grid!!.spansFree()} ponts ${s.state.bridges}/${s.grid!!.bridgesUsed()} reserve ${st.spare}")
+        for (n in st.nodes) println("   ${n.id} ${n.kind} ${n.x.toInt()},${n.y.toInt()} ne=${n.born.toInt()} manque=${"%.2f".format(n.lack)} servi=${n.served.map { "%.2f".format(it) }} sortie=${"%.1f".format(n.output)} liens=${st.wires.filter { it.a == n.id || it.b == n.id }.map { "${it.flux.name[0]}${it.other(n.id)}" }}") } }
+    /** Parties avancees, pour regarder l'affichage sur l'emulateur. */
+    @Test fun demoState() {
+        for ((k, id) in listOf("paris" to 3, "bordeaux" to 4, "newyork" to 0).withIndex()) {
+            val (c, day) = id; val s = Sim.of(Game.GRID, c, 2); var n = 0
+            while (s.state.day < day || s.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) act(s, true); s.grid!!.state.nodes.forEach { it.lack = min(it.lack, .4f) }; s.step(1 / 30f); s.events.clear() }
+            repeat(if (day == 0) 0 else 900) { if (it % 45 == 0 && it < 500) act(s, true); s.step(1 / 30f) }
+            if (k == 0) { val q = Sim.of(Game.GRID, c, 2); var m = 0; while (q.state.phase != Phase.CHOICE) { if (m++ % 45 == 0) act(q, true); q.grid!!.state.nodes.forEach { it.lack = min(it.lack, .4f) }; q.step(1 / 30f); q.events.clear() }
+                java.io.File("build/demo18.json").writeText(kotlinx.serialization.json.Json.encodeToString(GameState.serializer(), q.state)) }
+            java.io.File("build/demo${15 + k}.json").writeText(kotlinx.serialization.json.Json.encodeToString(GameState.serializer(), s.state))
+        }
     }
 }

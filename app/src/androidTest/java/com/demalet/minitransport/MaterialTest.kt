@@ -42,6 +42,15 @@ class MaterialTest {
                 float wide = noise(p.xz * 0.55); float fine = noise(p.xz * 6.0);
                 vec3 c = t * (0.84 + 0.2 * v.r) * (0.95 + 0.1 * wide) * (0.97 + 0.06 * fine);
                 c = mix(c, t * vec3(0.46, 0.66, 0.4), v.g);
+                // Herbe : des plaques plus grasses ou plus seches, des touffes, des brins, et quelques fleurs. Chaque grain s'efface avant de scintiller.
+                float px = length(fwidth(p.xz)); float near1 = 1.0 - smoothstep(0.05, 0.16, px); float near2 = 1.0 - smoothstep(0.014, 0.05, px);
+                float lush = smoothstep(0.36, 0.66, noise(p.xz * 1.25 + 3.0) * 0.6 + noise(p.xz * 3.1) * 0.4);
+                c *= mix(vec3(1.04, 1.0, 0.88), vec3(0.86, 0.98, 0.8), lush);
+                highp vec2 q1 = p.xz + 0.05 * vec2(noise(p.xz * 5.0), noise(p.xz * 5.0 + 9.0));
+                float tuft = noise(q1 * 17.0) * 0.55 + noise(q1 * 34.0 + 5.0) * 0.45; float blade = noise(q1 * vec2(120.0, 46.0)) * 0.5 + noise(q1.yx * vec2(120.0, 46.0) + 3.0) * 0.5;
+                c *= 1.0 + near1 * 0.34 * (tuft - 0.5) + near2 * 0.3 * (blade - 0.5);
+                highp vec2 fl = p.xz * 15.0; float bud = 1.0 - smoothstep(0.1, 0.17, length(fract(fl) - 0.5 + 0.5 * (vec2(hash(floor(fl)), hash(floor(fl) + 7.0)) - 0.5)));
+                c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, bud * near1 * step(0.86, hash(floor(fl) + 4.0)) * smoothstep(0.5, 0.7, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
                 // Au loin, des champs : parcelles de travers, une teinte chacune, une haie entre deux.
                 highp vec2 e = max(abs(p.xz - vec2(8.0, 4.5)) - vec2(8.6, 5.4), 0.0);
                 float out_ = smoothstep(0.6, 3.0, length(e)) * smoothstep(0.42, 0.56, noise(p.xz * 0.16 + 7.0)) * (1.0 - smoothstep(0.5, 1.3, p.y));
@@ -58,7 +67,7 @@ class MaterialTest {
                 float lum = dot(t, vec3(0.333));
                 c = mix(c, vec3(1.72, 1.45, 1.05) * lum * (0.94 + 0.1 * fine) * mix(0.72, 1.0, smoothstep(-0.062, -0.045, p.y)), smoothstep(0.35, 0.65, v.b + 0.12 * (fine - 0.5)) * 0.95);
                 float steep = 1.0 - getWorldGeometricNormalVector().y;
-                c = mix(c, vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), smoothstep(0.1, 0.26, steep) * smoothstep(0.8, 1.6, p.y));
+                c = mix(c, vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * (0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0))));
                 c = mix(c, vec3(2.0, 2.05, 2.15) * lum, smoothstep(2.2, 2.9, p.y + 0.5 * wide - steep));
                 material.baseColor = vec4(c * shade(p.xz), 1.0); material.roughness = materialParams.rough; material.metallic = 0.0; material.reflectance = 0.35;
             }""")

@@ -127,15 +127,16 @@ class Stage(context: Context) : SurfaceView(context) {
     // Les grands decors se construisent a cote, pour que l'image ne s'arrete jamais ; l'ancien reste en place d'ici la.
     private class Built(val name: String, val key: Any, val mesh: Mesh, val kind: Int, val cast: Boolean)
     private val done = java.util.concurrent.ConcurrentLinkedQueue<Built>()
-    private val wanted = HashMap<String, Any>()
+    private val wanted = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val works = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "maquette").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     fun aside(work: () -> Unit) { works.execute(work) }
     fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, make: Mesh.() -> Unit) {
         // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur.
-        if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
+        if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
         fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough) }
     }
     fun has(name: String, key: Any) = fixed[name]?.second == key
+    fun has(name: String, test: (Any) -> Boolean) = fixed[name]?.second?.let(test) == true
     private var fence: Fence? = null
     private var warm = false
     /** Une image complete est sortie de la carte graphique. */

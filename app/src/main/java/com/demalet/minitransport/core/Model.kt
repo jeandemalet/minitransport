@@ -16,9 +16,9 @@ enum class Place(val label: String, val rare: Boolean) {
  * l'avion relie deux aeroports sans trace. Les voitures ont leur propre jeu : voir Roads.
  * pause : temps minimal a l'arret.
  */
-enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(64f, 34f, 3.2f),
+enum class Mode(val speed: Float, val accel: Float, val pause: Float) { TRAM(92f, 110f, .5f), METRO(190f, 210f, .7f), AVION(250f, 150f, 3f), FERRY(78f, 40f, 2.6f),
     /** Tres rapide, mais seulement lance : gares eloignees, quatre au plus. */ SHINKANSEN(340f, 170f, 1.5f),
-    /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(74f, 90f, .3f),
+    /** Tout droit par-dessus tout, entre deux stations, quatre cabines en ronde continue. */ CABLE(100f, 110f, .3f),
     /** Camions du port : vifs, deux conteneurs chacun, trois par route. */ CAMION(120f, 130f, .3f) }
 
 /** Lignes de tram, puis deux metros, puis la ligne aerienne. */
@@ -56,8 +56,6 @@ class Station(
     val id: Int, val kind: Place, val x: Float, val y: Float, val born: Float,
     var hub: Boolean = false, val waiting: MutableList<Place> = mutableListOf(),
     var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false, var port: Boolean = false,
-    /** Port : grues, exports qui attendent un navire, prochain navire, instant ou la grue se libere. */
-    var cranes: Int = 1, var stock: Int = 0, var nextShip: Float = 0f, var busy: Float = 0f,
 ) { val pos get() = V2(x, y) }
 
 @Serializable
@@ -102,12 +100,13 @@ enum class Gift(val title: String) {
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
-    CAMION("Camions"), GRUE("Grue"), CARGO("Cargo"),
+    CAMION("Camions"),
+    /** Jeu de canaux. */ ECLUSE("Écluse"),
     CENTRALE("Centrale"), SOLAIRE("Panneaux solaires"), EOLIENNE("Éolienne"), POMPE("Pompe"), BATTERIE("Batterie"), RESERVOIR("Château d'eau"), LIGNES("Câbles et tuyaux"), DOUBLE("Ligne double");
     /** Ouvrage que ce renfort pose sur la carte. */
     val knot get() = when (this) { CENTRALE -> Knot.PLANT; SOLAIRE -> Knot.SOLAR; EOLIENNE -> Knot.WIND; POMPE -> Knot.PUMP; BATTERIE -> Knot.BATTERY; RESERVOIR -> Knot.TOWER; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
-    val road get() = this in ROUTE..TUNNEL
+    val road get() = this in ROUTE..TUNNEL || this == ECLUSE
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -135,14 +134,18 @@ class GameState(
     val road: Boolean = false,
     val lights: MutableList<Int> = mutableListOf(), var lightStock: Int = 0, var tunnels: Int = 0,
     /** Jeu du port : usines, quais et navires. */
-    val port: Boolean = false, val ships: MutableList<Ship> = mutableListOf(), var routes: Int = 0, var cranes: Int = 0,
+    val port: Boolean = false, var routes: Int = 0,
     /** Partie libre : tout le materiel, jamais de fin. */
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
     var novelty: Gift? = null,
+    /** Montagnes (depuis la 3.2), et duree d'un jour quand la partie a ete commencee. */
+    val peaks: Boolean = false, var pace: Float = 72f,
+    /** Jeu de canaux (depuis la 4.0) : le moteur des routes, sur l'eau. Ecluses posees, un nombre par troncon, et reserve. */
+    val canal: Boolean = false, val locks: MutableList<Int> = mutableListOf(), var lockStock: Int = 0,
     /** Jeu de l'eau et de l'electricite ; absent des autres. */
     val grid: GridState? = null,
-) { val game get() = if (grid != null) Game.GRID else if (road) Game.ROAD else if (port) Game.PORT else Game.RAIL }
+) { val game get() = if (grid != null) Game.GRID else if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
@@ -173,7 +176,6 @@ sealed interface Event {
     /** Corne du ferry qui part. */
     data class Horn(val station: Int, val x: Float) : Event
     /** Grue de quai : way -1 du navire (seat) vers le quai (slot), 1 dans l'autre sens. */
-    data class Lift(val station: Int, val x: Float, val ship: Int, val kind: Place, val way: Int, val seat: Int, val slot: Int) : Event
     /** Un ouvrage ou un quartier apparait ; une ligne se pose, se coupe ou se double. */
     data class NewNode(val id: Int, val x: Float, val kind: Knot) : Event
     data class Wired(val a: Int, val b: Int, val flux: Flux, val x: Float) : Event
@@ -183,6 +185,8 @@ sealed interface Event {
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
+    /** Un bateau entre dans une ecluse. */
+    data class Sluice(val x: Float, val up: Boolean) : Event
     data class Alarm(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event

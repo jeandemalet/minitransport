@@ -239,14 +239,6 @@ class Conductor(private val synth: Synth) {
             // Corne de brume : deux notes graves tenues.
             // Carillon de quai, tres discret.
             is Event.Chime -> { val d = grid(GRID / 2); for (i in 0..2) synth.play(Timbre.VERRE, tone(4 - 2 * i) + 12, .05f, pan(e.x), d + i * GRID / 2); return d }
-            // Le conteneur quitte sa pile : declic d'accroche. Il se pose : choc sourd et note.
-            is Event.Lift -> {
-                val d = soon(GRID / 2, haul)
-                synth.play(Timbre.CLIC, tone(1), .05f, pan(e.x), d * .3f)
-                synth.play(Timbre.BOIS, tone(e.seat % 5), .09f, pan(e.x), d)
-                synth.play(Timbre.CLIC, tone(0), .07f, pan(e.x), d)
-                return d
-            }
             is Event.Horn -> { val d = grid(); for (i in 0..1) synth.play(Timbre.FEUTRE, tone(0) - 12 + 7 * i, .16f, pan(e.x), d + i * .05f, 2.2f); return d }
             // Ouvrage pose : accord grave pour le courant, goutte pour l'eau ; un abonne, deux notes de bois.
             is Event.NewNode -> { val d = max(soon(GRID, 0f), nextStation - clock); nextStation = clock + d + GRID
@@ -267,6 +259,8 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.CORDE, tone(3), .18f)
                 synth.play(Timbre.CORDE, tone(0), .18f, delay = .09f)
             }
+            // Les portes, puis l'eau qui monte ou descend.
+            is Event.Sluice -> { val d = grid(GRID / 2); synth.play(Timbre.BOIS, tone(0) - 5, .07f, pan(e.x), d); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(if (e.up) i else 2 - i), .055f, pan(e.x), d + (i + 1) * GRID / 2); return d }
             is Event.Refused -> {
                 synth.play(Timbre.BOIS, 46f, .24f)
                 synth.play(Timbre.BOIS, 45f, .24f, delay = .1f)

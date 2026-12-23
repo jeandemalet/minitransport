@@ -1,7 +1,5 @@
 package com.demalet.minitransport.core
 
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlin.math.abs
 
 /** Les quatre jeux, de haut en bas dans l'accueil. need : voyageurs transportes, tous records additionnes, pour l'ouvrir. */
@@ -24,23 +22,4 @@ class Shore(/** Debut, fin et hauteur de chaque palier. */ val flats: List<Tripl
         return if (caps.size < 2) caps else listOf(caps.first(), caps.last())
     }
     fun edge(x: Float) = flats.minBy { (a, b, _) -> if (x in a..b) 0f else minOf(abs(x - a), abs(x - b)) }.third
-}
-
-/**
- * Navire : il entre par le chenal, accoste, la grue le vide puis le charge, et il repart.
- * phase : 0 arrive, 1 a quai, 2 repart.
- */
-@Serializable
-class Ship(
-    val id: Int, val dock: Int, val big: Boolean, val cargo: MutableList<Place>, val want: Int,
-    var phase: Int = 0, var s: Float = 0f, var v: Float = 0f, var timer: Float = 0f,
-    /** Conteneurs d'export deja a bord, et temps passe devant un quai plein. */
-    var loaded: Int = 0, var held: Float = 0f,
-) {
-    @Transient var path: Track? = null
-    val half get() = if (big) 88f else 50f
-    val beam get() = if (big) 25f else 15f
-    /** Place i sur le pont, dans le repere du navire, proue vers +x. */
-    fun slot(i: Int): V2 { val rows = if (big) 3 else 2; return V2((if (big) 40f else 16f) - (i / rows) * 19f, (i % rows - (rows - 1) / 2f) * 14.5f) }
-    companion object { const val SPEED = 74f; const val ACCEL = 26f }
 }

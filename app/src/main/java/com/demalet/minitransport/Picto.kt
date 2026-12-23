@@ -8,16 +8,20 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN, BOLT, PLANT, SOLAR, WIND, DROP, BATTERY, TOWER, WIRE, TWIN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, SLUICE, CANAL, BARGE, CABLE, TRUCK, CROWN, BOLT, PLANT, SOLAR, WIND, DROP, BATTERY, TOWER, WIRE, TWIN }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
     Gift.TERMINAL -> Sign.TERMINAL; Gift.AVION -> Sign.PLANE; Gift.FERRY -> Sign.FERRY
     Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
     Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
-    Gift.CAMION -> Sign.TRUCK; Gift.GRUE -> Sign.CRANE; Gift.CARGO -> Sign.CARGO
+    Gift.CAMION -> Sign.TRUCK; Gift.ECLUSE -> Sign.SLUICE
     Gift.CENTRALE -> Sign.PLANT; Gift.SOLAIRE -> Sign.SOLAR; Gift.EOLIENNE -> Sign.WIND; Gift.POMPE -> Sign.DROP; Gift.BATTERIE -> Sign.BATTERY; Gift.RESERVOIR -> Sign.TOWER; Gift.LIGNES -> Sign.WIRE; Gift.DOUBLE -> Sign.TWIN
 }
+
+/** Dans le jeu de canaux, les memes ouvrages changent de nature. */
+fun sign(g: Gift, canal: Boolean) = if (!canal) sign(g) else when (g) { Gift.ROUTE -> Sign.CANAL; Gift.AUTOROUTE -> Sign.BRIDGE; else -> sign(g) }
+fun title(g: Gift, canal: Boolean) = if (!canal) g.title else when (g) { Gift.ROUTE -> "Canaux"; Gift.AUTOROUTE -> "Pont-canal"; Gift.ROND -> "Bassin"; Gift.ECLUSE -> "Écluses"; else -> g.title }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
 object Picto {
@@ -75,16 +79,12 @@ object Picto {
         p.rewind(); p.fillType = Path.FillType.EVEN_ODD
         c.save(); c.translate(x, y); c.scale(size / 24f, size / 24f)
         when (s) {
-            Sign.TRAM, Sign.WAGON, Sign.FERRY, Sign.TRUCK, Sign.CARGO -> c.drawPath(vehicle(s), fill)
+            Sign.TRAM, Sign.WAGON, Sign.FERRY, Sign.TRUCK -> c.drawPath(vehicle(s), fill)
             // Autoroute : deux voies qui filent, doubles chevrons.
             Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }
             // Shinkansen de profil : long nez effile, bandeau de fenetres, voie.
             Sign.BULLET -> { p.moveTo(-12f, -5.6f); p.lineTo(-1f, -5.6f); p.quadTo(5.6f, -5.2f, 9f, -.6f); p.quadTo(12.4f, 2.4f, 12f, 4.6f); p.lineTo(-12f, 4.6f); p.close(); for (i in 0..2) box(-10.4f + i * 3.8f, -3f, -7.8f + i * 3.8f, -.4f, .5f); poly(1.6f, -3.2f, 4.6f, -.4f, 1.6f, -.4f); c.drawLine(-11f, 8.4f, 11f, 8.4f, line) }
-            // Portique de quai : pieds, fleche, cable et son conteneur.
-            Sign.CRANE -> { c.drawLine(-7f, -6f, -7f, 10f, line); c.drawLine(-1f, -6f, -1f, 10f, line); c.drawLine(-7f, 3f, -1f, 3f, line); c.drawLine(-11f, -6f, 11.4f, -6f, line); c.drawLine(-4f, -10.6f, 10.6f, -6f, line); c.drawLine(-4f, -10.6f, -7f, -6f, line); c.drawLine(7f, -6f, 7f, -1f, line); box(3f, -1f, 11.4f, 4.4f, .6f) }
-            // Entrepot : large toit, grande porte a lames.
-            Sign.DEPOT -> { poly(-12f, -3.4f, 0f, -10f, 12f, -3.4f, 12f, 9.6f, -12f, 9.6f); box(-7.4f, -.6f, 7.4f, 9.6f, .4f); c.drawPath(p, fill); p.rewind(); for (i in 0..2) box(-6f, 1.2f + i * 3f, 6f, 2.8f + i * 3f, .3f) }
             // Cabine suspendue a son cable.
             Sign.CABLE -> { c.drawLine(-11f, -7f, 11f, -10.4f, line); c.drawLine(0f, -8.6f, 0f, -3f, line); box(-8f, -3.4f, 8f, 9.6f, 2.8f); box(-5.8f, -.8f, -.9f, 3.8f, .8f); box(.9f, -.8f, 5.8f, 3.8f, .8f) }
             Sign.FREE -> { c.drawCircle(-5.2f, 0f, 4.8f, line); c.drawCircle(5.2f, 0f, 4.8f, line) }
@@ -93,6 +93,11 @@ object Picto {
             Sign.LIGHT -> { box(-5f, -11f, 5f, 8f, 3f); dot(0f, -6.4f, 2.3f); dot(0f, -.8f, 2.3f); dot(0f, 4.6f, 2.3f); c.drawLine(0f, 8.4f, 0f, 11f, line) }
             // Tunnel : une voute sombre dans la colline.
             Sign.TUNNEL -> { p.moveTo(-12f, 9f); p.quadTo(-8f, -10f, 0f, -10f); p.quadTo(8f, -10f, 12f, 9f); p.close(); p.moveTo(-5.4f, 9f); p.lineTo(-5.4f, 2f); p.arcTo(-5.4f, -3.4f, 5.4f, 7.4f, 180f, 180f, false); p.lineTo(5.4f, 9f); p.close(); box(-.8f, 3f, .8f, 6f, .3f) }
+            // Ecluse vue d'en haut : deux quais, deux portes en chevron.
+            Sign.SLUICE -> { box(-12f, -10f, 12f, -6.6f, .6f); box(-12f, 6.6f, 12f, 10f, .6f); for (x in floatArrayOf(-6.4f, 3.4f)) { c.drawLine(x, -6f, x + 4.6f, 0f, line); c.drawLine(x, 6f, x + 4.6f, 0f, line) } }
+            // Canal vu d'en haut : deux berges, l'eau entre elles. Peniche : coque pointue et ses cales.
+            Sign.CANAL -> { box(-11f, -10f, 11f, -6.8f, .6f); box(-11f, 6.8f, 11f, 10f, .6f); for (y in floatArrayOf(-2.6f, 2.6f)) { c.drawArc(-10f, y - 2f, -3.3f, y + 2f, 180f, 180f, false, line); c.drawArc(-3.3f, y - 2f, 3.3f, y + 2f, 0f, 180f, false, line); c.drawArc(3.3f, y - 2f, 10f, y + 2f, 180f, 180f, false, line) } }
+            Sign.BARGE -> { p.moveTo(-12f, -5.4f); p.lineTo(4f, -5.4f); p.quadTo(10f, -4.6f, 12.4f, 0f); p.quadTo(10f, 4.6f, 4f, 5.4f); p.lineTo(-12f, 5.4f); p.close(); box(-9.6f, -3f, -5.6f, 3f, .6f); box(-3.4f, -3f, 4.6f, 3f, .6f) }
             // Voiture de face.
             Sign.CAR -> { poly(-6.4f, -8f, 6.4f, -8f, 9f, -1.4f, -9f, -1.4f); poly(-4.6f, -5.8f, 4.6f, -5.8f, 5.9f, -2.2f, -5.9f, -2.2f); box(-10f, -1.4f, 10f, 6.4f, 2f); dot(-6.2f, 2.2f, 1.7f); dot(6.2f, 2.2f, 1.7f); box(-9f, 6.4f, -5f, 9.6f, 1f); box(5f, 6.4f, 9f, 9.6f, 1f) }
             Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }

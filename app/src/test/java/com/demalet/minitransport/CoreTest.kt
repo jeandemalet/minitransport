@@ -19,9 +19,9 @@ class CoreTest {
 
         fun act() {
             if (st.phase == Phase.CHOICE) {
-                if (st.road) { s.choose(st.gifts.first { it != Gift.TUNNEL || st.gifts.size == 1 }); return }
+                if (st.road) { if (Gift.TUNNEL in st.gifts && s.tunnelsFree() <= 0 && s.peaks > 0) s.choose(Gift.TUNNEL) else s.choose(st.gifts.first { it != Gift.TUNNEL || st.gifts.size == 1 }); return }
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
-                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.CABLE, Gift.SHINKANSEN, Gift.CAMION, Gift.GRUE, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
+                val order = listOf(Gift.LIGNE, Gift.METRO, Gift.CABLE, Gift.SHINKANSEN, Gift.CAMION, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
                 s.choose((if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
                 return
             }
@@ -43,7 +43,6 @@ class CoreTest {
                 val t = st.fleet.filter { it.wagons < 3 && it.line < AIR }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
                 s.addWagon(t)
             }
-            while (s.cranesFree() > 0) if (!s.addCrane(st.stations.filter { it.cranes < 2 && it.kind == Place.QUAI }.maxByOrNull { it.waiting.size + (if (it.kind == Place.QUAI) 6 else 0) } ?: break)) break
             while (s.hubsFree() > 0) if (!s.addHub(st.stations.filter { !it.hub }.maxByOrNull { it.waiting.size } ?: break)) break
         }
 
@@ -77,13 +76,24 @@ class CoreTest {
             if (!active && st.roads.isNotEmpty()) return
             for (h in st.houses) {
                 val mine = st.shops.filter { it.color == h.color }
-                if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, .5f) }
+                if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, if (st.canal) .15f else .5f) }
             }
-            for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, .5f) }
+            for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, if (st.canal) .15f else .5f) }
             if (s.highwaysFree() > 0) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
             fun knot() = s.net.nodes.filter { s.net.crossing(it) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
+            if (active && st.canal && s.locksFree() > 0) twin()
             while (s.roundsFree() > 0) if (!s.addRound(knot() ?: break)) break
             while (s.lightsFree() > 0) if (!s.addLight(knot() ?: break)) break
+        }
+
+        /** Une ecluse encombree en recoit une seconde, a cote. */
+        private fun twin() {
+            val k = st.locks.maxByOrNull { k -> st.cars.count { c -> !c.stopped && c.way.zipWithNext().any { (x, y) -> Cell.key(x, y) == k } } } ?: return
+            if (st.cars.count { c -> !c.stopped && c.way.zipWithNext().any { (x, y) -> Cell.key(x, y) == k } } < 4) return
+            val (a, b) = Cell.ends(k)
+            for (o in listOf(1, -1, 64, -64)) { val x = a + o; val y = b + o
+                if (listOf(x, y).any { it in s.net.dead } || y == a || x == b || s.net.lock(x, y) || s.roadsFree() < 3) continue
+                if ((s.net.has(a, x) || s.addRoad(a, x)) && (s.net.has(b, y) || s.addRoad(b, y)) && s.addRoad(x, y)) return }
         }
 
         private fun secondLine() {
@@ -297,6 +307,15 @@ class CoreTest {
         g.step(dt); assertEquals(1, g.lightsFree())
     }
 
+    /** Une route ne relie jamais deux maisons entre elles, mais une rue peut en desservir plusieurs. */
+    @Test fun homesNeedAShop() {
+        val s = village(); val o = Cell.of(V2(640f, 200f)); s.state.houses += House(901, 0, o, 0f); s.state.houses += House(902, 0, o + 4, 0f)
+        val g = Sim(s.state)
+        for (i in 0..2) assertTrue(g.addRoad(o + i, o + i + 1))
+        assertFalse(g.addRoad(o + 3, o + 4)); assertFalse(g.net.has(o + 3, o + 4))
+        assertTrue(g.addRoad(o + 2, o + 2 + 64)); assertTrue("la rue reste ouverte", g.addRoad(o + 3, o + 4))
+    }
+
     @Test fun hillsNeedTunnels() {
         val s = Sim(CITIES.last().id, 4, road = true)
         assertTrue(s.land.hills.isNotEmpty()); assertTrue(Sim("bordeaux", 4, road = true).land.hills.isEmpty())
@@ -360,6 +379,66 @@ class CoreTest {
             assertEquals(3 * Tram.SEATS, s.state.fleet.last().capacity)
         }
         println("FERRY essaye sur $tried parties"); assertTrue(tried > 60)
+    }
+
+    /** Chaque moyen de transport special prend du monde, et le depose la ou il change ou arrive. */
+    @Test fun specialsCarry() {
+        val trips = HashMap<Mode, Int>(); val up = HashMap<Mode, Int>(); val off = HashMap<Mode, Int>()
+        for (c in CITIES) for (k in 1L..4) {
+            val s = play(c.id, k, true, 5); val b = Bot(s)
+            fun pick() { if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first()) }
+            pick(); if (s.state.phase == Phase.OVER) continue
+            s.state.run { ports = max(ports, 2); metros = max(metros, 1); cables = max(cables, 1); bullets = max(bullets, 1); airports = max(airports, 2); planes = max(planes, 1) }
+            b.act(); s.events.clear()
+            repeat(60 * 30) { s.step(dt); pick()
+                fun add(m: HashMap<Mode, Int>, line: Int) { m.merge(modeOf(line), 1, Int::plus) }
+                fun by(tram: Int) = s.state.fleet.firstOrNull { it.id == tram }?.line
+                for (e in s.events) when (e) { is Event.Board -> add(up, e.line); is Event.Arrive -> add(trips, e.line); is Event.Change -> by(e.tram)?.let { add(off, it) }; is Event.Delivered -> by(e.tram)?.let { add(off, it) }; else -> Unit }
+                s.events.clear() }
+        }
+        for (m in trips.keys) println("PORTE $m arrets ${trips[m]} montees ${up[m]} descentes ${off[m]}")
+        for (m in listOf(Mode.FERRY, Mode.METRO, Mode.CABLE, Mode.SHINKANSEN, Mode.AVION)) { assertTrue("$m roule a vide", (up[m] ?: 0) * (if (m == Mode.CABLE) 12 else 2) > (trips[m] ?: 0)); assertTrue("$m garde ses voyageurs", (off[m] ?: 0) * 10 > (up[m] ?: 0) * 6) }
+    }
+
+    /** Un bateau se retire ou change d'escale, et rien ne se perd en route. */
+    @Test fun ferryComesBack() {
+        var n = 0
+        for (c in CITIES) for (k in 1L..6) {
+            val s = play(c.id, k, true, 3); if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first())
+            s.line(SEA)?.let { l -> s.close(l) }; s.state.stations.forEach { it.port = false }; val (a, b) = s.shores().firstOrNull() ?: continue
+            s.state.ports = 3; s.addPort(a); s.addPort(b)
+            val third = s.state.stations.firstOrNull { x -> !x.port && s.shores().any { (p, q) -> (p === x || q === x) && (p === a || q === a) } }
+            repeat(300 * (k.toInt() % 3)) { s.step(dt) }
+            if (s.state.phase != Phase.PLAY) continue
+            if (third != null) {
+                n++
+                assertTrue(s.moveBoat(s.state.fleet.first { it.line == SEA }, third)); assertEquals(1, s.portsFree()); assertTrue(third.id in s.line(SEA)!!.stops)
+                repeat(900) { s.step(dt); if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first()); for (t in s.state.fleet) if (t.line == SEA) assertTrue("a terre", s.land.water(s.car(t, 0).first, 12f)) }
+                s.state.stations.firstOrNull { !it.port && s.quay(it) != null && it === a || it === b && !it.port }?.let { if (s.addPort(it)) { s.recallBoat(s.state.fleet.last { t -> t.line == SEA }); assertEquals(2, s.line(SEA)!!.stops.size); assertEquals(1, s.state.fleet.count { t -> t.line == SEA }) } }
+            }
+            s.recallBoat(s.state.fleet.first { it.line == SEA })
+            assertEquals(3, s.portsFree()); assertNull(s.line(SEA)); assertTrue(s.state.fleet.none { it.line == SEA })
+            assertTrue(s.addPort(a)); assertTrue(s.addPort(b)); assertNotNull(s.line(SEA))
+        }
+        println("FERRY repris $n fois"); assertTrue(n > 5)
+    }
+
+    @Test fun canalsJoinTheWaters() {
+        var sas = 0; var through = 0
+        for (c in PORTS) for (k in 1L..3) {
+            val s = Sim.of(Game.PORT, c.id, k); val b = Bot(s); var n = 0
+            assertTrue("${c.name} : de l'eau", s.net.levels.isNotEmpty())
+            while (s.state.phase != Phase.OVER && s.state.day < 5) {
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                s.step(dt); s.events.clear()
+                assertTrue("reserve d'ecluses", s.locksFree() >= 0); assertTrue("reserve de canaux", s.roadsFree() >= 0)
+                val inside = s.state.cars.filter { !it.stopped && it.i + 1 < it.way.size && s.net.lock(it.way[it.i], it.way[it.i + 1]) }.groupBy { Cell.key(it.way[it.i], it.way[it.i + 1]) }
+                for ((_, l) in inside) { through++; assertTrue("${c.name} $k : deux bateaux dans un sas", l.size == 1) }
+                if (n % 200 == 0) for (e in s.state.roads) { val (x, y) = Cell.ends(e); val i = s.net.levels[x]; val j = s.net.levels[y]; if (i != null && j != null && i != j) assertTrue("niveaux sans ecluse", s.net.lock(x, y) || x in s.net.dead || y in s.net.dead) }
+            }
+            sas += s.state.locks.size
+        }
+        println("CANAUX ecluses $sas, passages $through"); assertTrue(sas > 5 && through > 100)
     }
 
     @Test fun highwayIsFasterAndCrossesWater() {
@@ -487,42 +566,6 @@ class CoreTest {
     @Test fun atlas() = File("build/atlas.txt").writeText((CITIES + PORTS).joinToString("\n") { c -> val t = c.terrain(1)
         c.id + "".plus(t.lakes.joinToString("") { l -> "|L" + l.joinToString(" ") { "${it.x},${it.y}" } }) + t.rivers.joinToString("") { r -> "|${r.width}:" + r.pts.joinToString(" ") { "${it.x},${it.y}" } } })
 
-    /** Un navire arrive, la grue le vide, le train emporte ses conteneurs, l'export part a bord. */
-    @Test fun portLife() {
-        val s = Sim.of(Game.PORT, "p_kobe", 3); s.state.nextStation = 1e9f
-        val (dock, one, two) = s.state.stations; assertEquals(Place.QUAI, dock.kind)
-        val l = s.open(dock.id, one.id)!!; assertTrue(s.extend(l, true, two.id))
-        val t = s.state.fleet.single(); assertEquals("une rame comme au metro", 4, t.capacity); assertEquals(0, s.wagonsFree())
-        var lifts = 0; var gone = 0; var last: Ship? = null; var kept = 0
-        repeat(5400) {
-            s.state.time = min(s.state.time, 60f); s.state.stations.forEach { x -> x.overload = 0f }
-            s.step(dt); lifts += s.events.count { it is Event.Lift }
-            assertTrue(s.state.ships.groupBy { it.dock }.all { it.value.size == 1 }); assertTrue(dock.waiting.size <= s.room(dock) + 1); assertTrue(t.riders.size <= 4)
-            val k = s.state.ships.firstOrNull(); if (last != null && k !== last) { gone++; kept += last!!.loaded }; last = k
-            s.events.clear()
-        }
-        assertTrue("levees $lifts", lifts > 12); assertTrue("departs $gone", gone >= 2); assertTrue("exports charges $kept", kept >= 1); assertTrue("livres ${s.state.delivered}", s.state.delivered >= 8)
-        val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); repeat(900) { r.step(dt) }
-        s.state.routes = 1; val a = s.open(one.id, two.id, TRUCKS)!!; assertEquals(3, s.state.fleet.count { it.line == TRUCKS }); assertEquals(2, s.state.fleet.last().capacity); s.close(a)
-        s.state.cranes = 1; assertTrue(s.addCrane(dock)); assertFalse(s.addCrane(one))
-    }
-    /** Dans toutes les villes, les navires gardent leurs distances et chaque port a de quoi jouer. */
-    @Test fun portsAreSafe() {
-        val bad = ArrayList<String>(); var lone = 0
-        for (c in PORTS) for (seed in 1L..3L) {
-            val s = Sim.of(Game.PORT, c.id, seed, free = true); val b = Bot(s); var n = 0
-            if (s.state.stations.any { s.land.water(it.pos, 20f) }) bad += "${c.name} : a l'eau"
-            while (s.state.day < 7) {
-                if (n++ % 45 == 0) b.act(); s.step(dt); s.events.clear()
-                val p = s.state.ships.map { it to s.shipPos(it).first }
-                for ((k, u) in p) for ((o, v) in p) if (k.id < o.id && abs(u.y - v.y) < k.beam + o.beam && abs(u.x - v.x) < k.half + o.half) { bad += "${c.name} $seed : abordage ${k.phase}${k.big} $u ${o.phase}${o.big} $v quais ${s.docks().map { it.pos }}"; s.state.ships.clear() }
-            }
-            if (s.docks().size < 2) { lone++; println("SEUL ${c.name} $seed") }
-        }
-        assertTrue("ports a un seul quai : $lone", lone <= 3)
-        assertTrue(bad.groupingBy { it }.eachCount().toString(), bad.isEmpty())
-    }
-
     /** Partie de la 1.7, avec routes et bus : elle se rouvre, rails seuls. */
     @Test fun oldGamesStillOpen() {
         val s = play("geneve", 3, true, 2); s.state.roadStock = 30; s.state.roads += Cell.key(200, 201); s.state.houses += House(900, 0, 300, 0f)
@@ -549,10 +592,24 @@ class CoreTest {
         // Une fin de journee avec nouveaute, et une ville de routes bien lancee.
         val g = Sim("londres", 4); val h = Bot(g)
         while (g.state.novelty == null) { if (n++ % 45 == 0 || g.state.phase == Phase.CHOICE) h.act(); g.state.stations.forEach { it.overload = 0f }; g.step(dt) }
-        val z = Sim.of(Game.PORT, "p_kobe", 6); val y = Bot(z)
-        while (z.state.day < 6 || z.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || z.state.phase == Phase.CHOICE) y.act(); z.state.stations.forEach { it.overload = 0f }; z.step(dt) }
-        repeat(600) { z.state.stations.forEach { it.overload = 0f }; z.step(dt) }
+        val z = Sim.of(Game.PORT, "p_hambourg", 6); val y = Bot(z)
+        while (z.state.day < 6 || z.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || z.state.phase == Phase.CHOICE) y.act(); z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
+        repeat(600) { z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
         File("build").mkdirs(); File("build/demo5.json").writeText(Json.encodeToString(z.state))
+        // Ponts routiers de toutes sortes : droits, en biais, en coude, avec un carrefour et une maison pres de la rive.
+        val u = Sim("paris", 9, road = true); u.state.run { bridges = 99; roadStock = 900; shops.clear(); houses.clear(); cars.clear() }
+        val r = Sim(u.state); val c0 = r.land.center
+        fun cell(x: Int, y: Int) = Cell.of(V2(c0.x + x * 40f, c0.y + y * 40f))
+        fun way(vararg c: Pair<Int, Int>) { for (i in 1 until c.size) { var a = cell(c[i - 1].first, c[i - 1].second); val b = cell(c[i].first, c[i].second); while (a != b) { val m = Cell.toward(a, b); r.addRoad(a, m); a = m } } }
+        way(-6 to -5, -6 to 5); way(-2 to -5, -2 to 0, 3 to 5); way(4 to -6, 4 to 6); way(4 to 0, 9 to 0); way(-6 to 2, -2 to 2); way(-10 to -4, -10 to 1, -6 to 1)
+        r.state.houses += House(900, 0, cell(-6, -5), 0f); r.state.houses += House(901, 1, cell(-2, -5), 0f)
+        File("build/demo14.json").writeText(Json.encodeToString(r.state))
+        for ((k, id) in listOf("p_rotterdam", "p_panama", "p_goteborg").withIndex()) {
+            val q = Sim.of(Game.PORT, id, 4); val o = Bot(q)
+            while (q.state.day < 3 || q.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || q.state.phase == Phase.CHOICE) o.act(); q.state.shops.forEach { it.overload = 0f }; q.step(dt) }
+            repeat(600) { q.state.shops.forEach { it.overload = 0f }; q.step(dt) }
+            File("build/demo${9 + k}.json").writeText(Json.encodeToString(q.state))
+        }
         val v = Sim("berlin", 7, road = true); val w = Bot(v)
         while (v.state.day < 5 || v.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || v.state.phase == Phase.CHOICE) w.act(); v.state.shops.forEach { it.overload = 0f }; v.step(dt) }
         repeat(600) { v.state.shops.forEach { it.overload = 0f }; v.step(dt) }
@@ -564,6 +621,15 @@ class CoreTest {
         val o = Bot(q); if (q.state.phase == Phase.CHOICE) o.act(); o.act(); repeat(240) { q.state.stations.forEach { it.overload = 0f }; q.step(dt) }
         File("build/demo4.json").writeText(Json.encodeToString(q.state))
         File("build/demo.json").writeText(Json.encodeToString(s.state))
+        // Une ville de montagne et ses tunnels.
+        for ((i, id) in listOf("geneve", "sanfrancisco", "hongkong").withIndex()) {
+            val m = Sim.of(Game.ROAD, id, 5); val j = Bot(m)
+            while (m.state.day < 5 || m.state.phase == Phase.CHOICE) { m.state.tunnels = 12; if (n++ % 45 == 0 || m.state.phase == Phase.CHOICE) j.act(); m.state.shops.forEach { it.overload = 0f }; m.step(dt) }
+            // Quelques percees droites a travers les cretes, pour l'oeil.
+            m.state.tunnels = 30; m.state.bridges = 30; m.state.roadStock = 900
+            for (l in m.land.hills.take(5)) { val o = Cell.of(V2(l.map { it.x }.average().toFloat(), l.map { it.y }.average().toFloat())); val wide = l.maxOf { it.x } - l.minOf { it.x } > l.maxOf { it.y } - l.minOf { it.y }; val d = if (wide) 64 else 1; for (k in -4..3) m.addRoad(o + k * d, o + (k + 1) * d) }
+            File("build/demo${6 + i}.json").writeText(Json.encodeToString(m.state))
+        }
     }
 
     @Test fun saveAndResume() {
@@ -641,24 +707,5 @@ class CoreTest {
             for (i in on.indices) for (j in 0 until i) if (on[i].dist(on[j]) < 13f) close++
         }
         println("rond-point : $done arrivees, $close contacts"); assertEquals(40, done); assertTrue("contacts $close", close < 30)
-    }
-
-    /** Au port, une route et une voie ne se recouvrent jamais, sauf a croiser. */
-    @Test fun roadsAndRailsApart() {
-        var worst = 0f
-        for (seed in 1..12) for (c in cities(Game.PORT).take(3)) {
-            val s = Sim(c.id, seed.toLong(), port = true); s.state.bridges = 99
-            val n = s.state.stations.filter { it.kind != Place.QUAI }.map { it.id } + s.state.stations.filter { it.kind == Place.QUAI }.map { it.id }
-            if (n.size < 3) continue
-            fun put(id: Int, a: Int, b: Int) { s.state.network += Line(id, listOf(a, b), mode = modeOf(id)) }
-            put(0, n[0], n[1]); put(1, n[1], n[2]); put(TRUCKS, n[0], n[1]); put(TRUCKS + 1, n[0], n[2])
-            Sim::class.java.getDeclaredMethod("rebuild").apply { isAccessible = true }.invoke(s)
-            for (r in s.state.network.filter { hauls(it.id) }) for (l in s.state.network.filter { !hauls(it.id) }) for (t in r.tracks) for (o in l.tracks) {
-                var over = 0f; var m = 40f
-                while (m < t.length - 40f) { val p = t.at(m); if (o.dist(p) < 14f) over += 5f; m += 5f }
-                if (over > worst) { worst = over; println("graine $seed ${c.id} : $over") }
-            }
-        }
-        assertTrue("recouvrement de $worst", worst < 75f)
     }
 }
