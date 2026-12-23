@@ -234,6 +234,12 @@ object Kit {
     }
 
     // ================================================================ port et aeroport
+    /** Peniche du jeu de canaux : coque et cale a la couleur de son usine, cabine claire a l'arriere. */
+    val lighter: Mesh.() -> Unit = { hull(13f, 5.2f, -2f, 3.4f, tone(.72f), tone(1f), .5f); box(-4.8f, 6f, -3.2f, 3.2f, 3f, 5.4f, .6f, tone(.82f)); box(-11f, -6.6f, -3f, 3f, 3f, 8.2f, .6f, PAPER); box(-6.7f, -6.4f, -2.2f, 2.2f, 5.4f, 7.4f, 0f, WINDOW) }
+    /** Vantail d'ecluse, sa passerelle, et la maison de l'eclusier. */
+    val leaf: Mesh.() -> Unit = { box(0f, 12.4f, -.9f, .9f, -9f, 3.4f, .3f, own(0x4A4640)); box(0f, 12.4f, -1.5f, 1.5f, 3.4f, 4.1f, .2f, PAPER) }
+    val keeper: Mesh.() -> Unit = { gable(0f, 0f, 7f, 5.4f, 8f, BRICK, CREAM) }
+    val weir: Mesh.() -> Unit = { box(-3.4f, 3.4f, -20.5f, 20.5f, -14f, -4.4f, .6f, STONE); for (i in -2..2) box(-1.6f, 1.6f, i * 8f - 1.6f, i * 8f + 1.6f, -5f, -2.2f, .3f, PAPER) }
     val lighthouse: Mesh.() -> Unit = {
         disc(V2(0f, 0f), 19f, 3f, 5f, STONE, n = 24)
         val red = own(0xC4452F); for (i in 0..4) { lathe(0f, 0f, listOf(9.6f - i * .92f to 3f + i * 9.4f, 8.68f - i * .92f to 3f + (i + 1) * 9.4f), 24) { if (i % 2 == 0) PAPER else red } }

@@ -8,7 +8,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, SLUICE, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, SLUICE, CANAL, BARGE, CABLE, TRUCK, CRANE, CARGO, DEPOT, CROWN }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -17,6 +17,10 @@ fun sign(g: Gift) = when (g) {
     Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
     Gift.CAMION -> Sign.TRUCK; Gift.GRUE -> Sign.CRANE; Gift.CARGO -> Sign.CARGO; Gift.ECLUSE -> Sign.SLUICE
 }
+
+/** Dans le jeu de canaux, les memes ouvrages changent de nature. */
+fun sign(g: Gift, canal: Boolean) = if (!canal) sign(g) else when (g) { Gift.ROUTE -> Sign.CANAL; Gift.AUTOROUTE -> Sign.BRIDGE; else -> sign(g) }
+fun title(g: Gift, canal: Boolean) = if (!canal) g.title else when (g) { Gift.ROUTE -> "Canaux"; Gift.AUTOROUTE -> "Pont-canal"; Gift.ROND -> "Bassin"; Gift.ECLUSE -> "Écluses"; else -> g.title }
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */
 object Picto {
@@ -94,6 +98,9 @@ object Picto {
             Sign.TUNNEL -> { p.moveTo(-12f, 9f); p.quadTo(-8f, -10f, 0f, -10f); p.quadTo(8f, -10f, 12f, 9f); p.close(); p.moveTo(-5.4f, 9f); p.lineTo(-5.4f, 2f); p.arcTo(-5.4f, -3.4f, 5.4f, 7.4f, 180f, 180f, false); p.lineTo(5.4f, 9f); p.close(); box(-.8f, 3f, .8f, 6f, .3f) }
             // Ecluse vue d'en haut : deux quais, deux portes en chevron.
             Sign.SLUICE -> { box(-12f, -10f, 12f, -6.6f, .6f); box(-12f, 6.6f, 12f, 10f, .6f); for (x in floatArrayOf(-6.4f, 3.4f)) { c.drawLine(x, -6f, x + 4.6f, 0f, line); c.drawLine(x, 6f, x + 4.6f, 0f, line) } }
+            // Canal vu d'en haut : deux berges, l'eau entre elles. Peniche : coque pointue et ses cales.
+            Sign.CANAL -> { box(-11f, -10f, 11f, -6.8f, .6f); box(-11f, 6.8f, 11f, 10f, .6f); for (y in floatArrayOf(-2.6f, 2.6f)) { c.drawArc(-10f, y - 2f, -3.3f, y + 2f, 180f, 180f, false, line); c.drawArc(-3.3f, y - 2f, 3.3f, y + 2f, 0f, 180f, false, line); c.drawArc(3.3f, y - 2f, 10f, y + 2f, 180f, 180f, false, line) } }
+            Sign.BARGE -> { p.moveTo(-12f, -5.4f); p.lineTo(4f, -5.4f); p.quadTo(10f, -4.6f, 12.4f, 0f); p.quadTo(10f, 4.6f, 4f, 5.4f); p.lineTo(-12f, 5.4f); p.close(); box(-9.6f, -3f, -5.6f, 3f, .6f); box(-3.4f, -3f, 4.6f, 3f, .6f) }
             // Voiture de face.
             Sign.CAR -> { poly(-6.4f, -8f, 6.4f, -8f, 9f, -1.4f, -9f, -1.4f); poly(-4.6f, -5.8f, 4.6f, -5.8f, 5.9f, -2.2f, -5.9f, -2.2f); box(-10f, -1.4f, 10f, 6.4f, 2f); dot(-6.2f, 2.2f, 1.7f); dot(6.2f, 2.2f, 1.7f); box(-9f, 6.4f, -5f, 9.6f, 1f); box(5f, 6.4f, 9f, 9.6f, 1f) }
             Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }

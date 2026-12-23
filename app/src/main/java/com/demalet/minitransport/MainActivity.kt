@@ -309,20 +309,12 @@ class MainActivity : ComponentActivity() {
         s.state.houses.maxByOrNull { h -> s.state.shops.filter { it.color == h.color }.minOfOrNull { it.pos.dist(h.pos) } ?: 0f }?.let { h -> s.state.shops.firstOrNull { it.color == h.color }?.let { s.addHighway(h.cell, it.cell) } }
     }
 
-    /** Vitrine du port : deux trains, une route, des navires dont le premier est deja a quai. */
+    /** Vitrine des canaux : trois usines, leurs chantiers, des ecluses et un pont-canal. */
     private fun haven(id: String, seed: Long): Sim = Sim.of(Game.PORT, id, seed).also { s ->
-        s.state.run { bridges = 99; lines = 3; trams = 5; wagons = 4; routes = 1; cranes = 1; time = Sim.DAY * 2.2f; day = 6 }
+        s.state.run { roadStock = 900; lockStock = 99; highwayStock = 1; time = Sim.DAY * 2.2f; day = 4 }
         var n = 0
-        while (s.state.stations.size < 7 && n++ < 60) { s.state.nextStation = 0f; s.step(.02f) }
-        val docks = s.docks(); val left = s.state.stations.filter { it.kind != Place.QUAI }.toMutableList()
-        for (d in docks) { var end = d; var l: Line? = null
-            repeat(2) { val b = left.minByOrNull { it.pos.dist(end.pos) } ?: return@repeat; left -= b; if (l == null) l = s.open(end.id, b.id) else s.extend(l!!, true, b.id); end = b }
-            l?.let { x -> s.state.fleet.firstOrNull { it.line == x.id }?.let { s.addWagon(it) } } }
-        val f = s.state.stations.filter { it.kind != Place.QUAI }
-        if (f.size > 1) f.flatMap { a -> f.filter { it.id > a.id }.map { a to it } }.filter { (a, b) -> s.state.network.none { a.id in it.stops && b.id in it.stops } }.minByOrNull { (a, b) -> a.pos.dist(b.pos) }?.let { (a, b) -> s.open(a.id, b.id, TRUCKS) }
-        docks.firstOrNull()?.let { s.addCrane(it); it.nextShip = 0f }
-        n = 0
-        while (s.state.ships.none { it.phase == 1 } && n++ < 2500) { s.state.nextStation = 99f; s.state.time = Sim.DAY * 2.2f; s.state.stations.forEach { it.overload = 0f }; s.step(.02f) }
+        while ((s.state.houses.size < 10 || s.state.shops.size < 3) && n++ < 60) { s.state.nextHouse = 0f; s.step(.02f) }
+        for (h in s.state.houses) s.state.shops.filter { it.color == h.color }.minByOrNull { it.pos.dist(h.pos) }?.let { s.link(h.cell, it.cell, .15f) }
         s.events.clear()
     }
 
@@ -482,7 +474,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val names = listOf("Vers les rails", "Vers les routes", "Vers le port")
-    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.CARGO }
+    private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.BARGE }
     /** Trois etoiles, pleines quand elles sont gagnees. */
     @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) hue(2) else off) }
 
@@ -559,8 +551,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Gifts() {
         val s = game.sim ?: return
-        fun title(g: Gift) = if (g == Gift.POLE && s.state.port) "Entrepôt" else g.title
-        fun face(g: Gift) = if (g == Gift.POLE && s.state.port) Sign.DEPOT else sign(g)
+        fun title(g: Gift) = title(g, s.state.canal)
+        fun face(g: Gift) = sign(g, s.state.canal)
         // Telephone couche : tout tient en hauteur.
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         val big = if (wide) 100.dp else 136.dp
@@ -570,7 +562,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(if (wide) 4.dp else 14.dp))
             val new = s.state.novelty
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                val free = listOf(if (s.state.road) Triple(Sign.ROAD, "+${Sim.ROADS_DAILY}", 0) else Triple(Sign.TRAM, "+1", 0))
+                val free = listOf(if (s.state.canal) Triple(Sign.CANAL, "+${Sim.CANALS_DAILY}", 0) else if (s.state.road) Triple(Sign.ROAD, "+${Sim.ROADS_DAILY}", 0) else Triple(Sign.TRAM, "+1", 0))
                 for ((g, n, i) in free) Row(Modifier.enter(entrance(Conductor.GRID * i + synth.latency)), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(g, 36.dp, Cream); Text(n, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
             }
             if (new != null) {
@@ -594,7 +586,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.ECLUSE) " ×2" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
     }
 

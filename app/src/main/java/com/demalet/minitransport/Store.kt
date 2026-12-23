@@ -43,6 +43,8 @@ class Store(context: Context) {
     }
     // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
     private fun read(k: String): GameState? = p.getString(k, null)?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
+        // Avant la 4.0, le port etait un jeu de trains : ses parties ne se reprennent pas, ses records restent.
+        ?.takeIf { !it.port }
     fun loadFree(city: String, g: Game) = read("free_${key(g)}$city")
     fun load(g: Game) = read("${key(g)}game")
 

@@ -534,6 +534,7 @@ class Sim(val state: GameState) {
     private fun rest(c: Car, t: Float) { c.stopped = true; c.to = -1; c.loaded = false; c.timer = t }
 
     private var watch = 0f
+    private val sluiced = HashMap<Int, Int>()
     private fun traffic(dt: Float) {
         // Un carrefour defait rend son rond-point ou son feu.
         state.rounds.removeAll { !net.meets(it) }; state.lights.removeAll { !net.meets(it) }
@@ -558,6 +559,8 @@ class Sim(val state: GameState) {
                     .forEach { if (send(it, house(it.home)!!.cell, s.cell)) it.to = s.id }
             }
         }
+        if (state.locks.isNotEmpty()) for (c in state.cars) { val k = if (c.stopped || c.i + 1 >= c.way.size || !net.lock(c.way[c.i], c.way[c.i + 1])) 0 else Cell.key(c.way[c.i], c.way[c.i + 1])
+            if (k == 0) sluiced.remove(c.id) else if (sluiced.put(c.id, k) != k) events += Event.Sluice(Cell.pos(c.way[c.i]).x, (net.levels[c.way[c.i]] ?: 0) < (net.levels[c.way[c.i + 1]] ?: 0)) }
         net.flow(state.cars, dt, arrive = { if (it.to < 0) rest(it, .8f) else { it.timer = .5f } }, lost = { rest(it, 1.5f) })
     }
 

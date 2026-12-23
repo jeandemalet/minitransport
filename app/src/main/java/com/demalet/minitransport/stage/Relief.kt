@@ -87,6 +87,9 @@ class Relief(private val t: Terrain, seed: Long) {
     fun dry(p: V2) = read(near, p.x, p.y)
     fun strand(p: V2) = read(sand, p.x, p.y)
 
+    /** Troncon a creuser, et demi-largeur de son eau. */
+    class Trench(val a: V2, val b: V2, val half: Float)
+
     /** Une nappe de terrain et son eau. hole : partie deja couverte par une nappe plus fine. */
     inner class Patch(private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float, private val g: Float, private val hole: FloatArray? = null, private val cuts: List<Mouth> = emptyList()) {
         private val w = ((x1 - x0) / g).roundToInt(); private val h = ((z1 - z0) / g).roundToInt(); private val total = (w + 1) * (h + 1)
@@ -103,7 +106,16 @@ class Relief(private val t: Terrain, seed: Long) {
                 val m = (EDGE - d[k]).coerceIn(-g * .48f, g * .48f); px[k] += gx / l * m; pz[k] += gz / l * m; still[k] = false }
             rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } }
         }
-        val land: Mesh.() -> Unit = {
+        val land: Mesh.() -> Unit get() = shape(y)
+        /** Le meme terrain, creuse le long des canaux. */
+        fun dig(l: List<Trench>): Mesh.() -> Unit = {
+            val low = y.copyOf()
+            for (t in l) { val m = t.half + 5f
+                for (j in max(0, ((min(t.a.y, t.b.y) - m - z0) / g).toInt() - 1)..min(h, ((max(t.a.y, t.b.y) + m - z0) / g).toInt() + 2)) for (i in max(0, ((min(t.a.x, t.b.x) - m - x0) / g).toInt() - 1)..min(w, ((max(t.a.x, t.b.x) + m - x0) / g).toInt() + 2)) {
+                    val k = j * (w + 1) + i; if (used[k] && distToSegment(V2(px[k], pz[k]), t.a, t.b) < m) low[k] = min(low[k], lift(px[k], pz[k]) - 11f) } }
+            shape(low)()
+        }
+        private fun shape(y: FloatArray): Mesh.() -> Unit = {
             val at = IntArray(total) { -1 }
             for (j in 0..h) for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue
                 fun near(q: Int, inside: Boolean) = if (inside && used[q]) q else k

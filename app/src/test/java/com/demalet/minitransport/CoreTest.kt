@@ -638,9 +638,9 @@ class CoreTest {
         // Une fin de journee avec nouveaute, et une ville de routes bien lancee.
         val g = Sim("londres", 4); val h = Bot(g)
         while (g.state.novelty == null) { if (n++ % 45 == 0 || g.state.phase == Phase.CHOICE) h.act(); g.state.stations.forEach { it.overload = 0f }; g.step(dt) }
-        val z = Sim.of(Game.PORT, "p_kobe", 6); val y = Bot(z)
-        while (z.state.day < 6 || z.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || z.state.phase == Phase.CHOICE) y.act(); z.state.stations.forEach { it.overload = 0f }; z.step(dt) }
-        repeat(600) { z.state.stations.forEach { it.overload = 0f }; z.step(dt) }
+        val z = Sim.of(Game.PORT, "p_hambourg", 6); val y = Bot(z)
+        while (z.state.day < 6 || z.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || z.state.phase == Phase.CHOICE) y.act(); z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
+        repeat(600) { z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
         File("build").mkdirs(); File("build/demo5.json").writeText(Json.encodeToString(z.state))
         val v = Sim("berlin", 7, road = true); val w = Bot(v)
         while (v.state.day < 5 || v.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || v.state.phase == Phase.CHOICE) w.act(); v.state.shops.forEach { it.overload = 0f }; v.step(dt) }

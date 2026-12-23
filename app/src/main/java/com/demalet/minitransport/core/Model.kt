@@ -178,6 +178,8 @@ sealed interface Event {
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event
     data class Refused(val why: String) : Event
+    /** Un bateau entre dans une ecluse. */
+    data class Sluice(val x: Float, val up: Boolean) : Event
     data class Alarm(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event

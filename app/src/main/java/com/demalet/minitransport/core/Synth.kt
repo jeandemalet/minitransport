@@ -260,6 +260,8 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.CORDE, tone(3), .18f)
                 synth.play(Timbre.CORDE, tone(0), .18f, delay = .09f)
             }
+            // Les portes, puis l'eau qui monte ou descend.
+            is Event.Sluice -> { val d = grid(GRID / 2); synth.play(Timbre.BOIS, tone(0) - 5, .07f, pan(e.x), d); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(if (e.up) i else 2 - i), .055f, pan(e.x), d + (i + 1) * GRID / 2); return d }
             is Event.Refused -> {
                 synth.play(Timbre.BOIS, 46f, .24f)
                 synth.play(Timbre.BOIS, 45f, .24f, delay = .1f)
