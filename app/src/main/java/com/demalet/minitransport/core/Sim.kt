@@ -123,7 +123,33 @@ class Sim(val state: GameState) {
             val q = snap(V2(land.center.x + (rng.nextFloat() * 2 - 1) * 800f * r, land.center.y + (rng.nextFloat() * 2 - 1) * 420f * r))
             if (free(q)) { spots += q; if (spots.size == 2) break }
         }
-        spots.maxByOrNull { q -> state.stations.filter { it.kind == kind }.minOfOrNull { it.pos.dist(q) } ?: 0f }?.let { addStation(kind, it) }
+        spots.sortedByDescending { q -> state.stations.filter { it.kind == kind }.minOfOrNull { it.pos.dist(q) } ?: 0f }.firstOrNull { settle(kind, it) }
+    }
+    /** Lignes dont la voie passe sous ce point, avec le troncon. */
+    private fun under(q: V2) = state.network.filter { laid(it.id) && !hangs(it.id) }.mapNotNull { l -> l.tracks.indices.minByOrNull { l.tracks[it].dist(q) }?.takeIf { l.tracks[it].dist(q) < TOUCH }?.let { l to it } }
+    /** Ligne que le joueur tient en main : aucune station ne vient s'y glisser. */
+    var gripped = -1
+    /**
+     * Une station qui nait sur une voie en devient un arret : la ligne s'y arrete aussitot, sans quoi la foule monterait sous des rames
+     * qui passent. Faux si une ligne ne peut pas la prendre (plus de pont, shinkansen complet) : la ville pousse alors ailleurs.
+     */
+    internal fun settle(kind: Place, q: V2): Boolean {
+        if (under(q).isEmpty()) { addStation(kind, q); return true }
+        val was = state.network.map { Triple(it, it.stops, it.loop) }; val before = bridgesUsed(); val s = Station(state.nextId, kind, q.x, q.y, state.time); val joined = LinkedHashSet<Line>()
+        state.stations += s
+        // Une voie deviee par l'arret nouveau peut a son tour passer dessous.
+        var ok = true; var n = 0
+        while (ok && n++ < 4) { val on = under(q).filter { (l, _) -> s.id !in l.stops }; if (on.isEmpty()) break
+            for ((l, i) in on) { val a = l.stops[i]; val b = l.stops[(i + 1) % l.stops.size]
+                if (l.id == gripped || l.stops.size >= most(l) || !fits(l.id, a, s.id) || !fits(l.id, s.id, b)) { ok = false; break }
+                l.stops = l.stops.toMutableList().apply { add(i + 1, s.id) }; joined += l }
+            rebuild() }
+        if (ok) ok = under(q).all { (l, _) -> s.id in l.stops } && (bridgesUsed() <= state.bridges || bridgesUsed() <= before)
+        state.stations -= s
+        if (!ok) { for ((l, stops, loop) in was) { l.stops = stops; l.loop = loop }; rebuild(); return false }
+        addStation(kind, q); rebuild(); prune()
+        for (l in joined) events += Event.Linked(l.id, l.stops.size, l.loop)
+        return true
     }
     /** Forme courante la plus en retard sur sa part, avec du hasard : jamais une serie de six ronds pour un seul losange. */
     private fun common(): Place {
@@ -1094,6 +1120,8 @@ class Sim(val state: GameState) {
                     bend(arriving, out) + 4f * port(from)[out] + 4f * port(to)[back] +
                         // La droite de la station est reservee aux voyageurs qui attendent.
                         (if (out == 0) 1.3f else 0f) + (if (back == 0) 1.3f else 0f) +
+                        // Ni sous une station que cette voie ne dessert pas : on la croirait reliee.
+                        5f * state.stations.count { x -> x.id != from && x.id != to && (1 until q.size).any { distToSegment(x.pos, q[it - 1], q[it]) < TOUCH } } +
                         .7f * (q.size - 2) + beds.sumOf { (o, r) -> (rubs(q, o, if (r != road) 22f else if (road) 24f else 10f) * if (r != road) .09f else .02f).toDouble() }.toFloat()
                 }.value
                 if (known == null) {
@@ -1214,9 +1242,9 @@ class Sim(val state: GameState) {
         return l
     }
 
+    private fun most(l: Line) = when (l.mode) { Mode.SHINKANSEN -> BULLET_STOPS; Mode.CABLE -> 2; Mode.CAMION -> 4; else -> 99 }
     private fun full(l: Line): Boolean {
-        val most = when (l.mode) { Mode.SHINKANSEN -> BULLET_STOPS; Mode.CABLE -> 2; Mode.CAMION -> 4; else -> return false }
-        if (l.stops.size < most) return false
+        if (l.stops.size < most(l)) return false
         refuse(when (l.mode) { Mode.SHINKANSEN -> "Shinkansen : quatre gares au plus"; Mode.CAMION -> "Camion : quatre arrêts au plus"; else -> "Téléphérique : deux stations" })
         return true
     }
@@ -1338,6 +1366,9 @@ class Sim(val state: GameState) {
         return p.at(s) to p.dir(0f)
     }
 
+    /** Cap du prochain depart d'un bateau a quai : il vire avant de larguer, jamais en marche arriere au large. */
+    fun bow(t: Tram): V2? = line(t.line)?.takeIf { t.stopped }?.let { l -> trackBetween(l, t.from, next(t, l, t.from))?.dir(0f) }
+
     /** Poignee au bout d'une ligne : on la tire pour prolonger ou raccourcir. */
     fun handle(l: Line, end: Boolean): V2? = l.grips.getOrNull(if (end) 1 else 0)
 
@@ -1375,6 +1406,8 @@ class Sim(val state: GameState) {
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val BULLET_STOPS = 4
+        /** Sous cette distance, une voie passe sous la station. */
+        const val TOUCH = 26f
         const val BULLET_MIN = 280f
         const val CABLE_MAX = 420f
         /** Voyageurs transportes pour ouvrir l'aeroport, et distance minimale entre deux aeroports. */

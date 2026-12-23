@@ -178,6 +178,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (drag != null || gesture != null || homing) stirred = clock
         if (!covered && speed > 0) {
             acc += dt * if (speed == 2) 2.2f else 1f
+            s.gripped = when (val d = drag) { is Drag.Seg -> d.line; is Drag.End -> d.line; is Drag.Rope -> d.line; else -> -1 }
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
         if (demo) { canvas = c; showcase(s, dt); return }
@@ -285,7 +286,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Cap d'un avion ou d'un bateau, tenu ici : le plan et la maquette lisent le meme.
             if (flies(t.line) || t.line == SEA) {
                 val held = (drag as? Drag.Plane)?.id == t.id && moved
-                val d = if (held) (cam.world(heldX, heldY) - s.station(t.from).pos).unit() else if (flies(t.line)) plane(s, t).second else carAt(s, t, 0).second
+                val d = if (held) (cam.world(heldX, heldY) - s.station(t.from).pos).unit() else if (flies(t.line)) plane(s, t).second else s.bow(t) ?: carAt(s, t, 0).second
                 val goal = cam.turn(d).let { atan2(it.y, it.x) }; val now = turns[t.id] ?: goal
                 val gap = (goal - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()
                 // Un bateau vire lentement. En vol, un avion suit son trace ; au sol, il fait demi-tour sans se presser.

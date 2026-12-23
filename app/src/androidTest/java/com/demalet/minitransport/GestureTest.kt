@@ -406,7 +406,21 @@ class GestureTest {
                 last[t.id]?.let { (q, e) -> val m = p - q; if (m.len > .6f && (m.x * d.x + m.y * d.y) / m.len < .3f) bad += "recule ${"%.1f".format(m.len)} arret=${t.stopped} s=${t.s.toInt()}"
                     if (d.x * e.x + d.y * e.y < .5f && m.len > .6f) bad += "tourne d'un coup s=${t.s.toInt()}" }
                 last[t.id] = p to d } } }
-        assertTrue("vole", flown > 100); assertTrue(bad.size.toString() + bad.take(12), bad.size < 3)
+        assertTrue("vole $flown/$k", flown > k / 4); assertTrue(bad.size.toString() + bad.take(12), bad.size < 3)
+    }
+
+    /** Le ferry avance dans le sens de sa proue : il fait demi-tour a quai, pas en marche arriere au milieu de l'eau. */
+    @Test fun ferries() = scene { act ->
+        ui(act) { a -> a.game.start(Sim("budapest", 5).apply { state.ports = 3; state.nextStation = 1e9f }) }
+        Thread.sleep(5000)
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 2; val s = v.sim!!; val (p, q) = s.shores().first(); s.addPort(p); s.addPort(q) }
+        val bad = ArrayList<String>(); var far = 0f; var back = 0f; var last: V2? = null; var k = 0; val end = SystemClock.uptimeMillis() + 120_000; var legs = 0; var from = -1
+        while (SystemClock.uptimeMillis() < end && legs < 5) { Thread.sleep(16); k++
+            ui(act) { a -> val v = a.game; val s = v.sim!!; s.state.stations.forEach { it.overload = 0f }; val t = s.state.fleet.first { it.line == SEA }; if (t.from != from) { from = t.from; legs++ }
+                val p = v.cam.turn(v.carAt(s, t, 0).first); val w = v.turns[t.id] ?: return@ui; val d = V2(kotlin.math.cos(w), kotlin.math.sin(w))
+                last?.let { q -> val m = p - q; if (m.len > .2f && legs > 1 && !t.stopped) { far += m.len; if (m.x * d.x + m.y * d.y < 0f) { back += m.len; bad += "s=${t.s.toInt()}/${t.path?.length?.toInt()} de ${m.len.toInt()} arret=${t.stopped} k=$k" } } }
+                last = p } }
+        assertTrue("trajet $far $legs/$k", far > 200f); assertTrue("recule de ${back.toInt()} sur ${far.toInt()} ${bad.take(20)}", back < far * .02f)
     }
 
     /** Tourner le telephone en plein geste, carte deplacee et agrandie : la ville revient entiere, et rien ne reste en main. */

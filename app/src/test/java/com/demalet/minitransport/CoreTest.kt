@@ -804,6 +804,48 @@ class CoreTest {
             var s = 4f; while (s < v.way.length) { assertTrue("pente", kotlin.math.abs(v.y(s) - v.y(s - 4f)) < 3.4f); s += 4f } }
         assertTrue("parapets ouverts", a.open.any { l -> l.any { it } })
     }
+    /** Aucun bateau ne traverse une pile ni une voute : coque et cabine passent sous chaque pont, dans toutes les villes a fleuve. */
+    @Test fun boatsPassUnderBridges() {
+        var seen = 0; var wide = 0; val bad = ArrayList<String>()
+        for (c in CITIES) for (seed in 1L..3L) {
+            val s = Sim(c.id, seed); val land = s.land; val boats = Cruise(land, s.state.layout).boats; if (boats.isEmpty()) continue
+            val lanes = boats.map { com.demalet.minitransport.stage.Lane(it.way, it.half) }; val r = kotlin.random.Random(seed)
+            fun dry(): V2 { while (true) { val p = V2(250f + r.nextFloat() * 1100f, 130f + r.nextFloat() * 640f); if (!land.water(p, 34f)) return p } }
+            val parts = List(14) { com.demalet.minitransport.stage.Decks.Part(com.demalet.minitransport.stage.Span(elbow(dry(), dry()), land), if (it % 5 == 0) 15f else 10.5f) }
+            val k = com.demalet.minitransport.stage.Decks(parts, land, lanes)
+            for (b in boats) { val z = if (b.kind == 0) 1.1f else 1.25f
+                // Cotes de Kit.barge et Kit.launch : coque, puis cabine.
+                val hull = if (b.kind == 0) listOf(Triple(27f, 6.6f, 3f), Triple(23f, 4f, 8.4f)) else listOf(Triple(13f, 4.6f, 2.4f), Triple(6f, 2.8f, 6.4f))
+                val l = b.way.length; var q = 0f
+                while (q < l) { val p = b.way.at(q); val d = (b.way.at(min(l, q + 16f)) - b.way.at(max(0f, q - 16f))).unit()
+                    for ((x, w, top) in hull) for (u in listOf(-1f, -.5f, 0f, .5f, 1f)) for (v in listOf(-1f, 0f, 1f)) { val e = p + d * (x * u * z * (if (v != 0f && u > .6f) .7f else 1f)) + d.perp() * (w * v * z)
+                        for (o in parts) { val (y, m) = o.span.near(e); if (m > o.half || y < 1f) continue; seen++; val s0 = foot(o.span, e); if (s0 < top * z - 4.1f) bad += "${c.id}/$seed bateau ${b.kind} voute=${"%.1f".format(s0)} tablier=${"%.1f".format(y)} haut=${"%.1f".format(top * z - 4.6f)} en ${p.x.toInt()},${p.y.toInt()} voie=${o.span.leaps.map { listOf(it.a.toInt(), it.b.toInt(), it.lo.toInt(), it.hi.toInt()) }} l=${o.span.way.length.toInt()} s=${where(o.span, e).toInt()} m=${m.toInt()}" } }
+                    q += 5f } }
+            wide += k.joints.count { !it.pile }
+        }
+        println("PASSAGES $seen joints sans pile $wide mauvais ${bad.size} ${bad.distinct().shuffled().take(10)}")
+        assertTrue("essai vide", seen > 2000); assertTrue("${bad.size} chocs", bad.size < seen / 5000)
+    }
+    private fun elbow(a: V2, b: V2): Track { val d = b - a; val m = min(abs(d.x), abs(d.y)); return Track(rounded(listOf(a, a + V2(m * sign(d.x), m * sign(d.y)), b), false, 40f)) }
+    private fun foot(v: com.demalet.minitransport.stage.Span, p: V2) = v.foot(where(v, p))
+    private fun where(v: com.demalet.minitransport.stage.Span, p: V2): Float { var best = 1e9f; var s = 0f; var q = 0f; while (q < v.way.length) { val e = v.way.at(q).dist(p); if (e < best) { best = e; s = q }; q += 1f }; return s }
+    /** Une station qui nait sur une voie en devient un arret, ou nait ailleurs : jamais une station que les rames traversent sans s'arreter. */
+    @Test fun stationBornOnTheTrack() {
+        fun city() = Sim("paris", 7).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 400f, 200f, 0f), Station(901, Place.CARRE, 800f, 200f, 0f), Station(902, Place.TRIANGLE, 400f, 480f, 0f)); state.lines = 3; state.bridges = 9; state.trams = 3; state.nextStation = 1e9f }
+        val s = city(); val l = s.open(900, 901)!!; val m = s.open(902, 900)!!; val q = V2(600f, 200f); assertTrue(l.tracks[0].dist(q) < 5f)
+        assertTrue(s.settle(Place.TRIANGLE, q)); val x = s.state.stations.last(); assertEquals(listOf(900, x.id, 901), l.stops); assertEquals(listOf(902, 900), m.stops)
+        assertTrue("on l'annonce", s.events.any { it is Event.Linked && it.line == l.id && it.count == 3 }); assertEquals(1, s.state.stations.count { it.id == x.id })
+        repeat(2400) { s.step(1 / 60f) }; assertTrue("une rame s'y arrete", s.state.fleet.any { it.line == l.id }); assertTrue(s.state.stations.none { it.overload > .9f })
+        // Plus de pont, ligne en main, shinkansen complet : la ville pousse ailleurs, rien ne bouge.
+        val h = city(); val k = h.open(900, 901)!!; h.gripped = k.id; assertFalse(h.settle(Place.ROND, q)); assertEquals(listOf(900, 901), k.stops); assertEquals(3, h.state.stations.size)
+        h.gripped = -1; h.state.bullets = 1; h.close(k); val b = h.open(900, 901, BULLET)!!; assertFalse("gares trop proches", h.settle(Place.ROND, q)); assertEquals(listOf(900, 901), b.stops)
+        // Partie entiere : a chaque naissance, toute voie qui passe sous une station la dessert.
+        var all = 0; for (c in listOf("paris", "londres", "berlin")) { val v = Sim(c, 11); v.state.lines = 5; v.state.bridges = 40; v.state.trams = 9; var n = 0; var born = 0
+            repeat(60 * 420) { v.step(1 / 60f); v.state.stations.forEach { it.overload = 0f }; if (v.state.phase == Phase.CHOICE) v.choose(v.state.gifts.first())
+                val known = v.state.stations.size; if (known != n) { val fresh = v.state.stations.last(); if (n > 0) { for (o in v.state.network) if (o.tracks.any { it.dist(fresh.pos) < 26f }) { born++; assertTrue("$c ${fresh.id}", fresh.id in o.stops) } }; n = known
+                    if (v.lineFree() != null && known >= 3) v.state.stations.takeLast(3).let { (p, r, _) -> v.open(p.id, r.id) } else v.state.network.randomOrNull(kotlin.random.Random(n))?.let { o -> v.state.stations.lastOrNull { it.id !in o.stops }?.let { v.extend(o, true, it.id) } } } }
+            all += born; println("NAISSANCES $c stations=$n sur une voie=$born") }; assertTrue("essai vide", all > 2)
+    }
     @Test fun tiltedCamera() {
         for (tilt in listOf(0f, .3f, Camera.TILT, Camera.MOST)) for (up in listOf(false, true)) for (yaw in listOf(0f, .5f, -2.4f)) for (hills in listOf(false, true)) {
             val c = Camera(); c.w = if (up) 1080f else 2340f; c.h = if (up) 2340f else 1080f; c.scale = 1.1f; c.tilt = tilt; c.upright = up; c.yaw = yaw; if (hills) c.rise = { p -> 12f * kotlin.math.sin(p.x / 130f) * kotlin.math.cos(p.y / 150f) }
