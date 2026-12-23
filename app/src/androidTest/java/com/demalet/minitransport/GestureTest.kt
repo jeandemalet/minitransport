@@ -182,6 +182,35 @@ class GestureTest {
         Thread.sleep(1500)
     }
 
+    /** Metro, telepherique et ferry : le vehicule tire dans la barre rentre en reserve. */
+    @Test fun takenBack() {
+        scene { act ->
+            ui(act) { a ->
+                val s = (1L..60).map { Sim("londres", it) }.first { s -> s.state.stations += listOf(Station(900, Place.LOSANGE, 300f, 440f, 0f), Station(901, Place.ETOILE, 1300f, 640f, 0f), Station(902, Place.CROIX, 1000f, 600f, 0f), Station(903, Place.CROIX, 520f, 440f, 0f)); s.shores().isNotEmpty() }
+                s.state.metros = 1; s.state.cables = 1; s.state.ports = 2; s.state.bridges = 9; s.state.nextStation = 1e9f; s.state.time = Sim.DAY * 9; s.state.day = 9
+                s.open(900, 903, TRAMS); s.open(901, 902, BULLET + 1)
+                val (p, q) = s.shores().first(); s.addPort(p); s.addPort(q)
+                a.game.start(s)
+            }
+            Thread.sleep(9000)
+            for (kind in listOf(SEA, BULLET + 1, TRAMS)) {
+                ui(act) { a -> a.game.covered = false; a.game.speed = 1 }
+                // Attend qu'il soit en route, loin des stations.
+                var done = false; var n = 0
+                while (!done && n++ < 80) { Thread.sleep(100); ui(act) { a ->
+                    val v = a.game; val s = v.sim!!
+                    val t = s.state.fleet.firstOrNull { it.line == kind && !it.stopped && s.car(it, 0).first.let { p -> s.state.stations.all { x -> x.pos.dist(p) > 70f } } } ?: return@ui
+                    v.speed = 0; val p = s.car(t, 0).first
+                    val to = chip(v, if (kind == SEA) Gift.FERRY else null)
+                    stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(p) to v.cam.sy(p), to)); done = true
+                    assertNull("rentre en reserve : $kind", s.line(kind)); assertTrue(s.state.fleet.none { it.line == kind })
+                    if (kind == SEA) assertEquals(2, s.portsFree())
+                } }
+                assertTrue("jamais en route : $kind", done)
+            }
+        }
+    }
+
     /** Jeu de routes : tracer, gommer, autoroute, rond-point et feu ; la voiture part et revient. */
     /** Port : tracer une voie, poser une seconde grue, ouvrir une route de camions. */
     @Test fun harbour() = scene { act ->

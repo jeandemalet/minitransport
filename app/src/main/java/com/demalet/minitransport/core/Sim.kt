@@ -10,9 +10,12 @@ class Sim(val state: GameState) {
     val rank = cities(state.game).indexOf(city) / (CITIES.size - 1f)
     /** La marche est haute entre la premiere ville et la deuxieme, puis la pente s'adoucit. */
     private val hard = rank.pow(.6f)
-    val land = city.terrain(state.layout, if (state.road && rank > .1f) 1 + (rank * 2.4f).toInt() else 0)
+    val peaks = if (state.road && state.peaks) PEAKS[state.city] ?: 0 else 0
+    val land = city.terrain(state.layout, if (state.road && !state.peaks && rank > .1f) 1 + (rank * 2.4f).toInt() else 0, peaks)
     val events = ArrayList<Event>()
     private var cost: Map<Int, FloatArray> = emptyMap()
+    // Les jours ont rallonge : une partie reprise garde son heure.
+    init { if (state.pace != DAY) { state.time *= DAY / state.pace; state.pace = DAY } }
     // Parties d'avant la 1.8 : routes et bus melaient les deux jeux, le reseau ferre continue sans eux.
     init {
         if (!state.road) state.run {
@@ -39,13 +42,13 @@ class Sim(val state: GameState) {
         state.ships.forEach(::course)
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road, port = port)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road, port = port, peaks = true, pace = DAY)) {
         state.bridges = city.bridges
         if (road) {
             state.roadStock = ROADS_START
             // La premiere ville laisse un pont d'avance.
             if (rank == 0f) state.bridges++
-            if (land.hills.isNotEmpty()) state.tunnels = 1
+            state.tunnels = peaks
             if (free) state.run { bridges = 99; roadStock = 900; highwayStock = 12; roundStock = 20; lightStock = 20; tunnels = 99 }
             // Un batiment, deux maisons : la premiere route se devine.
             var n = 0; while (state.shops.isEmpty() && n++ < 40) buildShop(0)
@@ -310,10 +313,22 @@ class Sim(val state: GameState) {
         val before = bridgesUsed(); val dug = net.tunnels
         for (k in gone) Cell.ends(k).let { (x, y) -> net.drop(x, y) }
         net.add(a, b)
-        val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible" else null
+        val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible"
+            else if (idle(a, b)) "Une route mène à un bâtiment" else null
         if (why != null) { net.drop(a, b); restore(gone); refuse(why); return false }
         if (gone.isNotEmpty()) swaps[Cell.key(a, b)] = gone
         return true
+    }
+    /** Route qui ne relie que des maisons : ni batiment au bout, ni bout encore libre. */
+    private fun idle(a: Int, b: Int): Boolean {
+        val homes = state.houses.mapTo(HashSet()) { it.cell }; val seen = hashSetOf(a, b); val todo = arrayListOf(a, b); var n = 0
+        while (todo.isNotEmpty()) {
+            val c = todo.removeAt(todo.size - 1)
+            if (c in net.dead) { if (c !in homes) return false; n++; continue }
+            val near = net.around(c); if (near.size < 2) return false
+            for (x in near) if (seen.add(x)) todo += x
+        }
+        return n > 1
     }
     private fun restore(l: List<Int>) { for (k in l) Cell.ends(k).let { (x, y) -> if (!net.has(x, y)) net.add(x, y) } }
     /** Revient sur un troncon qu'on vient de poser : ce qu'il remplacait reapparait. */
@@ -535,6 +550,8 @@ class Sim(val state: GameState) {
 
     private fun roadNight() {
         state.roadStock += ROADS_DAILY
+        // En montagne, un tunnel de plus un soir sur deux.
+        if (peaks > 1 && state.day % 2 == 1) state.tunnels++
         val pool = mutableListOf(Gift.ROUTE, Gift.FEU, Gift.ROND)
         if (land.rivers.isNotEmpty() || land.lakes.isNotEmpty()) pool += Gift.PONT
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
@@ -563,21 +580,21 @@ class Sim(val state: GameState) {
         // Un seul moyen de transport nouveau a la fois, offert en plus du choix.
         state.novelty = when {
             // Le ferry attend que deux stations bordent la meme eau.
-            state.ports == 0 && state.day >= 2 && shores().isNotEmpty() -> Gift.FERRY
-            state.metros == 0 && state.day >= 3 -> Gift.METRO
-            state.cables == 0 && state.day >= 4 -> Gift.CABLE
-            state.bullets == 0 && state.day >= 6 -> Gift.SHINKANSEN
+            state.ports == 0 && state.day >= 3 && shores().isNotEmpty() -> Gift.FERRY
+            state.metros == 0 && state.day >= 4 -> Gift.METRO
+            state.cables == 0 && state.day >= 6 -> Gift.CABLE
+            state.bullets == 0 && state.day >= 8 -> Gift.SHINKANSEN
             else -> null
         }
         state.novelty?.let(::give)
         // Le materiel s'ouvre peu a peu : lignes, trams et ponts d'abord, wagons au deuxieme soir, poles au quatrieme.
         val pool = mutableListOf(Gift.PONT, Gift.TRAM, Gift.WAGON)
         if (state.day >= 4) pool += Gift.POLE
-        if (state.day >= 7 && state.metros == 1) pool += Gift.METRO
-        if (state.day >= 7 && state.cables == 1) pool += Gift.CABLE
+        if (state.day >= 8 && state.metros == 1) pool += Gift.METRO
+        if (state.day >= 10 && state.cables == 1) pool += Gift.CABLE
         if (state.airports in 2..4) pool += Gift.TERMINAL
         if (state.airports > 0 && state.planes < FLIGHTS.size) pool += Gift.AVION
-        if (state.day >= 5 && state.ports in 2..3) pool += Gift.FERRY
+        if (state.day >= 7 && state.ports in 2..3) pool += Gift.FERRY
         val first = if (state.lines < TRAMS && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
             // La premiere fois qu'un materiel existe, il est propose.
             else if (state.day == 3 && state.wagons <= 1) Gift.WAGON
@@ -617,7 +634,7 @@ class Sim(val state: GameState) {
         Gift.AUTOROUTE -> state.highwayStock++
         Gift.ROND -> state.roundStock++
         Gift.FEU -> state.lightStock += 2
-        Gift.TUNNEL -> state.tunnels++
+        Gift.TUNNEL -> state.tunnels += if (peaks > 1) 2 else 1
     }
 
     private fun arrived() {
@@ -703,6 +720,41 @@ class Sim(val state: GameState) {
         return true
     }
 
+    /** Retire un bateau et l'escale la plus proche ; des deux dernieres, il ne reste rien. Tout revient en reserve. */
+    fun recallBoat(t: Tram) {
+        val l = line(SEA) ?: return
+        val s = closest(t)
+        recall(t)
+        if (l.stops.size <= 2) {
+            state.fleet.filter { it.line == SEA }.forEach(::recall)
+            state.stations.forEach { it.port = false }
+            state.network -= l
+        } else { s.port = false; l.stops -= s.id; astray(s) }
+        rebuild()
+        events += Event.Unlinked
+    }
+    /** Deplace l'escale la plus proche du bateau vers une autre station de la meme eau. */
+    fun moveBoat(t: Tram, to: Station): Boolean {
+        val l = line(SEA) ?: return false; val s = closest(t)
+        if (to.port) return false
+        val q = quay(to) ?: run { refuse("Ferry : trop loin de la rive"); return false }
+        if (l.stops.any { it != s.id && sea.basin(quay(station(it))!!) != sea.basin(q) }) { refuse("Ferry : aucune voie d'eau"); return false }
+        s.port = false; to.port = true
+        l.stops = l.stops.map { if (it == s.id) to.id else it }
+        astray(s); rebuild()
+        return true
+    }
+    /** Les bateaux qui desservaient l'escale retiree rejoignent la plus proche des autres, sans traverser la terre. */
+    private fun astray(s: Station) {
+        val l = line(SEA)!!
+        for (t in state.fleet) if (t.line == SEA && (t.from == s.id || t.to == s.id)) {
+            // Ceux qui sont a bord y restent, sauf s'ils y arrivent.
+            t.from = l.stops.minBy { station(it).pos.dist(s.pos) }; t.to = next(t, l, t.from)
+            t.stopped = true; t.s = 0f; t.v = 0f; t.timer = .6f; t.idle = 0f; t.trail.clear()
+            rebuild(); restorePath(t)
+        }
+    }
+
     /** Grand arc entre deux aeroports. */
     private fun flight(a: V2, b: V2): Track {
         val n = (b - a).perp() * (if (a.x + a.y * .01f < b.x + b.y * .01f) .14f else -.14f)
@@ -784,7 +836,7 @@ class Sim(val state: GameState) {
             return true
         }
         // Il change si c'est plus court ailleurs, ou si cette ligne ne mene plus chez lui.
-        val change = t.riders.indexOfFirst { val c = stay(l, s.id, next, it); c >= INF || best(s.id, it) + CHANGE < c - .01f }
+        val change = t.riders.indexOfFirst { val c = stay(l, s.id, next, it); c >= INF || best(s.id, it) + CHANGE < c - .01f - ease(l, s.id, next) }
         if (change >= 0) {
             val k = t.riders.removeAt(change)
             s.waiting += k
@@ -792,7 +844,7 @@ class Sim(val state: GameState) {
             return true
         }
         if (t.riders.size < t.capacity) {
-            val up = s.waiting.indexOfFirst { val c = stay(l, s.id, next, it); c < INF && c <= best(s.id, it) + .6f }
+            val up = s.waiting.indexOfFirst { val c = stay(l, s.id, next, it); c < INF && c <= best(s.id, it) + max(.6f, ease(l, s.id, next)) }
             if (up >= 0) {
                 val k = s.waiting.removeAt(up)
                 t.riders += k
@@ -834,6 +886,8 @@ class Sim(val state: GameState) {
         cost = c
     }
 
+    /** Bateau, cabine, avion, metro ou shinkansen a quai : on le prend meme s'il est un peu plus long que le train. Toujours moins que le trajet lui-meme, donc personne ne tourne en rond. */
+    private fun ease(l: Line, s: Int, n: Int) = if (l.mode == Mode.TRAM || state.port) 0f else .75f * hop(l, s, n)
     private fun along(l: Line, s: Int, n: Int, k: Place) = hop(l, s, n) + (cost[key(l.id, n)]?.get(k.ordinal) ?: INF)
     private fun stay(l: Line, s: Int, next: Int, k: Place): Float =
         if (l.loop) around(l, s).minOf { along(l, s, it, k) } else along(l, s, next, k)
@@ -1091,10 +1145,13 @@ class Sim(val state: GameState) {
 
     /** Le tram retourne en reserve, ses voyageurs descendent a la station la plus proche. */
     fun recall(t: Tram) {
-        station(if (t.stopped) t.from else t.to).let { s -> s.waiting += t.riders.filter { it != s.kind } }
+        closest(t).let { s -> s.waiting += t.riders.filter { it != s.kind } }
         t.riders.clear()
         state.fleet -= t
     }
+
+    /** Station la plus proche d'une rame : la, ou l'un des deux bouts du troncon. */
+    fun closest(t: Tram) = station(if (t.stopped || t.path.let { it != null && t.s < it.length / 2 }) t.from else t.to)
 
     fun addTram(lineId: Int, near: Int? = null): Tram? {
         val l = line(lineId)?.takeIf { it.mode == Mode.TRAM } ?: return null
@@ -1161,14 +1218,14 @@ class Sim(val state: GameState) {
     fun handle(l: Line, end: Boolean): V2? = l.grips.getOrNull(if (end) 1 else 0)
 
     companion object {
-        const val DAY = 72f
+        const val DAY = 90f
         const val PATIENCE = 42f
         /** Voyageurs par seconde et par place quand la pression vaut 1 : vitesse commerciale, deux arrets et demi par voyage. */
         const val FLOW = .047f
         /** Pression au premier matin, premiere et derniere ville. */
         const val RAIL_EASY = .46f
         const val RAIL_HARD = .66f
-        const val ROAD_EASY = .29f
+        const val ROAD_EASY = .28f
         const val ROAD_HARD = .46f
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
@@ -1190,8 +1247,8 @@ class Sim(val state: GameState) {
         const val BULLET_MIN = 280f
         const val CABLE_MAX = 420f
         /** Voyageurs transportes pour ouvrir l'aeroport, et distance minimale entre deux aeroports. */
-        const val AIRPORT_AT = 150
-        const val PLANE_EVERY = 120
+        const val AIRPORT_AT = 240
+        const val PLANE_EVERY = 150
         const val AIR_GAP = 420f
         const val HIGHWAY_MIN = 150f
         const val HANDLE = 44f

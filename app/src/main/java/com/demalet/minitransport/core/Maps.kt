@@ -1,6 +1,6 @@
 package com.demalet.minitransport.core
 
-import kotlin.math.abs
+import kotlin.math.*
 import kotlin.random.Random
 
 const val WORLD_W = 1600f
@@ -43,7 +43,8 @@ class City(
     private val draw: Pen.() -> Unit,
 ) {
     /** Les eaux ne changent pas : seules les collines du jeu de routes sont tirees au sort. */
-    fun terrain(layout: Long, hills: Int = 0): Terrain = Pen().apply(draw).done(shores).let { t ->
+    fun terrain(layout: Long, hills: Int = 0, peaks: Int = 0): Terrain = Pen().apply(draw).done(shores).let { t ->
+        if (peaks > 0) return Terrain(t.center, t.rivers, t.raw, ranges(t, layout, peaks))
         if (hills == 0) return t
         val r = Random(layout * 17 + 5); val out = ArrayList<List<V2>>(); val at = ArrayList<V2>()
         repeat(120) {
@@ -54,6 +55,23 @@ class City(
             out += listOf(V2(-w + k, -h), V2(w - k, -h), V2(w, -h + k), V2(w, h - k), V2(w - k, h), V2(-w + k, h), V2(-w, h - k), V2(-w, -h + k)).map { c + it }
         }
         Terrain(t.center, t.rivers, t.raw, out)
+    }
+    /** Chaines de montagnes : de longues cretes en travers des sorties du centre, qu'il faut contourner ou percer. */
+    private fun ranges(t: Terrain, layout: Long, peaks: Int): List<List<V2>> {
+        val r = Random(layout * 31 + 11); val out = ArrayList<List<V2>>(); val spine = ArrayList<List<V2>>(); val turn = PI.toFloat() / 4
+        repeat(1400) {
+            if (out.size >= peaks * 2) return@repeat
+            val a = r.nextFloat() * 6.2832f; val far = 215f + r.nextFloat() * 330f
+            val c = V2(((t.center.x + cos(a) * far * 1.45f) / 20).roundToInt() * 20f, ((t.center.y + sin(a) * far * .85f) / 20).roundToInt() * 20f)
+            val o = turn * if (r.nextInt(4) == 0) r.nextInt(4) else ((a + PI.toFloat() / 2) / turn).roundToInt()
+            val long = 90f + r.nextInt(3 + peaks * 2) * 20f; val w = 50f + r.nextInt(2 + peaks) * 10f; val e = w * .45f; val k = w * .6f; val q = lerp(k + 10f - long, long - k - 2 * e - 10f, r.nextFloat())
+            val shape = listOf(V2(-long + k, -w), V2(q, -w), V2(q + e, -w + e), V2(long - k * .7f, -w + e), V2(long, -w + e + k * .7f), V2(long, w - k), V2(long - k, w), V2(q + e * 2, w), V2(q + e, w - e), V2(-long + k * .7f, w - e), V2(-long, w - e - k * .7f), V2(-long, -w + k)).map { c + it.rot(o) }
+            val line = (-4..4).map { c + V2((long - w) * it / 4f, 0f).rot(o) }
+            // Au sec, dans la carte, loin du premier quartier ; un couloir reste entre deux cretes.
+            if (shape.any { it.x !in 90f..1510f || it.y !in 130f..790f } || line.any { it.dist(t.center) < w + 135f || t.water(it, w + 26f) } || spine.any { s -> s.any { x -> line.any { it.dist(x) < 2 * w + 62f } } }) return@repeat
+            out += shape; spine += line
+        }
+        return out
     }
 }
 
@@ -214,6 +232,9 @@ val PORTS = listOf(
     },
     City("p_hongkong", "Hong Kong", 3800, ROSE, 5, listOf(shore(1, 250, 440 to 330, 960 to 250), shore(-1, 710, 560 to 670, 1080 to 710))) { river(56, 480, -900, 480, 330); river(34, 1000, -900, 1000, 330) },
 )
+
+/** Relief des villes du jeu de routes, de 1 (une colline ou deux) a 3 (des montagnes de tous cotes). */
+val PEAKS = mapOf("lyon" to 2, "geneve" to 3, "budapest" to 1, "montreal" to 1, "newyork" to 1, "lecaire" to 1, "sanfrancisco" to 3, "osaka" to 1, "istanbul" to 2, "tokyo" to 1, "hongkong" to 3)
 
 fun cities(g: Game) = if (g == Game.PORT) PORTS else CITIES
 fun city(id: String) = CITIES.firstOrNull { it.id == id } ?: PORTS.first { it.id == id }

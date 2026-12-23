@@ -127,9 +127,24 @@ object Kit {
     val signal: Mesh.() -> Unit = { lathe(0f, 0f, listOf(2f to 0f, 1f to 1.6f, .9f to 20f), 10) { INK }; pill(-3f, 3f, -3f, 3f, 1.6f, 19f, 29f, 1f, INK) }
     val bulb: Mesh.() -> Unit = { ball(0f, 30f, 0f, 3.6f, (tone(1f) and 0xFFFFFF) or (0x80 shl 24), 1f, 10) }
     val island: Mesh.() -> Unit = { disc(V2(0f, 0f), 30f, 1.7f, 2f, own(0x8F8C84), n = 40); disc(V2(0f, 0f), 27.5f, 2f, 2f, own(0x6A6B70), n = 40); disc(V2(0f, 0f), 11.5f, 4f, 3f, STONE, n = 28); disc(V2(0f, 0f), 9.4f, 5f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 4.5f, 0f, .8f, 0f) }
+    /** Portail : arc de pierre, mur de soutenement en gradins, et la voute sombre derriere. x : vers la sortie. */
     val portal: Mesh.() -> Unit = {
-        for (s in intArrayOf(-1, 1)) box(-7f, 5f, s * 17f - 4f, s * 17f + 4f, 0f, 24f, .8f, STONE); box(-7f, 5f, -21f, 21f, 22f, 32f, 1.4f, STONE); box(-1f, 1f, -14f, 14f, 1.2f, 23f, 0f, own(0x17171A))
+        for (s in intArrayOf(-1, 1)) { box(-6f, 5f, s * 18f - 3.6f, s * 18f + 3.6f, -4f, 21f, .8f, STONE); for (i in 0..2) { val z = s * (25.4f + i * 7.4f); box(-6f, 3f, z - 4f, z + 4f, -4f, 29f - i * 3.4f, .8f, STONE) } }
+        box(-6f, 4f, -22f, 22f, 20.5f, 29f, 1f, STONE); box(-7f, 6f, -24f, 24f, 29f, 32f, 1f, PAPER)
+        for (i in 0..8) { val a = PI.toFloat() * (i + .5f) / 9; val y = 9f + 11.6f * sin(a); val z = 14.6f * cos(a); box(3.6f, 6f, z - 1.9f, z + 1.9f, y - 1.6f, y + 1.8f, .4f, if (i == 4) PAPER else own(0xB7AFA2)) }
+        // Interieur : deux parois et un fond, presque noirs.
+        val dark = own(0x1C1B20); face(dark, -5f, 0f, -14.6f, 4f, 0f, -14.6f, 4f, 21f, -14.6f, -5f, 21f, -14.6f); face(dark, 4f, 0f, 14.6f, -5f, 0f, 14.6f, -5f, 21f, 14.6f, 4f, 21f, 14.6f); box(-6f, -4.6f, -15f, 15f, 0f, 21f, 0f, own(0x0E0E11))
     }
+    // ---------------------------------------------------------------- bateaux de passage
+    private fun Mesh.hull(l: Float, b: Float, y0: Float, y1: Float, col: Int, top: Int, sharp: Float = .55f) {
+        val n = l * sharp; val o = ArrayList<V2>(); o += V2(-l, b * .8f); o += V2(-l, -b * .8f)
+        for (i in 0..8) { val t = i / 8f * PI.toFloat() / 2; o += V2(l - n + n * sin(t), -b * max(0f, cos(t)).pow(.8f)) }; for (i in 7 downTo 0) { val t = i / 8f * PI.toFloat() / 2; o += V2(l - n + n * sin(t), b * max(0f, cos(t)).pow(.8f)) }
+        extrude(o, y0, y1, .6f, col, top, true)
+    }
+    val barge: Mesh.() -> Unit = { hull(27f, 6.6f, -5f, 3f, own(0x3D4A57), own(0xB9A98C), .3f); box(-12f, 17f, -4.6f, 4.6f, 2.6f, 5.4f, .8f, own(0xA9583F)); box(-23f, -15f, -4f, 4f, 2.6f, 8.4f, .7f, PAPER); box(-15.4f, -14.8f, -3f, 3f, 5f, 7.4f, 0f, WINDOW) }
+    val launch: Mesh.() -> Unit = { hull(13f, 4.6f, -5f, 2.4f, PAPER, own(0xC79A62)); box(-6f, 1.6f, -2.8f, 2.8f, 2f, 6.4f, .8f, PAPER); box(1.4f, 2.2f, -2.2f, 2.2f, 3.6f, 5.6f, 0f, WINDOW) }
+    val sail: Mesh.() -> Unit = { hull(12f, 4f, -5f, 1.8f, PAPER, own(0xC79A62)); beam(1f, 1f, 0f, 1f, 29f, 0f, .7f, WOOD)
+        for (s in intArrayOf(-1, 1)) { val z = s * .12f; val p = floatArrayOf(.2f, 5f, z, -9.5f, 5.6f, z, .4f, 28f, z); val q = floatArrayOf(2f, 4f, z, 11f, 3.4f, z, 1.6f, 25f, z); for (u in listOf(p, q)) if (s > 0) face(PAPER, *u) else face(PAPER, u[6], u[7], u[8], u[3], u[4], u[5], u[0], u[1], u[2]) } }
     val tree: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.7f to -4f, 1.1f to 7f), 7) { WOOD }; ball(0f, 11.5f, 0f, 6.6f, tone(1f), 1.05f, 8); ball(3.4f, 9.4f, 2.6f, 4.4f, tone(.9f), 1f, 7); ball(-3.4f, 10f, -1.8f, 4.6f, tone(.94f), 1f, 7) }
     val pine: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.5f to -4f, 1f to 5f), 6) { WOOD }; for (i in 0..2) lathe(0f, 0f, listOf(6.4f - i * 1.5f to 4f + i * 4.6f, 0f to 12f + i * 4.6f), 8) { tone(.78f + .1f * i) } }
     // ---------------------------------------------------------------- la ville autour du reseau
