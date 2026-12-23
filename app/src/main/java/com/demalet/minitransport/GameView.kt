@@ -147,7 +147,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Nouvelle partie : les premieres stations se posent une a une.
         mains.start(); s.grid?.step(0f, s.state.time, s.dayPart, 1f, true)
         if (s.state.time == 0f) for (st in s.state.stations) s.events += Event.NewStation(st.id)
-        shownReveal = s.reveal()
+        shownReveal = s.scope()
         lastPhase = Phase.PLAY
         invalidate()
     }
@@ -352,7 +352,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun buzz(k: Int) { if (store.haptics) performHapticFeedback(k) }
 
     internal fun camera(s: Sim, dt: Float) {
-        shownReveal += ((if (s.grid != null) mains.span(s) else s.reveal()) - shownReveal) * min(1f, dt * .8f)
+        shownReveal += ((if (s.grid != null) mains.span(s) else s.scope()) - shownReveal) * min(1f, dt * .8f)
         val goalDock = (if (!upright) 58 else if (s.state.road) (if (twoRows) 126 else 76) else if (twoRows) 158 else 108) * dp
         dock = if (dt == 0f || abs(goalDock - dock) > 60 * dp) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
@@ -1189,6 +1189,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         stroke.color = col
     }
 
+    private var dash: android.graphics.DashPathEffect? = null
+    private var dashFor = 0f
     internal fun drawLines(c: Canvas, s: Sim) {
         val live = s.state.network.map { it.id }
         for (id in skins.keys.filter { it !in live }) { val k = skins.remove(id)!!; for (i in k.keys.indices) ghosts += Ghost(shown(k, i), LINE_COLORS[id], clock) }
@@ -1201,8 +1203,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             stroke.color = tint(l.id)
             for (i in k.keys.indices) if (held(l, k.keys[i])) { stroke.color = alpha(tint(l.id), .3f); rail(c, l.id, shown(k, i), LINE_W * .5f); stroke.color = tint(l.id) }
                 else rail(c, l.id, shown(k, i), LINE_W * (1f + .55f * swell[l.id]))
-            // Sans tram, la ligne n'est qu'un contour.
-            if (!mute && s.bare(l)) { stroke.color = ground; for (i in k.keys.indices) if (!held(l, k.keys[i])) band(c, shown(k, i), LINE_W * .46f) }
+            // Sans tram, la ligne est en tirets, comme une ligne en projet sur un plan.
+            if (!mute && s.bare(l)) {
+                stroke.color = mix(tint(l.id), ground, .72f); for (i in k.keys.indices) if (!held(l, k.keys[i])) band(c, shown(k, i), LINE_W + 1f)
+                if (dashFor != cam.scale) { dashFor = cam.scale; dash = android.graphics.DashPathEffect(floatArrayOf(9f * dashFor, 19f * dashFor), 0f) }
+                stroke.color = tint(l.id); stroke.pathEffect = dash; for (i in k.keys.indices) if (!held(l, k.keys[i])) band(c, shown(k, i), LINE_W); stroke.pathEffect = null
+            }
             // Une onde parcourt le troncon neuf.
             val x = (clock - k.t0 - .08f) / .42f
             if (x in 0f..1f) for (i in k.keys.indices) if (k.fresh[i]) {
@@ -1220,7 +1226,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val t = l.tracks.maxBy { it.length }; val p = t.at(t.length / 2); val u = cam.scale; val z = 1f + .1f * beat(); val px = x(p); val py = y(p)
             fill.color = ground; c.drawCircle(px, py, 23f * u * z, fill)
             stroke.color = tint(l.id); stroke.strokeWidth = 4f * u; c.drawCircle(px, py, 21f * u * z, stroke)
-            icon(c, Gift.TRAM, px - .6f * u, py, ink, u * z * .98f / dp)
+            Picto.draw(c, signOf(Gift.TRAM), px, py, 27f * u * z, ink)
         }
     }
 
@@ -2191,6 +2197,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
             is Drag.Hold -> { picked = if (picked == g.line) -1 else g.line; buzz(HapticFeedbackConstants.CLOCK_TICK) }
             is Drag.Tap -> if (!moved) deny(Gift.LIGNE)
+            // Toucher une ligne sans tram lui en envoie un.
+            is Drag.Seg -> if (!moved) s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) deny(Gift.TRAM) else if (s.addTram(l.id, closest(l)) != null) put(p) }
             is Drag.New -> s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) deny(if (n == BULLET) Gift.SHINKANSEN else Gift.CABLE) }
             is Drag.End -> s.line(g.line)?.let { l -> if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) deny(Gift.SHINKANSEN) }
             is Drag.Plane -> s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->

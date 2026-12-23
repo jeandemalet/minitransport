@@ -12,6 +12,15 @@ fun goals(game: Game, city: String): List<Int> {
 }
 fun stars(game: Game, city: String, best: Int) = goals(game, city).count { best >= it }
 
+/**
+ * Coins du haut de l'ecran, sous le compteur et sous les boutons : rien n'y pousse. d : ecart au centre, r : part de la
+ * carte montree. La camera recule quand la ville grandit, donc un point libre aujourd'hui le reste.
+ */
+fun masked(d: V2, r: Float): Boolean {
+    val k = 840f * r + 70f; val top = -k / 2
+    return d.y < top + .2f * k && d.x > .52f * k || d.y < top + .29f * k && d.x < -.78f * k
+}
+
 /** Rive droite par paliers : les quais s'y posent. sea : 1 si l'eau est dessous, -1 dessus. */
 class Shore(/** Debut, fin et hauteur de chaque palier. */ val flats: List<Triple<Float, Float, Float>>, val sea: Int) {
     /** Chenal des navires, au large de tous les paliers. */

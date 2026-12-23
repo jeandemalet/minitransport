@@ -361,6 +361,11 @@ class GestureTest {
                 assertEquals("wagon attele", 1, t.wagons)
                 stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.TRAM), drop()))
                 assertEquals("seconde motrice attelee", 2, t.locos)
+                // Une ligne sans tram en recoit un d'un seul toucher.
+                val l = s.open(n[1], n[2])!!; s.state.fleet.filter { it.line == l.id }.forEach(s::recall); assertTrue(s.bare(l)); assertTrue(s.tramsFree() > 0)
+                val m = l.tracks[0].let { it.at(it.length / 2) }; val free = s.tramsFree()
+                stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(m) to v.cam.sy(m)))
+                assertFalse("le tram est parti sur la ligne", s.bare(l)); assertEquals(free - 1, s.tramsFree())
                 v.speed = 1
             }
             Thread.sleep(2500)

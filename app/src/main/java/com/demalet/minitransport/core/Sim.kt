@@ -89,9 +89,7 @@ class Sim(val state: GameState) {
 
     private fun free(q: V2): Boolean {
         val r = reveal()
-        return q.x in 90f..WORLD_W - 90f && q.y in 85f..WORLD_H - 95f &&
-            // Coins du haut : compteur et boutons.
-            !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
+        return q.x in 90f..WORLD_W - 90f && q.y in 85f..WORLD_H - 95f && !masked(q - land.center, r) &&
             abs(q.x - land.center.x) < 800f * r && abs(q.y - land.center.y) < 420f * r &&
             !land.water(q, 34f) && state.stations.none { it.pos.dist(q) < 104f }
     }
@@ -151,7 +149,7 @@ class Sim(val state: GameState) {
         val d = (state.time / DAY).let { if (state.free) min(it, 3f) else it }
         val a = if (grid != null) lerp(GRID_EASY, GRID_HARD, hard) else if (state.canal) lerp(CANAL_EASY, CANAL_HARD, hard) else if (state.road) lerp(ROAD_EASY, ROAD_HARD, hard) else lerp(RAIL_EASY, RAIL_HARD, hard)
         val climb = lerp(.09f, .14f, hard)
-        return a * (if (state.road) TRIM[state.city] ?: 1f else 1f) * (1f + climb * d + .006f * d * d)
+        return a * ((if (state.road) TRIM else if (grid == null) RAILS else null)?.get(state.city) ?: 1f) * (1f + climb * d + .006f * d * d)
     }
     /** Matin et soir charges, creux entre les deux. */
     private fun rush() = if (dayPart in .08f..(.3f) || dayPart in .62f..(.8f)) 1.3f else .85f
@@ -439,10 +437,17 @@ class Sim(val state: GameState) {
     fun danger() = maxOf(state.stations.maxOfOrNull { it.overload } ?: 0f, state.shops.maxOfOrNull { it.overload } ?: 0f, grid?.state?.nodes?.maxOfOrNull { it.lack } ?: 0f)
 
     /** Le jeu de canaux s'ouvre plus large : ses rives sont loin du centre. */
-    private fun scope() = if (state.canal) max(.72f, reveal()) else reveal()
-    private fun open(q: V2, margin: Float): Boolean {
-        val r = scope()
-        return q.x in 60f..WORLD_W - 60f && q.y in 70f..WORLD_H - 80f && !(q.y < 170f && (q.x < 330f || q.x > 1180f)) &&
+    /** Part de la carte que la camera montre et ou la ville s'etend. */
+    fun scope() = if (state.canal) max(berth, reveal()) else reveal()
+    /** Port : la vue de depart s'elargit jusqu'a ce que la terre visible ait une vraie place pour ses usines. */
+    private val berth: Float by lazy {
+        listOf(.72f, .76f, .8f, .85f, .9f, 1f).first { r ->
+            r == 1f || (0 until 800).count { i -> val c = (i / 40) * 64 + i % 40; ground(Cell.pos(c), 22f, r) && (0..3).any { d -> Shop(0, 0, c, d, 0f).covers.all { ground(Cell.pos(it), 22f, r) } } } >= 24
+        }
+    }
+    private fun open(q: V2, margin: Float) = ground(q, margin, scope())
+    private fun ground(q: V2, margin: Float, r: Float): Boolean {
+        return q.x in 60f..WORLD_W - 60f && q.y in 70f..WORLD_H - 80f && !masked(q - land.center, r) &&
             abs(q.x - land.center.x) < 780f * r && abs(q.y - land.center.y) < 420f * r && !land.water(q, margin) && !land.hill(q, margin)
     }
     private fun vacant(c: Int): Boolean {
@@ -1255,10 +1260,11 @@ class Sim(val state: GameState) {
         const val ROAD_HARD = .46f
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
-        /** Jeu de canaux : pression au premier matin, aller-retour d'une peniche. */
-        /** Routes et ports ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
+        /** Villes ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
+        private val RAILS = mapOf("sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
         private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .94f, "hongkong" to .8f,
             "p_goteborg" to 1.25f, "p_hambourg" to 1.35f, "p_kobe" to .94f, "p_lehavre" to .92f, "p_marseille" to .84f, "p_hongkong" to 1.55f, "p_singapour" to .9f, "p_zeebruges" to .84f, "p_losangeles" to .95f)
+        /** Jeu de canaux : pression au premier matin, aller-retour d'une peniche. */
         const val CANAL_EASY = .44f
         const val CANAL_HARD = .46f
         const val VOYAGE = 14f

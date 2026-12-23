@@ -165,6 +165,26 @@ class CoreTest {
         assertTrue(problems.toString(), problems.isEmpty())
     }
 
+    /** Une partie reprise retrouve son reseau tout de suite, avant toute modification. */
+    @Test fun resumedTownHasItsRoads() {
+        for (g in listOf(Game.ROAD, Game.PORT)) {
+            val s = play(cities(g)[0].id, 3, true, 2, game = g)
+            val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state)))
+            assertTrue(r.net.nodes.isNotEmpty()); assertEquals(s.net.nodes, r.net.nodes); assertEquals(s.net.levels, r.net.levels)
+            for (h in s.state.houses) for (b in s.state.shops) assertEquals(s.net.length(h.cell, b.cell), r.net.length(h.cell, b.cell), .01f)
+        }
+    }
+
+    /** Chaque partie commence avec un batiment et deux maisons de sa couleur, dans la partie visible de la carte. */
+    @Test fun everyTownHasAStart() {
+        val bad = ArrayList<String>()
+        for (g in listOf(Game.ROAD, Game.PORT)) for (c in cities(g)) for (k in 1L..40) {
+            val s = Sim.of(g, c.id, k); val st = s.state
+            if (st.shops.size != 1 || st.houses.size != 2 || st.houses.any { it.color != st.shops[0].color }) bad += "${g.name} ${c.id} $k : ${st.shops.size} batiment, ${st.houses.size} maisons"
+        }
+        assertTrue("${bad.size} : ${bad.take(12)}", bad.isEmpty())
+    }
+
     /** Une ligne sans tram ne compte pas : personne ne laisse passer un tram utile pour elle. */
     @Test fun nobodyWaitsForAnEmptyLine() {
         val s = Sim("paris", 7); val st = s.state; st.lines = 2; st.bridges = 9; st.nextStation = 1e9f

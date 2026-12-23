@@ -64,6 +64,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private class Tree(val far: FloatArray, val up: IntArray)
     private val trees = HashMap<Int, Tree>()
     private val rank = IntArray(CELLS)
+    /** Carreaux relies. Declare avant init, qui le remplit des la reprise d'une partie. */
+    var nodes: Set<Int> = emptySet(); private set
     private var linked = IntArray(0)
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
     var dead: Set<Int> = emptySet(); set(v) { field = v; trees.clear(); fill() }
@@ -96,7 +98,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
 
     fun has(a: Int, b: Int): Boolean { val l = near.getOrNull(a) ?: return false; for (i in l.indices) if (l[i] == b) return true; return false }
     fun around(c: Int): List<Int> = by(c)
-    var nodes: Set<Int> = emptySet(); private set
     fun touches(c: Int) = near.getOrNull(c) != null
     fun meets(c: Int) = c in many.indices && many[c]
     /** Un rond-point laisse entrer plusieurs voitures a la fois. */

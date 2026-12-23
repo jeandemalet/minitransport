@@ -121,8 +121,7 @@ class Grid(val state: GridState, val land: Terrain, private val rng: () -> Rando
             val q = if (near != null) c + V2(1f, 0f).rot(r.nextFloat() * 6.283f) * (GAP + r.nextFloat() * (span + n * .4f))
                 else V2(c.x + (r.nextFloat() * 2 - 1) * 760f * open, c.y + (r.nextFloat() * 2 - 1) * 400f * open)
             val s = V2((q.x / STEP).roundToInt() * STEP, (q.y / STEP).roundToInt() * STEP)
-            // Coins du haut : compteur et boutons.
-            if (s.y < 170f && (s.x < 330f || s.x > 1180f)) return@repeat
+            if (masked(s - land.center, open)) return@repeat
             // Jamais sous une ligne deja posee, tant qu'il reste de la place ailleurs.
             if (n < 260 && laid.any { it.dist(s) < 40f }) return@repeat
             if (fits(kind, s) && (near != null || reachable(s, bridges))) return Node(id, kind, s.x, s.y, time).also { state.nodes += it }

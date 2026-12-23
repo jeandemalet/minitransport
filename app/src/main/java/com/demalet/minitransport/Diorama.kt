@@ -167,6 +167,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Plantes et batiments d'un carre de carte, une piece par matiere ; key ne change que si son contenu change. */
     private class Grove(val name: String, val kind: Int, val some: List<Plant>, val ids: List<Int>) { var key = Any(); var late: Boolean? = null }
     private var groves = emptyList<Grove>()
+    private var standing = emptyList<Plant>()
     /** Batiments qui sortent de terre, et ceux qui y sont deja. */
     private val rising = HashMap<Plant, Float>()
     private val shownIds = HashSet<Int>()
@@ -178,10 +179,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
         val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.count { it.air }, s.state.rounds.size, s.state.highways.size, s.grid?.state?.let { it.nodes.size * 1000 + it.wires.sumOf { w -> (w.a * 131 + w.b * 17 + w.flux.ordinal) % 997 } + it.wires.size }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
         if (key != plantKey || done.isNotEmpty()) {
-            val near = ways(s); val first = grown < 0; grown = size
-            val all = e.plants.filter { q -> (q.kind < 10 || q.id * 7 % 24 < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > q.r + 4f && clearOf(s, q) }
+            val first = grown < 0; grown = size
+            // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
+            val near = if (plantKey == key) null else ways(s)
+            val all = if (near == null) standing else e.plants.filter { q -> (q.kind < 10 || q.id * 7 % 24 < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > q.r + 4f && clearOf(s, q) }
             if (plantKey != key) for (q in all) if (q.kind >= 10 && shownIds.add(q.id) && !first) rising[q] = now + q.id % 7 * .12f
-            plantKey = key; val old = groves.associateBy { it.name }
+            standing = all; plantKey = key; val old = groves.associateBy { it.name }
             groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= 10) 3 else if (it.kind == 1) 1 else if (it.kind == 0 || it.kind == 7) 0 else 2) }
                 .map { (k, l) -> val ids = l.map { it.id }; old["scene${k / 4}.${k % 4}"]?.takeIf { it.ids == ids } ?: Grove("scene${k / 4}.${k % 4}", k % 4, l, ids) }
         }
