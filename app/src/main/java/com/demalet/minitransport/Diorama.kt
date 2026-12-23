@@ -431,6 +431,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         return gates
     }
     private fun buried(s: Sim, p: V2) = s.land.hill(p) && gates.none { m -> val v = p - m.m; v.x * m.dir.x + v.y * m.dir.y < m.d && abs(v.x * m.dir.y - v.y * m.dir.x) < 20f }
+    /** Carrefour ou bout de rue pose a plat : ses rues partent toutes a la meme hauteur. */
+    private fun level(s: Sim, up: Slopes, o: V2): Boolean { val c = Cell.of(o); if (Cell.pos(c).dist(o) > 1f) return false; val y = up.y(o); return s.net.around(c).all { abs(up.y(o + (Cell.pos(it) - o).unit() * 14f) - y) < .25f } }
     private fun town(s: Sim, n: Float) {
         val q = s.state; val v = s.net.version
         val asphalt = g.mix(0xFF8B8C90.toInt(), 0xFF7E818C.toInt(), n); val edge = g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)
@@ -439,18 +441,33 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         fun lay(m: Mesh, w: List<V2>, wide: Float, thick: Float, col: Int, side: Int, y: Float) {
             if (up.pieces.isEmpty() || w.none { up.y(it) > 0f }) { m.ribbon(w, wide, thick, col, side) { y }; return }
             val t = Track(w); val p = t.samples(4f); val h = p.map { up.y(it) }; val step = t.length / (p.size - 1)
-            m.ribbon(p, wide, thick, col, side) { val f = (it / step).coerceIn(0f, p.size - 1f); val i = min(f.toInt(), p.size - 2); y + lerp(h[i], h[i + 1], f - i) }
+            // En pente, un bout rond resterait horizontal et percerait la chaussee voisine : seuls les culs-de-sac a plat en ont un.
+            m.ribbon(p, wide, thick, col, side, ends = false) { val f = (it / step).coerceIn(0f, p.size - 1f); val i = min(f.toInt(), p.size - 2); y + lerp(h[i], h[i + 1], f - i) }
+            for (o in listOf(w.first(), w.last())) if (level(s, up, o)) m.disc(o, wide / 2, y + up.y(o), thick, col, side)
         }
         fix("kerb", v, edge) { for (w in curves(s)) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f) }
         fix("road", v, asphalt, .9f) { for (w in curves(s)) lay(this, w, 23f, 1f, Kit.tone(1f), Kit.tone(1f), 1.9f) }
         fix("piers", v, rough = .8f) {
-            for (x in up.pieces) {
-                val l = x.a.dist(x.b); val n = max(8, (l / 3f).toInt()); val pts = (0..n).map { x.a + (x.b - x.a) * (it / n.toFloat()) }
-                ribbon(pts, 34f, 4f, Kit.STONE, Kit.own(0xB7AFA2), ends = false, foot = { val t = it / l; val y = x.y(t)
-                    if (!x.wet || t <= x.t0 || t >= x.t1) min(-9f, y) else { val u = abs((t - x.t0) / (x.t1 - x.t0) * 2 - 1) * 1.12f; if (u >= 1f) -27f else min(y - 2.6f, -9f + (y + 6.4f) * sqrt(1 - u * u)) } }) { x.y(it / l) + .9f }
-                if (x.wet) for (o in listOf(-16.4f, 16.4f)) ribbon(pts, 1.8f, 4.4f, Kit.PAPER, off = o, ends = false) { x.y(it / l) + 5f }
+            if (up.pieces.isEmpty()) return@fix
+            val ways = curves(s); val lines = ways.map { Track(it) }
+            for ((k, t) in lines.withIndex()) {
+                val p = t.samples(4f).toMutableList(); if (p.size < 2) continue; val h = p.map { up.y(it) }
+                // Les morceaux se chevauchent d'un rien : aucun jour a leur jonction.
+                p[0] = p[0] + (p[0] - p[1]).unit(); p[p.lastIndex] = p.last() + (p.last() - p[p.size - 2]).unit(); if (h.all { it <= .05f }) continue
+                val step = t.length / (p.size - 1); fun y(m: Float): Float { val f = (m / step).coerceIn(0f, p.size - 1f); val i = min(f.toInt(), p.size - 2); return lerp(h[i], h[i + 1], f - i) }
+                ribbon(p, 34f, 4f, Kit.STONE, Kit.own(0xB7AFA2), ends = false, foot = { min(up.foot(t.at(it), y(it)), y(it) - 1f) }) { y(it) + if (y(it) > .05f) .9f else -.6f }
+                // Garde-corps le long de la courbe, ouverts la ou une autre rue debouche.
+                for (e in intArrayOf(-1, 1)) {
+                    var run = ArrayList<V2>(); var high = ArrayList<Float>()
+                    fun end() { if (run.size > 1) { val r = Track(run); val hs = high; val q = r.length / (run.size - 1); ribbon(run, 1.8f, 4.4f, Kit.PAPER, ends = false) { m -> val f = (m / q).coerceIn(0f, hs.size - 1f); val i = min(f.toInt(), hs.size - 2); val z = lerp(hs[i], hs[i + 1], f - i); z + .9f + 4.1f * min(1f, z / 4f) } }; run = ArrayList(); high = ArrayList() }
+                    for (i in p.indices) {
+                        val q = p[i] + (p[min(i + 1, p.size - 1)] - p[max(0, i - 1)]).unit().perp() * (e * 16.4f)
+                        if (h[i] > .4f && lines.indices.none { o -> o != k && ways[o].any { it.dist(q) < 60f } && lines[o].dist(q) < 14.5f }) { run += q; high += h[i] } else end()
+                    }
+                    end()
+                }
             }
-            for ((c, h) in up.nodes) Cell.pos(c).let { lathe(it.x, it.y, listOf(17f to -27f, 17f to h + .9f, 0f to h + .9f), 18) { Kit.STONE } }
+            for (c in s.net.nodes) { val o = Cell.pos(c); if (s.net.around(c).size == 2) continue; val y = up.y(o); if (y > .05f && level(s, up, o)) lathe(o.x, o.y, listOf(17f to min(-9f, up.foot(o, y)), 17f to y + .9f, 0f to y + .9f), 18) { Kit.STONE } }
         }
         val gates = mouths(s)
         fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }

@@ -35,39 +35,73 @@ class Span(val way: Track, land: Terrain) {
     companion object { const val HIGH = 25f }
 }
 
-/** Rues en pente : les ponts du reseau routier et leurs rampes. */
-class Slopes(net: Roads, land: Terrain) {
-    class Piece(val a: V2, val b: V2, val ha: Float, val hm: Float, val hb: Float, val wet: Boolean, /** Part du troncon au-dessus de l'eau. */ val t0: Float, val t1: Float) {
-        fun y(t: Float) = if (!wet) lerp(ha, hb, Relief.smooth(t)) else if (t < .5f) lerp(ha, hm, Relief.smooth(t * 2)) else lerp(hm, hb, Relief.smooth(t * 2 - 1))
+/**
+ * Rues en pente : les ponts du reseau routier et leurs rampes. La hauteur ne depend que de la distance a l'eau, comptee
+ * le long des rues : une seule pente reguliere, continue a chaque carrefour, et a plat aux portes des maisons.
+ */
+class Slopes(private val net: Roads, private val land: Terrain) {
+    /** wet : bouts du troncon au-dessus de l'eau, de 0 a 1 ; null sur la terre ferme. */
+    inner class Piece(val i: Int, val j: Int, val wet: ClosedFloatingPointRange<Float>?, private val top: Float) {
+        val a = Cell.pos(i); val b = Cell.pos(j); private val full = a.dist(b); private val l = ramp(i, j); private val pad = pad(i)
+        private fun run(t: Float) = (t * full - pad).coerceIn(0f, l)
+        private val w0 = wet?.let { run(it.start) } ?: 0f; private val w1 = wet?.let { run(it.endInclusive) } ?: 0f
+        fun y(t: Float): Float {
+            val x = run(t)
+            var h = 0f
+            for ((best, far) in listOf(TOP to high, LOW to low)) {
+                var d = min((far[i] ?: 1e6f) + x, (far[j] ?: 1e6f) + l - x)
+                if (wet != null && top == best) d = min(d, if (x in w0..w1) 0f else min(abs(x - w0), abs(x - w1)))
+                h = max(h, best * Relief.smooth(1f - d / (best * RUN)))
+            }
+            // Au seuil d'une maison ou d'un batiment, la rue est au sol.
+            val door = min((flat[i] ?: 1e6f) + x, (flat[j] ?: 1e6f) + l - x) - 8f
+            return h * Relief.smooth(door / (h * RUN * .8f).coerceAtLeast(12f))
+        }
     }
+    /** Un carrefour est un palier : la pente ne reprend qu'apres lui, et sa longueur ne compte pas dans la rampe. */
+    private fun pad(c: Int) = if (net.around(c).count { !net.fast(c, it) } > 2) 15f else 0f
+    private fun ramp(i: Int, j: Int) = Cell.pos(i).dist(Cell.pos(j)) - pad(i) - pad(j)
+    private val high: Map<Int, Float>; private val low: Map<Int, Float>; private val flat: Map<Int, Float>
     val pieces: List<Piece>
-    /** Noeuds sureleves et leur hauteur. */
-    val nodes = HashMap<Int, Float>()
-    /** Hauteur de chaque pont : une rue qui ne fait que longer la rive reste au ras de l'eau. */
-    private val tops = HashMap<Int, Float>()
     init {
-        val left = net.wet.toMutableSet()
+        // Un pont est une suite de troncons mouilles ; une rue qui ne fait que longer la rive reste au ras de l'eau.
+        val left = net.wet.toMutableSet(); val tops = HashMap<Int, Float>(); val spans = HashMap<Int, ClosedFloatingPointRange<Float>>()
+        for (k in net.wet) { val (a, b) = Cell.ends(k); val p = Cell.pos(a); val q = Cell.pos(b); val w = (0..40).filter { land.water(p + (q - p) * (it / 40f), 1f) }; if (w.isNotEmpty()) spans[k] = w.first() / 40f..w.last() / 40f }
         while (left.isNotEmpty()) {
             val run = arrayListOf(left.first().also { left -= it }); var i = 0; var wide = 0f
-            while (i < run.size) { val (a, b) = Cell.ends(run[i++]); val p = Cell.pos(a); val q = Cell.pos(b); wide += p.dist(q) * (0..20).count { land.water(p + (q - p) * (it / 20f), 1f) } / 21f
+            while (i < run.size) { val k = run[i++]; val (a, b) = Cell.ends(k); spans[k]?.let { wide += (it.endInclusive - it.start) * Cell.pos(a).dist(Cell.pos(b)) }
                 for (c in intArrayOf(a, b)) for (n in net.around(c)) Cell.key(c, n).let { if (left.remove(it)) run += it } }
-            for (k in run) tops[k] = if (wide < 30f) 2.5f else TOP
+            for (k in run) tops[k] = if (wide < 26f) LOW else TOP
         }
-        for (k in net.wet) for (c in Cell.ends(k).toList()) {
-            if (c in net.dead || net.around(c).size < 2) continue
-            val top = tops[k] ?: TOP; nodes[c] = max(nodes[c] ?: 0f, if (land.water(Cell.pos(c), 3f)) top else top * .45f)
+        fun reach(from: Map<Int, Float>, most: Float): Map<Int, Float> {
+            val d = HashMap(from); val q = java.util.PriorityQueue<Pair<Int, Float>>(compareBy { it.second }); for ((c, x) in from) q += c to x
+            while (q.isNotEmpty()) { val (c, x) = q.poll()!!; if (x > d.getValue(c)) continue
+                for (n in net.around(c)) { if (net.fast(c, n)) continue; val e = x + ramp(c, n); if (e < most && e < (d[n] ?: 1e6f)) { d[n] = e; q += n to e } } }
+            return d
         }
-        val out = LinkedHashMap<Int, Piece>()
-        fun put(k: Int) = out.getOrPut(k) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val wet = k in net.wet; val ha = nodes[i] ?: 0f; val hb = nodes[j] ?: 0f
-            val w = (0..20).filter { land.water(a + (b - a) * (it / 20f), 1f) }; Piece(a, b, ha, if (wet) tops[k] ?: TOP else 0f, hb, wet, (w.firstOrNull() ?: 0) / 20f, (w.lastOrNull() ?: 0) / 20f) }
-        for (k in net.wet) put(k)
-        for (c in nodes.keys) for (n in net.around(c)) if (!net.fast(c, n)) put(Cell.key(c, n))
-        pieces = out.values.toList()
+        fun banks(top: Float): Map<Int, Float> { val o = HashMap<Int, Float>()
+            for ((k, r) in spans) if (tops[k] == top) { val (a, b) = Cell.ends(k); val l = Cell.pos(a).dist(Cell.pos(b)); val e = ramp(a, b); val pa = pad(a)
+                val from = (r.start * l - pa).coerceIn(0f, e); val to = (r.endInclusive * l - pa).coerceIn(0f, e)
+                o[a] = min(o[a] ?: 1e6f, from); o[b] = min(o[b] ?: 1e6f, e - to) }
+            return o }
+        high = reach(banks(TOP), TOP * RUN); low = reach(banks(LOW), LOW * RUN)
+        flat = if (net.wet.isEmpty()) emptyMap() else reach(net.dead.filter { net.around(it).isNotEmpty() }.associateWith { 0f }, 160f)
+        val near = net.wet + (high.keys + low.keys).flatMap { c -> net.around(c).filter { !net.fast(c, it) }.map { Cell.key(c, it) } }
+        pieces = near.toSet().map { k -> val (i, j) = Cell.ends(k); Piece(i, j, spans[k], tops[k] ?: 0f) }
     }
-    fun y(p: V2): Float {
-        var best = 15f; var h = 0f
-        for (q in pieces) { val d = q.b - q.a; val t = (((p.x - q.a.x) * d.x + (p.y - q.a.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0f, 1f); val e = p.dist(q.a + d * t); if (e < best) { best = e; h = q.y(t) } }
-        return h
+    /** Troncon sous ce point, et la part parcourue. */
+    fun at(p: V2): Pair<Piece, Float>? {
+        var best = 15f; var o: Pair<Piece, Float>? = null
+        for (q in pieces) { val d = q.b - q.a; val t = (((p.x - q.a.x) * d.x + (p.y - q.a.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0f, 1f); val e = p.dist(q.a + d * t); if (e < best) { best = e; o = q to t } }
+        return o
     }
-    companion object { const val TOP = 19f }
+    fun y(p: V2) = at(p)?.let { (q, t) -> q.y(t) } ?: 0f
+    /** Dessous de l'ouvrage : plein sur la terre, une arche au-dessus de chaque bras d'eau. */
+    fun foot(p: V2, y: Float): Float {
+        val (q, t) = at(p) ?: return -9f; val w = q.wet; if (w == null || t !in w) return -9f
+        // Une pile tous les troncons ; le haut de l'arche suit le tablier.
+        val u = abs((t - w.start) / (w.endInclusive - w.start).coerceAtLeast(.01f) * 2 - 1) * 1.14f
+        return if (u >= 1f) -27f else min(y - 2.6f, -9f + (y + 6.4f) * sqrt(1 - u * u))
+    }
+    companion object { /** Hauteur d'un pont, et longueur de rampe par unite de hauteur. */ const val TOP = 19f; const val LOW = 2.5f; const val RUN = 5f }
 }

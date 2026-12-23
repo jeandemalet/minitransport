@@ -596,6 +596,14 @@ class CoreTest {
         while (z.state.day < 6 || z.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || z.state.phase == Phase.CHOICE) y.act(); z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
         repeat(600) { z.state.shops.forEach { it.overload = 0f }; z.step(dt) }
         File("build").mkdirs(); File("build/demo5.json").writeText(Json.encodeToString(z.state))
+        // Ponts routiers de toutes sortes : droits, en biais, en coude, avec un carrefour et une maison pres de la rive.
+        val u = Sim("paris", 9, road = true); u.state.run { bridges = 99; roadStock = 900; shops.clear(); houses.clear(); cars.clear() }
+        val r = Sim(u.state); val c0 = r.land.center
+        fun cell(x: Int, y: Int) = Cell.of(V2(c0.x + x * 40f, c0.y + y * 40f))
+        fun way(vararg c: Pair<Int, Int>) { for (i in 1 until c.size) { var a = cell(c[i - 1].first, c[i - 1].second); val b = cell(c[i].first, c[i].second); while (a != b) { val m = Cell.toward(a, b); r.addRoad(a, m); a = m } } }
+        way(-6 to -5, -6 to 5); way(-2 to -5, -2 to 0, 3 to 5); way(4 to -6, 4 to 6); way(4 to 0, 9 to 0); way(-6 to 2, -2 to 2); way(-10 to -4, -10 to 1, -6 to 1)
+        r.state.houses += House(900, 0, cell(-6, -5), 0f); r.state.houses += House(901, 1, cell(-2, -5), 0f)
+        File("build/demo14.json").writeText(Json.encodeToString(r.state))
         for ((k, id) in listOf("p_rotterdam", "p_panama", "p_goteborg").withIndex()) {
             val q = Sim.of(Game.PORT, id, 4); val o = Bot(q)
             while (q.state.day < 3 || q.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || q.state.phase == Phase.CHOICE) o.act(); q.state.shops.forEach { it.overload = 0f }; q.step(dt) }
