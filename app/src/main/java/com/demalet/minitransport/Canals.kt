@@ -22,7 +22,8 @@ internal class Canals(private val g: GameView) {
     /** Un passant : un point a la couleur de sa maison. */
     fun crowd(k: Int) = g.mix(g.townColor(k), INK, .2f * (1f - g.night))
 
-    fun start() { look = -1; hops.clear(); glows.clear(); shells.clear(); joined.clear(); met = null; told = -9f; ice.fill(0f); mud = 0f; moodOf = -1; ripples = emptyList(); rippleOf = null; born.clear(); zone = 0f; zoneOf = -1; bestKey = -1 }
+    val shore = Shore()
+    fun start() { shore.reset(); look = -1; hops.clear(); glows.clear(); shells.clear(); joined.clear(); met = null; told = -9f; ice.fill(0f); mud = 0f; moodOf = -1; ripples = emptyList(); rippleOf = null; born.clear(); zone = 0f; zoneOf = -1; bestKey = -1 }
     private val born = HashMap<Int, Float>()
     fun pop(id: Int, t: Float): Float {
         val b = g.births[id] ?: born.getOrPut(id) { if (g.clock - g.opened < .1f) -9f else g.clock }
@@ -119,6 +120,13 @@ internal class Canals(private val g: GameView) {
         // Un troncon neuf s'ouvre depuis son milieu, puis l'eau y entre.
         fun grown(k: Int, w: Float) { val (i, j) = Cell.ends(k); val p = Cell.pos(i); val q = Cell.pos(j); val x = (g.clock - g.laid.getValue(k)) / .26f; val m = (p + q) * .5f; val h = (q - p) * (.5f * min(1f, x * 2f)); g.band(c, listOf(m - h, m + h), w * g.spring(x)) }
         stroke.strokeCap = Paint.Cap.ROUND
+        // Une seule rive pour toute l'eau ; ce qu'elle ne compte pas encore se pose dessus.
+        val whole = shore.of(s, fresh.isEmpty())
+        if (whole != null) {
+            val late = s.state.roads.filter { it !in whole.roads }; fun add(w: Float) { for (k in late) if (k in fresh) grown(k, w) else Cell.ends(k).let { (a, b) -> g.band(c, listOf(Cell.pos(a), Cell.pos(b)), w) } }
+            stroke.color = stone; stroke.strokeWidth = 7f; g.world(c) { c.drawPath(whole.water, stroke) }; add(30f)
+            waters(c, s, false); g.world(c) { c.drawPath(whole.water, fill) }; add(23f); return
+        }
         stroke.color = stone; stroke.strokeWidth = 30f; g.world(c) { c.drawPath(bed, stroke) }; for (k in fresh) grown(k, 30f)
         waters(c, s, false)
         stroke.color = sea; stroke.strokeWidth = 23f; g.world(c) { c.drawPath(bed, stroke) }; for (k in fresh) grown(k, 23f)
@@ -226,7 +234,7 @@ internal class Canals(private val g: GameView) {
     private fun place(c: Canvas, s: Sim, b: Shop) {
         val z = pop(b.id, .55f); if (z <= 0f) return
         val a = deg(b.way); val col = g.townColor(b.color)
-        at(c, b.pos, a, 1f) { rect(c, -9f, -29f, 26f, 29f, 3f, stone); rect(c, -5.5f, -25.5f, 26f, 25.5f, 1.5f, sea) }
+        if (!shore.holds(s, b)) at(c, b.pos, a, 1f) { rect(c, -9f, -29f, 26f, 29f, 3f, stone); rect(c, -5.5f, -25.5f, 26f, 25.5f, 1.5f, sea) }
         for (to in s.net.around(b.cell)) if (!s.net.fast(b.cell, to)) { stroke.strokeCap = Paint.Cap.BUTT; stroke.color = sea; g.band(c, listOf(b.pos + b.way * 6f, b.pos, b.pos + (Cell.pos(to) - b.pos).unit() * 27f), 23f); stroke.strokeCap = Paint.Cap.ROUND }
         at(c, b.pos, a, 1f) {
             rect(c, 23.5f, -51f, 99f, 51f, 4f, stone); rect(c, 25.5f, -49f, 97f, 49f, 2.5f, pave)

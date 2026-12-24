@@ -863,6 +863,34 @@ class CoreTest {
         for ((name, e) in signals) tape("signal_$name", 9) { k, cond -> if (k == 100) cond.on(e); 0 to 0f }
     }
 
+    /** Parties toutes jeunes, pour l'oeil (JEUNE=1). */
+    @Test fun young() {
+        org.junit.Assume.assumeTrue(System.getenv("JEUNE") != null)
+        for ((g, id, day) in listOf(Triple(Game.ROAD, "paris", 1), Triple(Game.ROAD, "londres", 2), Triple(Game.ROAD, "tokyo", 3), Triple(Game.RAIL, "londres", 2), Triple(Game.PORT, cities(Game.PORT)[1].id, 2))) {
+            val s = Sim.of(g, id, 11); val b = Bot(s); var n = 0
+            while (s.state.day < day && s.state.phase != Phase.OVER) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+            File("build/j_${g.name.lowercase()}_$id.json").writeText(Json.encodeToString(s.state))
+        }
+    }
+
+    /** La rive : fermee, fidele a l'eau, sans langue de terre entre un canal et le bras qu'il longe, et vite calculee. */
+    @Test fun shoreline() {
+        var worst = 0L; var wrong = 0
+        for (city in cities(Game.PORT)) {
+            val s = Sim.of(Game.PORT, city.id, 5); val b = Bot(s); var n = 0
+            while (s.state.day < 2 && s.state.phase != Phase.OVER) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+            val base = Shoreline(s.land.rivers, s.land.lakes); val dug = s.state.roads.map { Cell.ends(it).let { (a, b) -> listOf(Cell.pos(a), Cell.pos(b)) } }
+            val t0 = System.nanoTime(); val loops = base.contour(dug, 11.5f); worst = max(worst, System.nanoTime() - t0)
+            fun wet(p: V2): Boolean { var odd = false; for (l in loops) for (i in l.indices) { val q = l[i]; val r = l[(i + 1) % l.size]; if ((q.y > p.y) != (r.y > p.y) && p.x < q.x + (r.x - q.x) * (p.y - q.y) / (r.y - q.y)) odd = !odd }; return odd }
+            for (l in loops) for (i in l.indices) assertTrue(city.id, l[i].dist(l[(i + 1) % l.size]) < 7.2f)
+            fun edge(p: V2) = s.land.lakes.minOfOrNull { l -> l.indices.minOf { distToSegment(p, l[it], l[(it + 1) % l.size]) } } ?: 99f
+            var bad = 0; for (y in 0 until 45) for (x in 0 until 80) { val p = V2(x * 20f + 3f, y * 20f + 3f); val near = dug.minOfOrNull { distToSegment(p, it[0], it[1]) } ?: 99f
+                val water = s.land.water(p, -1.5f) || near < 10f; val dry = !s.land.water(p, 9f) && near > 21f; if ((water && !wet(p) || dry && wet(p)) && edge(p) > 2f) { bad++; println("RIVE ${city.id} $p eau=$water canal=$near bord=${edge(p)}") } }
+            wrong += bad
+        }
+        println("RIVE pire calcul ${worst / 1000} us"); assertEquals(0, wrong)
+    }
+
     @Test fun music() {
         val synth = Synth()
         val cond = Conductor(synth)

@@ -626,8 +626,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) { val name = title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else ""
-                Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (165f / name.length).coerceIn(if (wide) 12f else 14f, 20f).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) } }
+            // Les deux noms ont la meme taille : celle que permet le plus long.
+            val names = s.state.gifts.map { g -> title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else "" }; val fit = (165f / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).sp
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (name in names)
+                Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
     }
 

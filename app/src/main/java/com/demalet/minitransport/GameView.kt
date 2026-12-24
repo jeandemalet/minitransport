@@ -809,8 +809,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Ronds-points.
         for (n in g.rounds) {
             val p = Cell.pos(n); val z = spring((clock - roundAt.getOrPut(n) { if (clock - opened < .1f) -9f else clock }) / .4f) * cam.scale
-            fill.color = roadEdge; c.drawCircle(x(p), y(p), 30f * z, fill)
-            fill.color = roadFill; c.drawCircle(x(p), y(p), 27.5f * z, fill)
+            if (!canal || !canals.shore.rounds(n)) { fill.color = roadEdge; c.drawCircle(x(p), y(p), 30f * z, fill); fill.color = roadFill; c.drawCircle(x(p), y(p), 27.5f * z, fill) }
             fill.color = roadEdge; c.drawCircle(x(p), y(p), 11f * z, fill)
             fill.color = LINE_COLORS[4]; c.drawCircle(x(p), y(p), 8.5f * z, fill)
         }
