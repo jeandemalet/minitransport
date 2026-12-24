@@ -753,7 +753,7 @@ class Sim(val state: GameState) {
         val goal = state.stations.filter { it.air && it !== s }.maxByOrNull { o ->
             o.waiting.size + s.waiting.count { it == o.kind } * 3 - 100 * state.fleet.count { t -> flies(t.line) && line(t.line)?.stops?.let { o.id in it && s.id in it } == true }
         } ?: return null
-        return launch(flightLine(s.id, goal.id) ?: return null, s.id, 1)
+        return launch(flightLine(s.id, goal.id) ?: run { refuse("Toutes les liaisons aériennes sont prises", Gift.AVION); return null }, s.id, 1)
     }
     private fun flightLine(a: Int, b: Int): Line? = flightBetween(a, b) ?: FLIGHTS.firstOrNull { line(it) == null }?.let { id ->
         Line(id, listOf(a, b), false, Mode.AVION).also { state.network += it; rebuild() }

@@ -9,14 +9,17 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Tirer un tronçon dans le vide le redessine entre les mêmes arrêts (`Sim.reshape`, formes gardées dans `GameState.bends`).
 - Repasser une poignée sur un arrêt déjà relié l'en décroche.
 - Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille libre choisit la prochaine ligne ; toucher celle d'une ligne en service montre une croix qui la retire, la maintenir la retire aussi.
-- Motrice ou wagon : le tirer, même contre une station, le pose à l'endroit voulu, sur sa ligne ou une autre.
+- Motrice ou wagon : le tirer, même contre une station, le pose à l'endroit voulu, sur sa ligne ou une autre. Une rame de tram ou de métro va sur toute ligne de tram ou de métro avec ses wagons et ses voyageurs (`Sim.shift`) ; celle d'un métro y retourne quand on la range (`Tram.home`).
 - Embarcadère, aéroport et pôle se retirent en les tirant hors de leur station (`Sim.strip`).
+- Tout refus s'écrit (`Sim.whyNot`) : le matériel tenu cercle les stations qui lui conviennent et dit pourquoi les autres non.
 - Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt. Une ligne sans tram est en tirets et ne compte pas dans les itinéraires ; toucher la ligne lui en envoie un.
 - Métro : double anneau, sous l'eau sans pont. Ferry : deux embarcadères sur la même eau, 12 places.
 - Péniches, vedettes et voiliers passent sur l'eau pour le décor, sans effet sur le jeu (`Cruise.kt`).
 - Tout véhicule se reprend au doigt. Tiré dans la barre, un métro, un téléphérique, un shinkansen ou un ferry rentre en réserve ; ses voyageurs descendent à la station la plus proche. Un ferry tiré sur une autre station de la même eau change d'escale (`Sim.recallBoat`, `moveBoat`).
 - Téléphérique : droit par-dessus l'eau et les collines, sans pont, quatre cabines en ronde ; ses deux stations partagent leur foule (`Sim.mate`). Tirer le câble le décroche de sa station la plus proche ; lâché dans le vide, il est retiré.
 - Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
+- La piste prend la place la plus dégagée autour de sa station et tourne si une voie vient la gêner (`Sim.orient`, seize poses). Le port est toujours sur la berge, à 280 unités au plus ; loin de l'eau, un chemin y mène (`Sea.shore`).
+- Deux lignes qui suivent le même couloir roulent côte à côte, jamais l'une sur l'autre (`Lanes`).
 
 ## Routes
 
@@ -96,4 +99,4 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 
 `py tools/release.py --notes "..."`. Clé de signature hors dépôt : `~/.signing/minitransport/`. La perdre empêche toute mise à jour du jeu installé.
 
-Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site.
+Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site. `Fetch` télécharge par morceaux, en parallèle, reprend là où il s'est arrêté et vérifie l'empreinte ; `Updater` dit la cause d'un échec et passe la main à l'installateur du téléphone si Android refuse la première fois.

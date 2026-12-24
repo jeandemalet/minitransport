@@ -137,7 +137,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal var denyX = 0f
     internal var denyY = 0f
     private var most = ""
-    internal fun deny(k: Gift, note: String = "") { denied = k; most = note; deniedAt = clock; denyX = touchX; denyY = touchY; buzz(HapticFeedbackConstants.REJECT) }
+    internal fun deny(k: Gift, note: String = "") { deniedAt = if (denied == k && most == note && clock - deniedAt < 2.3f) clock - .4f else clock; denied = k; most = note; denyX = touchX; denyY = touchY; buzz(HapticFeedbackConstants.REJECT) }
 
     fun start(s: Sim) {
         sim = s
@@ -2135,7 +2135,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 it.kind == Gift.AUTOROUTE -> { tool = if (tool == 3) 1 else 3; s.events += Event.Tap(tool); buzz(HapticFeedbackConstants.CLOCK_TICK); Drag.Hud }
                 it.kind == Gift.FERRY && s.portsFree() > 0 || it.kind == Gift.ROND && s.roundsFree() > 0 || it.kind == Gift.FEU && s.lightsFree() > 0 || it.kind == Gift.TERMINAL && s.airFree() > 0 || it.kind == Gift.PONTON && s.lagoon!!.piersFree() > 0 || it.kind == Gift.VAPORETTO && s.lagoon!!.vaposFree() > 0 -> Drag.Item(it.kind!!)
                 it.kind == Gift.TRAM && s.tramsFree() > 0 || it.kind == Gift.WAGON && s.wagonsFree() > 0 || it.kind == Gift.POLE && s.hubsFree() > 0 || it.kind == Gift.AVION && s.planesFree() > 0 -> Drag.Item(it.kind)
-                else -> Drag.Hud
+                else -> {
+                    // Reserve vide : on le dit, plutot que de laisser le doigt tirer dans le vide.
+                    val none = when (it.kind) { Gift.FERRY -> "Aucun port"; Gift.ROND -> "Aucun rond-point"; Gift.FEU -> "Aucun feu"; Gift.TERMINAL -> "Aucun aéroport"; Gift.PONTON -> "Aucun ponton"; Gift.VAPORETTO -> "Aucun vaporetto"
+                        Gift.TRAM -> "Aucune locomotive"; Gift.WAGON -> "Aucun wagon"; Gift.POLE -> "Aucun pôle"; Gift.AVION -> "Aucun avion"; else -> null }
+                    if (none != null) { touchX = px; touchY = py; deny(it.kind!!, "$none en réserve") }
+                    Drag.Hud
+                }
             }
             when (drag) {
                 is Drag.Hold -> { lineTap[it.line] = clock; s.events += Event.Tap(it.line) }
