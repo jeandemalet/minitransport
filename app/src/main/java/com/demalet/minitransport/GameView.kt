@@ -45,8 +45,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val font = ResourcesCompat.getFont(context, R.font.lexend)
     internal val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     internal val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    internal val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(font, 800, false) }
-    internal val heavy = Typeface.create(font, 800, false)
+    /** La meme graisse que les menus : la police est variable, une simple demande de gras ne l'epaissit pas. */
+    internal val heavy: Typeface = Paint().run { typeface = font; fontVariationSettings = "'wght' 850"; typeface }
+    internal val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy }
     internal val path = Path()
     internal var lastNs = 0L
     /** Images dessinees depuis l'ouverture. */
@@ -139,6 +140,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var most = ""
     internal fun deny(k: Gift, note: String = "") { deniedAt = if (denied == k && most == note && clock - deniedAt < 2.3f) clock - .4f else clock; denied = k; most = note; denyX = touchX; denyY = touchY; buzz(HapticFeedbackConstants.REJECT) }
 
+    /** Quand la partie s'est ouverte : son nom s'ecrit, puis s'en va. */
+    private var entry = -9f
+    /** Combien de temps il reste : moins longtemps sur une partie reprise. */
+    private var stay = 2.7f
     fun start(s: Sim) {
         sim = s
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
@@ -147,7 +152,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
-        opened = clock; focus = 0f; shownScore = s.state.delivered; scored = -9f
+        opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
         canals.start()
         if (s.state.time == 0f) for (st in s.state.stations) s.events += Event.NewStation(st.id)
@@ -1804,6 +1809,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.restore()
         }
 
+        drawTitle(c, s)
         drawNote(c)
         drawAxe(c)
         drawBits(c)
@@ -1828,6 +1834,25 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             text.color = alpha(ground, a); if (w > 0f) c.drawText(most, px - half + 2 * r + 2 * dp, py + 5.2f * dp, text)
             c.restore()
         }
+    }
+    /** Le nom de la ville monte lettre a lettre, comme sur un quai ; dessous, la regle du defi. */
+    private fun drawTitle(c: Canvas, s: Sim) {
+        val t = clock - entry - .45f; if (t < 0f || t > stay + .8f) return
+        val twist = s.state.twist; val name = s.city.name; val x0 = side.coerceAtLeast(20 * dp)
+        text.typeface = heavy; text.textAlign = Paint.Align.LEFT; text.textSize = 52 * dp
+        text.measureText(name).let { w -> val room = width - 2 * x0; if (w > room) text.textSize *= room / w }
+        val z = text.textSize; val base = height - max(0f, dock) - (if (twist == null) 30 else 86) * dp
+        c.save(); c.clipRect(0f, base - z, width.toFloat(), base + z * .26f)
+        text.color = ink; val each = FloatArray(name.length); text.getTextWidths(name, each); var x = x0
+        for (i in name.indices) { val up = spring((t - i * .035f) / .42f).coerceAtLeast(0f); val away = ease(stay, stay + .4f, t - i * .02f)
+            if (up > 0f) c.drawText(name, i, i + 1, x, base + z * 1.3f * (1f - up + away), text); x += each[i] }
+        c.restore()
+        if (twist == null) return
+        val e = ease(.35f, .75f, t).let { 1f - (1f - it) * (1f - it) } - ease(stay + .1f, stay + .5f, t); if (e <= 0f) return
+        text.textSize = 21 * dp; val w = x0 + 34 * dp + text.measureText(twist.title) + 26 * dp; val h = 21 * dp; val y = base + 20 * dp + h; val o = (e - 1f) * w
+        fill.color = ink; c.drawRoundRect(o - h, y - h, o + w, y + h, h, h, fill)
+        val on = if ((ground and 255) < 128) ground else LINE_COLORS[2]
+        Picto.draw(c, signOf(twist.gift), o + x0 + 12 * dp, y, 27 * dp, on); text.color = on; c.drawText(twist.title, o + x0 + 34 * dp, y + 7.4f * dp, text)
     }
     /** Materiel qui se pose sur une station. */
     private val SITED = setOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)

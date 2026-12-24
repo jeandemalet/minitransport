@@ -36,7 +36,8 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 - Une seule entrée par maison et par bâtiment ; jamais un angle droit avec sa diagonale, ni deux diagonales en croix (`Sim.addRoad`).
 - Le doigt trace, la pastille de route passe à la gomme. Ponts sur l'eau et tunnels sous les collines sont comptés par ouvrage.
-- Autoroute : tendue entre deux points, par-dessus tout ; ses bouts se reprennent. Rond-point et feu tricolore se posent sur un carrefour.
+- Dessin des rues (`core/Streets.kt`, une seule géométrie pour le plan, `Pavement.kt`, et la maquette) : largeur constante, un virage entre deux rues, un congé par angle au carrefour, une allée plus étroite par maison.
+- Autoroute : tendue entre deux points ; elle contourne maisons et bâtiments (`core/Flyover.kt`), se refuse si aucun passage n'existe, et rien ne se construit dessous. Ses bouts se reprennent. Rond-point et feu tricolore se posent sur un carrefour.
 - Une route mène toujours à un bâtiment : deux maisons ne se relient pas entre elles seules (`Sim.idle`).
 - Villes de montagne (`PEAKS`, `Maps.kt`) : des crêtes barrent la carte, davantage de tunnels sont donnés.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
@@ -58,7 +59,9 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
-- Autoroutes (`Roads.fly`) : la bretelle part dans l'axe de la rue, le tablier est une seule courbe, et celles qui se croisent prennent chacune leur étage (`tier`).
+- Autoroutes qui se croisent : chacune son étage (`tier`).
+- Défi du jour (`core/Daily.kt`) : la date donne le jeu, la ville, la carte et une règle parmi douze (`Twist`), les mêmes pour tout le monde. Cinq semaines se rejouent, une partie et un meilleur score par jour (`Store.challenge`). `CoreTest.dailies` mesure la durée de chaque règle.
+- Sons : `SON=1` et `CoreTest.listen` enregistrent chaque jeu et chaque signal en WAV. Un téléphone ne rend rien sous 250 Hz : tout son utile a des harmoniques au-dessus.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
 ## Maquette 3D

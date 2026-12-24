@@ -38,7 +38,7 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
     }
 
     private val part get() = (t / long).coerceIn(0f, 1f)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = g.heavy; fontVariationSettings = "'wght' 850" }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = g.heavy }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 

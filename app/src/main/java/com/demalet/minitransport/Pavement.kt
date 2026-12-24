@@ -70,7 +70,7 @@ class Pavement(private val g: GameView) {
         val u = g.cam.scale; val ground = g.ground
         // Ponts : ombre sur l'eau, pile et tablier, sous la chaussee.
         val pen = g.stroke; pen.strokeCap = Paint.Cap.BUTT
-        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
+        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = foot(s, i, j); val b = foot(s, j, i); val n = (b - a).unit()
             c.save(); c.translate(4f * u, 9f * u); pen.color = g.alpha(INK, .16f); g.band(c, listOf(a - n * 3f, b + n * 3f), 31f); c.restore()
             val m = (a + b) * .5f; pen.color = g.mix(ground, INK, .5f); g.band(c, listOf(m - n.perp() * 19f, m + n.perp() * 19f), 7f)
             pen.color = g.mix(ground, INK, .3f); g.band(c, listOf(a - n * 5f, b + n * 5f), 33f) }
@@ -92,9 +92,15 @@ class Pavement(private val g: GameView) {
             paint.strokeCap = Paint.Cap.ROUND
         }
         // Parapets : une rue sur l'eau est un pont.
-        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit().perp() * 14.2f
+        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = foot(s, i, j); val b = foot(s, j, i); val n = (b - a).unit().perp() * 14.2f
             pen.color = g.mix(ground, INK, if (g.night > .5f) .1f else .72f); for (q in listOf(n, n * -1f)) g.band(c, listOf(a + q, b + q), 3f) }
         g.basinsOf(c, s)
+    }
+    /** Ou commence le pont de n vers m : au bout du troncon, ou un peu plus loin si d'autres rues s'y raccordent. */
+    private fun foot(s: Sim, n: Int, m: Int): V2 {
+        val o = Cell.pos(n); val d = (Cell.pos(m) - o).unit(); val rest = s.net.around(n).filter { it != m }.map { s.net.lead(n, it) }
+        val straight = rest.isEmpty() || rest.size == 1 && rest[0].let { it.x * d.x + it.y * d.y } < -.95f
+        return if (straight) o else o + d * if (rest.size > 1) 15f else 11f
     }
     private fun grown(b: Shop) = g.births[b.id]?.let { g.spring((g.clock - it) / .55f) } ?: 1f
     /** Parking devant la facade, de la largeur du batiment. */
