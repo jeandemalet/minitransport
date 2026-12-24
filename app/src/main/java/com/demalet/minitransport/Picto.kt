@@ -8,14 +8,14 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TRUCK, CROWN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
     Gift.TERMINAL -> Sign.TERMINAL; Gift.AVION -> Sign.PLANE; Gift.FERRY -> Sign.FERRY
     Gift.ROUTE -> Sign.ROAD; Gift.AUTOROUTE -> Sign.HIGHWAY; Gift.ROND -> Sign.ROUND; Gift.FEU -> Sign.LIGHT; Gift.TUNNEL -> Sign.TUNNEL
     Gift.SHINKANSEN -> Sign.BULLET; Gift.CABLE -> Sign.CABLE
-    Gift.CAMION -> Sign.TRUCK; Gift.PONTON -> Sign.PIER; Gift.VAPORETTO -> Sign.VAPO
+    Gift.TAXI -> Sign.TAXI; Gift.MONORAIL -> Sign.MONO; Gift.DIRIGEABLE -> Sign.BLIMP; Gift.MONTGOLFIERE -> Sign.BALLOON; Gift.CERFVOLANT -> Sign.KITE; Gift.TUKTUK -> Sign.TUK; Gift.PONTON -> Sign.PIER; Gift.VAPORETTO -> Sign.VAPO
 }
 
 /** Dans les villes d'eau, les memes ouvrages changent de nature. */
@@ -63,10 +63,32 @@ object Picto {
             moveTo(-11.6f, 1f); lineTo(-7.4f, 1f); lineTo(-7.4f, -3.8f); lineTo(-3.8f, -3.8f); lineTo(-3.8f, -9.6f); lineTo(.4f, -9.6f); lineTo(.4f, -3.8f); lineTo(4f, -3.8f); quadTo(6.2f, -3.6f, 6.6f, 1f); lineTo(12.4f, 0f)
             quadTo(11f, 6f, 7.6f, 8.8f); lineTo(-8.6f, 8.8f); quadTo(-11f, 6f, -11.6f, 1f); close()
         }, { for (i in 0..3) wheel(-5f + i * 3.1f, -1f, 1f); round(-3.8f, -7.4f, .4f, -6.2f, 0f) })
-        // Camion : cabine et caisse sur un meme chassis.
-        Sign.TRUCK -> one({
-            round(-12f, -7f, 3.6f, 5.4f, .9f); shape(4.6f, -4.2f, 8.4f, -4.2f, 11.6f, .2f, 12f, 5.4f, 4.6f, 5.4f); round(-12f, 3f, 12f, 5.4f, .6f); wheel(-7.6f, 6.2f, 2.9f); wheel(-1.2f, 6.2f, 2.9f); wheel(7.8f, 6.2f, 2.9f)
-        }, { shape(6.2f, -2.6f, 7.7f, -2.6f, 9.8f, .5f, 6.2f, .5f); for (i in 0..2) round(-9.4f + i * 4.2f, -4.6f, -8.2f + i * 4.2f, .8f, .4f); wheel(-7.6f, 6.2f, 1.1f); wheel(-1.2f, 6.2f, 1.1f); wheel(7.8f, 6.2f, 1.1f) })
+        // Taxi : berline ronde, sa lanterne sur le toit.
+        Sign.TAXI -> one({
+            moveTo(-12f, 5.6f); lineTo(-12f, .6f); quadTo(-11.6f, -1.6f, -8.2f, -1.8f); lineTo(-5.4f, -6.4f); quadTo(-4.8f, -7.2f, -3.6f, -7.2f); lineTo(3.2f, -7.2f); quadTo(4.4f, -7.2f, 5.2f, -6.2f); lineTo(8.2f, -1.8f); quadTo(12f, -1.4f, 12f, 1.4f); lineTo(12f, 5.6f); close()
+            round(-3.2f, -10.6f, 3.2f, -6.8f, .9f); wheel(-6.6f, 5.8f, 3.1f); wheel(6.6f, 5.8f, 3.1f)
+        }, { shape(-5.8f, -1.8f, -3.4f, -5.4f, -.8f, -5.4f, -.8f, -1.8f); shape(.8f, -1.8f, .8f, -5.4f, 3.2f, -5.4f, 5.8f, -1.8f); wheel(-6.6f, 5.8f, 1.2f); wheel(6.6f, 5.8f, 1.2f) })
+        // Monorail : une rame a nez rond, a cheval sur sa poutre et son pilier.
+        Sign.MONO -> one({
+            moveTo(-12.4f, 1.8f); lineTo(-12.4f, -8.6f); lineTo(3.4f, -8.6f); quadTo(12.4f, -8f, 12.4f, 1.8f); close(); round(-12.4f, 3.6f, 12.4f, 6.4f, .4f); shape(-2.2f, 6f, 2.2f, 6f, 3.4f, 11.4f, -3.4f, 11.4f)
+        }, { for (i in 0..2) round(-10.4f + i * 4.4f, -6f, -7.2f + i * 4.4f, -2.2f, .5f); shape(4f, -6f, 6f, -5.6f, 8.8f, -2.2f, 4f, -2.2f) })
+        // Dirigeable : l'enveloppe, l'empennage et la nacelle.
+        Sign.BLIMP -> one({
+            moveTo(-12f, -1.6f); quadTo(-6f, -8.4f, 2.4f, -8.4f); quadTo(12.4f, -7.6f, 12.4f, -1.6f); quadTo(12.4f, 4.4f, 2.4f, 5.2f); quadTo(-6f, 5.2f, -12f, -1.6f); close()
+            shape(-12.6f, -8f, -8.6f, -8f, -5f, -3f, -9f, -1.6f); shape(-12.6f, 4.8f, -8.6f, 4.8f, -5f, -.2f, -9f, -1.6f); shape(-2.6f, 4f, 6.2f, 4f, 4.8f, 9f, -1.2f, 9f)
+        }, { for (i in 0..1) round(-.4f + i * 2.8f, 5.8f, 1.4f + i * 2.8f, 7.4f, .3f); round(-6f, -2.3f, 9.6f, -.9f, .4f) })
+        // Montgolfiere : un ballon a trois fuseaux et sa nacelle.
+        Sign.BALLOON -> one({
+            moveTo(0f, -12f); cubicTo(6.4f, -12f, 9.6f, -7.6f, 9.6f, -3.6f); cubicTo(9.6f, 1f, 5.4f, 3.4f, 3.2f, 6f); lineTo(-3.2f, 6f); cubicTo(-5.4f, 3.4f, -9.6f, 1f, -9.6f, -3.6f); cubicTo(-9.6f, -7.6f, -6.4f, -12f, 0f, -12f); close(); round(-3.2f, 7.4f, 3.2f, 12f, .9f)
+        }, { moveTo(-2f, -10.6f); quadTo(-6.4f, -3f, -2.6f, 4.4f); lineTo(-1.5f, 4.4f); quadTo(-4.4f, -3f, -.7f, -10.6f); close(); moveTo(2f, -10.6f); quadTo(6.4f, -3f, 2.6f, 4.4f); lineTo(1.5f, 4.4f); quadTo(4.4f, -3f, .7f, -10.6f); close() })
+        // Cerf-volant : le losange, ses baguettes, sa queue a noeuds.
+        Sign.KITE -> one({
+            shape(5.4f, -12f, 11.4f, -1.8f, -3.4f, 5.4f, -5.4f, -6f); shape(-4.6f, 4.4f, -2.8f, 5.6f, -7.4f, 9.4f, -11f, 9.4f, -11f, 7.8f, -8f, 7.8f); shape(-9.4f, 4.4f, -5.6f, 7.6f, -4.4f, 11.8f, -8.2f, 9.2f)
+        }, { shape(4.6f, -10.4f, 5.6f, -10.2f, -2.4f, 3.6f, -3f, 3f); shape(-4.4f, -5.6f, -4.1f, -4.6f, 9.6f, -1.6f, 9.8f, -2.6f) })
+        // Tuk-tuk : l'auvent sur ses montants, le tablier incline, trois roues.
+        Sign.TUK -> one({
+            moveTo(-11.4f, -9.4f); lineTo(6f, -9.4f); quadTo(8.4f, -9.2f, 9f, -6.6f); lineTo(7.4f, -6.6f); lineTo(10.4f, 1f); quadTo(12f, 2f, 12f, 5f); lineTo(-11.4f, 5f); close(); wheel(-6.4f, 5.8f, 3.2f); wheel(8.4f, 6.2f, 2.8f)
+        }, { shape(-9.4f, -6.6f, -1f, -6.6f, -1f, -.4f, -9.4f, -.4f); shape(.8f, -6.6f, 5.6f, -6.6f, 8f, -.4f, 4.4f, -.4f, 3.2f, 2.6f, .8f, 2.6f); wheel(-6.4f, 5.8f, 1.2f); wheel(8.4f, 6.2f, 1f) })
         // Porte-conteneurs : chateau, pile et coque fondus ; de fins joints separent les conteneurs.
         else -> one({
             moveTo(-11.4f, 2.4f); lineTo(-11.4f, -9.6f); lineTo(-6.8f, -9.6f); lineTo(-6.8f, -6.4f); lineTo(4.6f, -6.4f); lineTo(4.6f, -2f); lineTo(9.4f, -2f); lineTo(9.4f, 2.4f); lineTo(12.4f, 2.4f); quadTo(11.4f, 7.6f, 8.4f, 9.6f); lineTo(-9.6f, 9.6f); quadTo(-11.6f, 7f, -11.4f, 2.4f); close()
@@ -79,7 +101,7 @@ object Picto {
         p.rewind(); p.fillType = Path.FillType.EVEN_ODD
         c.save(); c.translate(x, y); c.scale(size / 24f, size / 24f)
         when (s) {
-            Sign.TRAM, Sign.WAGON, Sign.FERRY, Sign.TRUCK -> c.drawPath(vehicle(s), fill)
+            Sign.TRAM, Sign.WAGON, Sign.FERRY, Sign.TAXI, Sign.MONO, Sign.BLIMP, Sign.BALLOON, Sign.KITE, Sign.TUK -> c.drawPath(vehicle(s), fill)
             // Autoroute : deux voies qui filent, doubles chevrons.
             Sign.HIGHWAY -> { c.drawLine(-10f, 10f, -5f, -10f, line); c.drawLine(10f, 10f, 5f, -10f, line); for (y in intArrayOf(-5, 2)) { c.drawLine(-3f, y + 3f, 0f, y.toFloat(), line); c.drawLine(3f, y + 3f, 0f, y.toFloat(), line) } }
             Sign.ROUND -> { for (i in 0..2) { c.save(); c.rotate(i * 120f); c.drawArc(-8.6f, -8.6f, 8.6f, 8.6f, -80f, 78f, false, line); poly(5.2f, -1.4f, 12f, -1.4f, 8.6f, 3.4f); c.drawPath(p, fill); p.rewind(); c.restore() }; dot(0f, 0f, 3f) }

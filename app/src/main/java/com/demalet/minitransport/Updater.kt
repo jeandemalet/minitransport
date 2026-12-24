@@ -32,7 +32,7 @@ sealed interface Update {
 }
 
 /**
- * Mise a jour automatique, comme Nareader : lit latest.json sur le site, telecharge l'APK (Fetch),
+ * Mise a jour automatique, comme Nareader : lit latest.json, telecharge l'APK (Fetch) sur GitHub ou, a defaut, sur le site,
  * verifie son empreinte et l'installe. Android refuse un APK signe par une autre cle.
  * Un echec dit toujours pourquoi, et l'essai suivant reprend ou le precedent s'est arrete.
  */
@@ -40,7 +40,7 @@ class Updater(private val context: Context) {
     val state = MutableStateFlow<Update>(Update.Idle)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
-    private var fetch: Pair<Manifest, Fetch>? = null
+    private var fetch: Pair<Manifest, List<Fetch>>? = null
     private var current: Pair<Manifest, File>? = null
     /** Question d'Android arrivee pendant que le jeu etait en arriere-plan : posee au retour. */
     private var asked: Intent? = null
@@ -53,7 +53,7 @@ class Updater(private val context: Context) {
         state.value = Update.Checking
         scope.launch {
             state.value = try {
-                val m = json.decodeFromString<Manifest>(String(open("latest.json?t=${System.currentTimeMillis()}").let { c -> try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() } }))
+                val m = json.decodeFromString<Manifest>(String((try { open(FILES + "latest.json?t=${System.currentTimeMillis()}") } catch (e: java.io.IOException) { open(GIT + "latest/download/latest.json") }).let { c -> try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() } }))
                 require(Regex("[0-9a-f]{64}").matches(m.sha256) && m.size in 1..(300L shl 20) && Regex("MiniTransport-[A-Za-z0-9._-]{1,80}\\.apk").matches(m.file))
                 if (m.versionCode > BuildConfig.VERSION_CODE) Update.Available(m) else Update.UpToDate
             } catch (e: Exception) {
@@ -76,8 +76,9 @@ class Updater(private val context: Context) {
             val f = File(File(context.cacheDir, "update").apply { mkdirs() }, m.file)
             try {
                 f.parentFile?.listFiles()?.forEach { if (it != f) it.delete() }
-                val get = fetch?.takeIf { it.first == m }?.second ?: Fetch(URL(FILES + m.file), m.size, m.sha256, f, "MiniTransport/${BuildConfig.VERSION_NAME}").also { fetch = m to it }
-                get.get { k -> state.value = Update.Downloading(k) }
+                // Memes octets des deux cotes : le site reprend ce que GitHub a laisse, et inversement.
+                val from = fetch?.takeIf { it.first == m }?.second ?: listOf(GIT + "download/v${m.version}/", FILES).map { Fetch(URL(it + m.file), m.size, m.sha256, f, "MiniTransport/${BuildConfig.VERSION_NAME}") }.also { fetch = m to it }
+                try { from[0].get { k -> state.value = Update.Downloading(k) } } catch (e: java.io.IOException) { from[1].get { k -> state.value = Update.Downloading(k) } }
             } catch (e: Exception) {
                 android.util.Log.w("MiniMaj", "telechargement", e)
                 state.value = Update.Failed(if (e is java.net.UnknownHostException || e is java.net.ConnectException) "Pas de connexion" else "Connexion trop faible", m)
@@ -116,13 +117,13 @@ class Updater(private val context: Context) {
     fun resumed() { front = true; asked?.let { asked = null; context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     fun paused() { front = false }
 
-    private fun open(name: String): HttpURLConnection {
-        val c = (URL(FILES + name).openConnection() as HttpURLConnection).apply {
+    private fun open(url: String): HttpURLConnection {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000; readTimeout = 30_000
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "MiniTransport/${BuildConfig.VERSION_NAME}")
         }
-        if (c.responseCode != 200 || c.url.protocol != "https") { c.disconnect(); error("Reponse inattendue") }
+        if (c.responseCode != 200 || c.url.protocol != "https") { c.disconnect(); throw java.io.IOException("Reponse inattendue") }
         return c
     }
 
@@ -145,6 +146,7 @@ class Updater(private val context: Context) {
     }
 
     companion object {
+        const val GIT = "https://github.com/jeandemalet/minitransport/releases/"
         const val FILES = "https://jeandemalet.fr/minitransport/releases/"
         var live: Updater? = null
     }

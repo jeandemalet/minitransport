@@ -15,9 +15,9 @@ class River(private val points: List<V2>, val width: Float) {
 
 /** Relief d'une partie, dessine comme un plan : pans a 0, 45 et 90 degres. */
 class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList(), /** Phares, au bord de la mer. */ val lights: List<V2> = emptyList()) {
-    /** Collines du jeu de routes : on les perce d'un tunnel. */
+    /** Collines : on les perce d'un tunnel. */
     val hills = hills.map { rounded(it, true, 60f) }
-    fun hill(p: V2, margin: Float = 0f) = hills.any { l -> inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin } }
+    fun hill(p: V2, margin: Float = 0f): Boolean { for ((i, l) in hills.withIndex()) if (brows[i].near(p, margin.coerceAtLeast(0f) + 1f) && (inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin })) return true; return false }
     val raw = lakes
     val lakes = lakes.map { rounded(it, true, 60f) }
     val frames = this.lakes.map(::Frame)
@@ -43,7 +43,7 @@ class City(
     val colors: Palette, val bridges: Int, private val waters: Boolean = false,
     private val draw: Pen.() -> Unit,
 ) {
-    /** Les eaux ne changent pas : seules les collines du jeu de routes sont tirees au sort. */
+    /** Les eaux ne changent pas : seules les collines sont tirees au sort. */
     fun terrain(layout: Long, hills: Int = 0, peaks: Int = 0): Terrain = Pen().apply(draw).done(waters).let { t ->
         if (peaks > 0) return Terrain(t.center, t.rivers, t.raw, ranges(t, layout, peaks))
         if (hills == 0) return t
@@ -148,13 +148,22 @@ val CITIES = listOf(
         river(76, 980, 90, 1120, 90, 1160, 50, 2500, 50); lake(1280, 180, 60, 100)
         river(46, 220, -900, 220, 420, 90, 550, 90, 660, -40, 790, -40, 1800)
     },
+    City("lasvegas", "Las Vegas", 1850, ROSE, 2) {
+        lake(700, 560, 60, 40); lake(1180, 300, 60, 60)
+    },
     City("lecaire", "Le Caire", 2000, ROSE, 3) {
         river(60, 800, -900, 800, 40, 760, 80, 760, 300, 800, 340, 800, 460, 710, 550, 710, 1800)
         river(30, 760, 100, 660, 200, 660, 450, 735, 525); river(26, 770, 490, 810, 530, 810, 740, 710, 840)
     },
+    City("jaipur", "Jaipur", 2150, ROSE, 2) {
+        lake(1120, 220, 80, 60); river(30, 1120, 160, 1120, -900); river(30, 1200, 220, 1400, 420, 2500, 420)
+    },
     City("sanfrancisco", "San Francisco", 2300, LAGON, 3) {
         sea(-900, 1900, 340, 1900, 340, 560, 300, 520, 300, 480, 400, 380, 640, 380, 720, 460, 720, 620, 800, 700, 800, 720, 700, 820, 700, 1900, 1400, 1900, 1400, 900, 1140, 640, 1240, 640, 1120, 520, 900, 520, 900, 420,
             1000, 320, 1000, -900, 340, -900, 340, 120, 400, 180, 400, 300, 240, 300, 40, 100, -900, 100)
+    },
+    City("bangkok", "Bangkok", 2450, LAGON, 4) {
+        river(66, 800, -900, 800, 0, 680, 120, 680, 240, 840, 400, 960, 400, 1040, 480, 1040, 680, 840, 880, 840, 1800); river(30, 680, 200, 440, 200, 320, 320, 320, 640, 200, 760, -900, 760)
     },
     City("osaka", "Osaka", 2600, MAUVE, 4) {
         sea(-900, 240, 40, 240, 200, 400, 360, 400, 440, 480, 440, 600, 540, 700, 640, 700, 640, 1900, -900, 1900)
@@ -243,6 +252,11 @@ val PORTS = listOf(
         river(46, 840, 120, 840, 320, 720, 440, 720, 520, 640, 600, 640, 760); river(46, 800, 360, 960, 360, 1040, 440, 1120, 440)
         river(56, -900, 200, 480, 200); river(56, 880, 760, 880, 1800); river(46, 960, 120, 960, -900); river(46, 1120, 280, 1280, 120, 2500, 120)
     },
+    City("v_giethoorn", "Giethoorn", 1850, LAGON, 3, waters = true) {
+        sea(2500, -900, 1200, -900, 1200, 120, 1120, 200, 1120, 640, 1200, 720, 1200, 1900, 2500, 1900)
+        river(50, 760, -900, 760, 160, 720, 200, 720, 560, 800, 640, 800, 1800); river(46, 720, 320, 1120, 320); river(46, 800, 680, 1160, 680)
+        river(46, 760, 120, 520, 120, 440, 200, 440, 480); river(46, 720, 480, 440, 480, 360, 560, 360, 1800); river(46, 920, 320, 920, 680)
+    },
     City("v_lauderdale", "Fort Lauderdale", 2000, GLACE, 2, waters = true) {
         sea(2500, -900, 1140, -900, 1140, 200, 1100, 240, 1100, 680, 1100, 1900, 2500, 1900)
         river(70, 1000, -900, 1000, 80, 1040, 120, 1040, 240, 1000, 280, 1000, 560); river(70, 840, 400, 840, 1800); river(70, 840, 720, 2500, 720)
@@ -251,10 +265,18 @@ val PORTS = listOf(
         river(46, 840, 520, 640, 520); river(46, 840, 640, 640, 640); river(46, 840, 760, 640, 760)
         beacon(1060, 640)
     },
+    City("v_srinagar", "Srinagar", 2150, GLACE, 3, waters = true) {
+        sea(1160, 160, 1400, 160, 1480, 240, 1480, 640, 1400, 720, 1160, 720, 1080, 640, 1080, 240)
+        river(60, -900, 520, 480, 520, 600, 640, 840, 640, 960, 520, 1080, 520); river(46, 600, 640, 600, 320, 720, 200, 1160, 200); river(46, 840, 640, 840, 1800); river(46, 720, 200, 720, -900); river(46, 480, 520, 480, 280, 600, 280)
+    },
     City("v_bangkok", "Bangkok", 2300, ROSE, 3, waters = true) {
         river(84, 800, -900, 800, 0, 680, 120, 680, 240, 840, 400, 960, 400, 1040, 480, 1040, 680, 840, 880, 840, 1800)
         river(46, 720, 80, 520, 80, 520, -900); river(46, 520, 80, 520, 280, 600, 360, 760, 360); river(46, 680, 360, 640, 400, 640, 560, 560, 640, -900, 640)
         river(46, 760, 40, 840, 40, 960, 160, 960, 400); river(46, 960, 200, 1160, 200, 1240, 280, 2500, 280); river(46, 1040, 560, 1320, 560, 1320, 280)
+    },
+    City("v_annecy", "Annecy", 2450, AZUR, 3, waters = true) {
+        sea(2500, 560, 1040, 560, 960, 640, 960, 1900, 2500, 1900)
+        river(50, 960, 720, 720, 720, 600, 600, 600, 360, 720, 240, 1000, 240, 1080, 320, 1080, 560); river(46, 600, 480, 1080, 480); river(50, 720, 240, 720, -900); river(46, 600, 600, 360, 600, 360, -900); river(46, 720, 720, 720, 1800)
     },
     City("v_strasbourg", "Strasbourg", 2600, ACIER, 3, waters = true) {
         river(46, 560, 280, 840, 280, 920, 360, 920, 440, 840, 520, 560, 520, 480, 440, 480, 360, 560, 280)
@@ -287,8 +309,16 @@ val PORTS = listOf(
 /** Ports d'avant la 6.0, dans l'ordre : leurs records passent a la ville d'eau de meme rang. */
 val DOCKS = listOf("rotterdam", "goteborg", "hambourg", "kobe", "lehavre", "marseille", "hongkong", "tanger", "panama", "singapour", "zeebruges", "genes", "losangeles", "busan", "gdansk", "alexandrie").map { "p_$it" }
 
-/** Relief des villes du jeu de routes, de 1 (une colline ou deux) a 3 (des montagnes de tous cotes). */
-val PEAKS = mapOf("lyon" to 2, "geneve" to 3, "budapest" to 1, "montreal" to 1, "newyork" to 1, "lecaire" to 1, "sanfrancisco" to 3, "osaka" to 1, "istanbul" to 2, "tokyo" to 1, "hongkong" to 3)
+/** Relief des villes, de 1 (une colline ou deux) a 3 (des montagnes de tous cotes). PEAKS_6 : parties commencees avant la 7.0. */
+val PEAKS = mapOf("londres" to 1, "lyon" to 2, "geneve" to 3, "budapest" to 2, "montreal" to 2, "newyork" to 1, "lasvegas" to 2, "lecaire" to 1, "jaipur" to 2, "sanfrancisco" to 3, "osaka" to 2, "istanbul" to 2, "tokyo" to 2, "hongkong" to 3)
+val PEAKS_6 = mapOf("lyon" to 2, "geneve" to 3, "budapest" to 1, "montreal" to 1, "newyork" to 1, "lecaire" to 1, "sanfrancisco" to 3, "osaka" to 1, "istanbul" to 2, "tokyo" to 1, "hongkong" to 3)
+/** Le moyen de transport propre a chaque ville, en plus du tram et de l'avion : un seul, pour que la carte reste lisible. */
+val SPECIAL = mapOf("paris" to Gift.TAXI, "bordeaux" to Gift.FERRY, "londres" to Gift.METRO, "lyon" to Gift.CABLE, "geneve" to Gift.FERRY, "budapest" to Gift.METRO, "montreal" to Gift.METRO,
+    "berlin" to Gift.DIRIGEABLE, "newyork" to Gift.TAXI, "lasvegas" to Gift.MONORAIL, "lecaire" to Gift.MONTGOLFIERE, "jaipur" to Gift.CERFVOLANT, "bangkok" to Gift.TUKTUK, "sanfrancisco" to Gift.CABLE, "osaka" to Gift.SHINKANSEN, "petersbourg" to Gift.FERRY,
+    "istanbul" to Gift.FERRY, "tokyo" to Gift.SHINKANSEN, "hongkong" to Gift.CABLE)
+
+/** Villes arrivees avec la 7.0, hors des anciennes listes de records. */
+val ADDED = setOf("lasvegas", "jaipur", "bangkok", "v_giethoorn", "v_srinagar", "v_annecy")
 
 fun cities(g: Game) = if (g == Game.PORT) PORTS else CITIES
 fun city(id: String) = CITIES.firstOrNull { it.id == id } ?: PORTS.first { it.id == id }

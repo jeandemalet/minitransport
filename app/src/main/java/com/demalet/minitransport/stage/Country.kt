@@ -20,9 +20,9 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
     companion object {
         fun of(city: String) = when (city.removePrefix("v_")) {
             "bordeaux", "lyon", "strasbourg" -> VIGNES
-            "montreal", "petersbourg", "stockholm", "geneve" -> NORD
+            "montreal", "petersbourg", "stockholm", "geneve", "srinagar", "annecy" -> NORD
             "venise", "sete", "chioggia", "istanbul", "sanfrancisco" -> SUD
-            "lecaire" -> DESERT
+            "lecaire", "lasvegas", "jaipur" -> DESERT
             "osaka", "tokyo", "suzhou" -> JAPON
             "hongkong", "recife", "lauderdale", "bangkok", "cantho", "alappuzha", "tigre" -> TROPIQUE
             else -> TEMPERE

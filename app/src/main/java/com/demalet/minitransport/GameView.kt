@@ -272,7 +272,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val was = raws[t.id]
             if (was == null) {
                 // Un tram neuf vient de la reserve.
-                craft[t.id] = when (modeOf(t.line)) { Mode.METRO -> Gift.METRO; Mode.AVION -> Gift.AVION; Mode.FERRY -> Gift.FERRY; Mode.SHINKANSEN -> Gift.SHINKANSEN; Mode.CABLE -> Gift.CABLE; Mode.CAMION -> Gift.CAMION; else -> Gift.TRAM }
+                craft[t.id] = when (modeOf(t.line)) { Mode.METRO -> Gift.METRO; Mode.AVION -> Gift.AVION; Mode.FERRY -> Gift.FERRY; Mode.SHINKANSEN -> Gift.SHINKANSEN; Mode.CABLE -> Gift.CABLE; Mode.TAXI -> Gift.TAXI; Mode.MONORAIL -> Gift.MONORAIL; Mode.DIRIGEABLE -> Gift.DIRIGEABLE; Mode.MONTGOLFIERE -> Gift.MONTGOLFIERE; Mode.CERFVOLANT -> Gift.CERFVOLANT; Mode.TUKTUK -> Gift.TUKTUK; else -> Gift.TRAM }
                 if (clock - opened > .1f) source(t)?.let { glides[t.id] = Glide(cam.world(it.x, it.y) - raw, clock, .5f) }
             } else if (raw.dist(was) > 14f + modeOf(t.line).speed * .11f) glides[t.id] = Glide((poses[t.id] ?: was) - raw, clock, .38f)
             raws[t.id] = raw
@@ -284,13 +284,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 heights[t.id] = heights.getOrDefault(t.id, high).let { it + (high - it) * min(1f, frame * 9f) }
             }
             // Cap d'un avion ou d'un bateau, tenu ici : le plan et la maquette lisent le meme.
-            if (flies(t.line) || t.line == SEA) {
+            if (flies(t.line) || t.line == SEA || t.line == BLIMP) {
                 val held = (drag as? Drag.Plane)?.id == t.id && moved
                 val d = if (held) (cam.world(heldX, heldY) - s.station(t.from).pos).unit() else if (flies(t.line)) plane(s, t).second else s.bow(t) ?: carAt(s, t, 0).second
                 val goal = cam.turn(d).let { atan2(it.y, it.x) }; val now = turns[t.id] ?: goal
                 val gap = (goal - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()
                 // Un bateau vire lentement. En vol, un avion suit son trace ; au sol, il fait demi-tour sans se presser.
-                turns[t.id] = now + if (t.line == SEA) gap * min(1f, frame * 2.6f) else if (t.stopped && !held) gap.coerceIn(-3.2f * frame, 3.2f * frame) else gap * min(1f, frame * 16f)
+                turns[t.id] = now + if (t.line == SEA) gap * min(1f, frame * 2.6f) else if (t.line == BLIMP) gap * min(1f, frame * 1.7f) else if (t.stopped && !held) gap.coerceIn(-3.2f * frame, 3.2f * frame) else gap * min(1f, frame * 16f)
             }
         }
         for (k in s.state.cars) {
@@ -358,7 +358,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
      *  de tram ou de metro, et a portee egale on prefere en changer ; les autres restent sur leur voie. */
     private fun berth(s: Sim, t: Tram, px: Float, py: Float): Pair<Line, V2>? {
         val a = cam.world(px, py - lift()); val b = cam.world(px, py); var best: Pair<Line, V2>? = null; var d = reach() * 1.5f
-        for (l in s.state.network) if (l.tracks.isNotEmpty() && (if (t.line < AIR) l.id < AIR else l.id == t.line && laid(l.id) && !hangs(l.id))) {
+        for (l in s.state.network) if (l.tracks.isNotEmpty() && (if (t.line < AIR) l.id < AIR else l.id == t.line && laid(l.id) && !soars(l.id))) {
             val e = l.tracks.minOf { it.dist(a) }; val f = l.tracks.minOf { it.dist(b) } + 8f; val m = min(e, f) + if (l.id == t.line && t.line < AIR) 16f else 0f
             if (m < d) { d = m; best = l to if (e <= f) a else b }
         }
@@ -404,12 +404,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Moored -> hit(e.pier, t, .05f)
             is Event.Aboard -> hit(e.pier, t, .03f)
             is Event.Ashore -> { hit(e.pier, t, .06f); scored = t }
-            is Event.Chime -> ring(e.station, t, LINE_COLORS[BULLET], 60f)
-            is Event.Horn -> ring(e.station, t, LINE_COLORS[SEA], 60f)
+            is Event.Chime -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.MONORAIL) MONO else BULLET], 60f)
+            is Event.Horn -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.DIRIGEABLE) BLIMP else SEA], 60f)
             is Event.TakeOff -> { ring(e.station, t, ink, 60f); ring(e.station, t + Conductor.GRID, ink, 100f) }
             is Event.Unlocked -> { flies += Fly(Gift.TERMINAL, side + 112 * dp, 62 * dp, ink, now); flies += Fly(Gift.AVION, side + 112 * dp, 62 * dp, ink, now + .25f); gifted = now; buzz(HapticFeedbackConstants.LONG_PRESS) }
             is Event.Refused -> deny(e.what ?: e.why.lowercase().let {
-                when { "canal couvert" in it -> Gift.AUTOROUTE; "canal" in it -> Gift.ROUTE; "camion" in it -> Gift.CAMION; "shinkansen" in it -> Gift.SHINKANSEN; "téléphérique" in it -> Gift.CABLE; "rond-point" in it -> Gift.ROND; "feu" in it -> Gift.FEU; "tunnel" in it -> Gift.TUNNEL; "autoroute" in it -> Gift.AUTOROUTE; "ferry" in it -> Gift.FERRY; "avion" in it -> Gift.AVION; "route" in it -> Gift.ROUTE; "pont" in it -> Gift.PONT; "ligne" in it -> Gift.LIGNE; "aéroport" in it -> Gift.TERMINAL; "métro" in it -> Gift.METRO; "wagon" in it -> Gift.WAGON; else -> Gift.TRAM }
+                when { "canal couvert" in it -> Gift.AUTOROUTE; "canal" in it -> Gift.ROUTE; "taxi" in it -> Gift.TAXI; "monorail" in it -> Gift.MONORAIL; "dirigeable" in it -> Gift.DIRIGEABLE; "montgolfière" in it -> Gift.MONTGOLFIERE; "cerfs-volants" in it -> Gift.CERFVOLANT; "tuk-tuk" in it -> Gift.TUKTUK; "shinkansen" in it -> Gift.SHINKANSEN; "téléphérique" in it -> Gift.CABLE; "rond-point" in it -> Gift.ROND; "feu" in it -> Gift.FEU; "tunnel" in it -> Gift.TUNNEL; "autoroute" in it -> Gift.AUTOROUTE; "ferry" in it -> Gift.FERRY; "avion" in it -> Gift.AVION; "route" in it -> Gift.ROUTE; "pont" in it -> Gift.PONT; "ligne" in it -> Gift.LIGNE; "aéroport" in it -> Gift.TERMINAL; "métro" in it -> Gift.METRO; "wagon" in it -> Gift.WAGON; else -> Gift.TRAM }
             }, e.why)
             is Event.Alarm -> {
                 buzz(HapticFeedbackConstants.LONG_PRESS)
@@ -563,16 +563,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         drawCruise(c, s); stroke.strokeCap = Paint.Cap.BUTT; stroke.color = ground
         for (l in s.state.network) for (w in l.wet) band(c, w, LINE_W + 10f)
         stroke.strokeCap = Paint.Cap.ROUND
-        if (mute) { walks.removeAll { clock >= it.t1 }; drawLines(c, s); drawHandles(c, s); return }
+        if (mute) { walks.removeAll { clock >= it.t1 }; drawLines(c, s, false); drawHills(c, s); drawLines(c, s, true); drawHandles(c, s); return }
         drawRunways(c, s)
-        drawLines(c, s)
+        drawLines(c, s, false); drawHills(c, s); drawLines(c, s, true)
         drawHandles(c, s)
         drawDrag(c, s)
         drawRings(c)
         for (st in s.state.stations) drawStation(c, st)
-        for (t in s.state.fleet) if (laid(t.line) && !hangs(t.line)) for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
+        // Sous une colline, la rame disparait : le relief decoupe son dessin.
+        c.save(); for (h in s.land.hills) c.clipOutPath(trace(h, true))
+        for (t in s.state.fleet) if (laid(t.line) && !lofty(t.line)) for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
+        c.restore()
+        for (t in s.state.fleet) if (t.line == MONO) for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
         for (t in s.state.fleet) if (t.line == SEA) drawBoat(c, s, t)
-        for (t in s.state.fleet) if (hangs(t.line)) carAt(s, t, 0).let { (p, d) -> drawCar(c, t, 0, p, d) }
+        for (t in s.state.fleet) if (t.line == BLIMP) drawBlimp(c, s, t) else if (t.line == BALLOON) drawBalloon(c, s, t) else if (hangs(t.line) || t.line == KITE) carAt(s, t, 0).let { (p, d) -> drawCar(c, t, 0, p, d) }
+        drawWind(c, s)
         drawIdle(c, s)
         for (st in s.state.stations) drawQueue(c, st)
         drawWalks(c, s)
@@ -854,6 +859,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.save(); c.translate(5f * cam.scale, 7f * cam.scale); fill.color = alpha(INK, .14f); c.drawPath(trace(h, true), fill); c.restore()
             for (i in 0..2) { val k = 1f - .27f * i; fill.color = mix(body, PAPER, lerp(.16f, .06f, night) * i); c.drawPath(trace(h.map { m + (it - m) * k }, true), fill) }
         }
+        // Voies ferrees : le trace enfoui en pointilles de sa couleur, une bouche a chaque bout.
+        for (l in s.state.network) for ((i, runs) in l.dug.withIndex()) { val t = l.tracks.getOrNull(i) ?: continue
+            for ((a, b) in runs) {
+                fill.color = mix(tint(l.id), ground, .12f); var m = a + 12f; while (m < b - 8f) { val q = t.at(m); c.drawCircle(x(q), y(q), 2.7f * cam.scale, fill); m += 11f }
+                stroke.strokeCap = Paint.Cap.BUTT
+                for ((o, way) in listOf(a to 1f, b to -1f)) { if (o < 2f || o > t.length - 2f) continue; val q = t.at(o); val n = t.dir(o) * way; val z = if (hauls(l.id)) 18f else 14f
+                    stroke.color = mix(ground, ink, .75f); band(c, listOf(q - n.perp() * z, q + n.perp() * z), 9f)
+                    stroke.color = INK; band(c, listOf(q + n * 3f - n.perp() * (z - 5f), q + n * 3f + n.perp() * (z - 5f)), 7f) }
+                stroke.strokeCap = Paint.Cap.ROUND
+            } }
         for (k in s.net.dug) {
             val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
             // Trace enfoui en pointilles.
@@ -1167,6 +1182,25 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             stroke.strokeCap = Paint.Cap.BUTT; c.drawPath(path, stroke); stroke.pathEffect = null; stroke.strokeCap = Paint.Cap.ROUND; stroke.color = col
             return
         }
+        if (drifts(line)) {
+            // Route du ciel en pointilles, un mat a chaque bout.
+            fill.color = mix(ground, stroke.color, .8f); dots(c, Track(pts), 14f, 15f, 2.6f)
+            for (q in listOf(pts.first(), pts.last())) { fill.color = stroke.color; c.drawCircle(x(q), y(q), 8f * cam.scale, fill); fill.color = ground; c.drawCircle(x(q), y(q), 4.4f * cam.scale, fill) }
+            return
+        }
+        if (line == KITE) {
+            // Fil tendu, et ses fanions en chevrons.
+            band(c, pts, w * .26f); val t = Track(pts); val n = max(1, (t.length / 34f).toInt()); fill.color = stroke.color
+            for (i in 0 until n) { val m = t.length * (i + .5f) / n; val q = t.at(m); val d = t.dir(m); val e = d.perp() * (if (i % 2 == 0) 9f else -9f); path.rewind()
+                path.moveTo(x(q - d * 5f), y(q - d * 5f)); (q + d * 5f).let { path.lineTo(x(it), y(it)) }; (q + e).let { path.lineTo(x(it), y(it)) }; path.close(); c.drawPath(path, fill) }
+            return
+        }
+        if (line == MONO) {
+            // Poutre en hauteur : son ombre, une bande pleine et un filet clair.
+            val col = stroke.color; stroke.color = alpha(INK, .16f * Color.alpha(col) / 255f); band(c, pts.map { it + V2(3f, 6f) }, w * .9f)
+            stroke.color = col; band(c, pts, w * 1.1f); stroke.color = mix(col, PAPER, .85f).let { if (Color.alpha(col) < 255) alpha(it, Color.alpha(col) / 255f) else it }; band(c, pts, w * .26f); stroke.color = col
+            return
+        }
         if (flies(line)) { fill.color = mix(ground, stroke.color, .8f); dots(c, Track(pts), 40f, 15f, 2.3f); return }
         if (line < TRAMS) { band(c, pts, w); return }
         if (hangs(line)) {
@@ -1193,14 +1227,17 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     private var dash: android.graphics.DashPathEffect? = null
     private var dashFor = 0f
-    internal fun drawLines(c: Canvas, s: Sim) {
+    /** high : seulement les voies qui passent au-dessus du relief, ou seulement les autres. */
+    internal fun drawLines(c: Canvas, s: Sim, high: Boolean) {
         val live = s.state.network.map { it.id }
         for (id in skins.keys.filter { it !in live }) { val k = skins.remove(id)!!; for (i in k.keys.indices) ghosts += Ghost(shown(k, i), LINE_COLORS[id], clock) }
         ghosts.removeAll { clock - it.t0 > .28f }
+        if (!high)
         // Un troncon retire s'amincit jusqu'a disparaitre.
         for (g in ghosts) { val x = 1f - (clock - g.t0) / .28f; stroke.color = g.color; band(c, g.pts, LINE_W * x * x) }
         // Le metro passe sous les trams.
         for (l in s.state.network.sortedBy { if (it.mode == Mode.METRO) 0 else if (hangs(it.id)) 2 else 1 }) {
+            if (lofty(l.id) != high) continue
             val k = skin(s, l)
             stroke.color = tint(l.id)
             for (i in k.keys.indices) if (held(l, k.keys[i])) { stroke.color = alpha(tint(l.id), .3f); rail(c, l.id, shown(k, i), LINE_W * .5f); stroke.color = tint(l.id) }
@@ -1232,8 +1269,47 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
     }
 
+    private fun basketSeat(i: Int) = if (i == 0) V2(0f, 0f) else V2(13f, 0f).rot((i - 1) * 6.2832f / 7)
+    /** Montgolfiere vue d'en haut : huit fuseaux, la couronne, les voyageurs en rond. Son ombre s'eloigne quand elle monte. */
+    private fun drawBalloon(c: Canvas, s: Sim, t: Tram) {
+        val p = carAt(s, t, 0).first; val born = cars.getOrPut(t.id * 8) { if (clock - opened < .1f) -9f else clock }
+        val u = cam.scale * spring((clock - born) / .4f); val col = tint(BALLOON); val len = t.path?.length ?: 1f; val up = if (t.stopped) .2f else .2f + .8f * ease(0f, 90f, min(t.s, len - t.s)); val r = 25f * u * (1f + .05f * up)
+        fill.color = alpha(INK, .15f); c.drawCircle(x(p) + 13f * up * u, y(p) + 26f * up * u, r * .95f, fill)
+        fill.color = ground; c.drawCircle(x(p), y(p), r + 2f * u, fill); fill.color = col; c.drawCircle(x(p), y(p), r, fill)
+        fill.color = mix(col, PAPER, .55f); val spin = clock * 4f + t.id * 20f; for (i in 0..3) c.drawArc(x(p) - r, y(p) - r, x(p) + r, y(p) + r, spin + i * 90f, 45f, true, fill)
+        fill.color = PAPER; c.drawCircle(x(p), y(p), 19f * u, fill)
+        for (i in 0 until Tram.BASKET) { if (walks.any { it.way == 1 && it.tram == t.id && it.seat == i }) continue; val q = seat(s, t, i); val k = t.riders.getOrNull(i)
+            if (k == null) { fill.color = alpha(INK, .3f); c.drawCircle(x(q), y(q), 1.4f * u, fill) } else glyph(c, k, x(q), y(q), 4.2f * u, INK) }
+    }
+    /** Le vent du jour souffle au milieu de la ligne : trois chevrons qui filent dans son sens. */
+    private fun drawWind(c: Canvas, s: Sim) {
+        val t = s.line(BALLOON)?.tracks?.firstOrNull() ?: return; val w = s.wind(); val m = t.at(t.length / 2) + t.dir(0f).perp() * 34f
+        for (i in 0..2) { val z = (clock * .55f + i / 3f) % 1f; val q = m + w * (z * 66f - 33f); val e = w.perp() * 7f
+            stroke.color = alpha(tint(BALLOON), sin(PI.toFloat() * z)); band(c, listOf(q - w * 6f + e, q, q - w * 6f - e), 3.6f) }
+    }
+    internal fun blimpSeat(i: Int) = V2(22f - (i / 3) * 9.8f, (i % 3 - 1) * 9.2f)
+    /** Dirigeable vu d'en haut : son ombre glisse loin dessous, l'enveloppe porte ses voyageurs sur un panneau clair. */
+    private fun drawBlimp(c: Canvas, s: Sim, t: Tram) {
+        val p = carAt(s, t, 0).first; val born = cars.getOrPut(t.id * 8) { if (clock - opened < .1f) -9f else clock }
+        val u = cam.scale * spring((clock - born) / .4f); val a = Math.toDegrees((turns[t.id] ?: 0f).toDouble()).toFloat(); val col = tint(BLIMP)
+        val len = t.path?.length ?: 1f; val up = if (t.stopped) .25f else .25f + .75f * ease(0f, 110f, min(t.s, len - t.s))
+        fun hull(m: Float) { path.rewind(); path.moveTo((-45f - m) * u, 0f); path.cubicTo(-28f * u, (-17f - m) * u, -6f * u, (-19f - m) * u, 10f * u, (-18.5f - m) * u); path.cubicTo(30f * u, (-17f - m) * u, (41f + m) * u, -9f * u, (41f + m) * u, 0f)
+            path.cubicTo((41f + m) * u, 9f * u, 30f * u, (17f + m) * u, 10f * u, (18.5f + m) * u); path.cubicTo(-6f * u, (19f + m) * u, -28f * u, (17f + m) * u, (-45f - m) * u, 0f); path.close() }
+        c.save(); c.translate(x(p) + 12f * up * u, y(p) + 24f * up * u); c.rotate(a); fill.color = alpha(INK, .15f); hull(-2f); c.drawPath(path, fill); c.restore()
+        c.save(); c.translate(x(p), y(p) + 1.6f * sin(clock * 1.1f + t.id) * u); c.rotate(a)
+        for (q in intArrayOf(-1, 1)) { path.rewind(); path.moveTo(-24f * u, q * 8f * u); path.lineTo(-38f * u, q * 21f * u); path.lineTo(-48f * u, q * 21f * u); path.lineTo(-42f * u, q * 2f * u); path.close(); fill.color = mix(col, INK, .18f); c.drawPath(path, fill) }
+        fill.color = ground; hull(2f); c.drawPath(path, fill); fill.color = col; hull(0f); c.drawPath(path, fill)
+        fill.color = PAPER; c.drawRoundRect(-25f * u, -14.4f * u, 29f * u, 14.4f * u, 7f * u, 7f * u, fill)
+        fill.color = mix(col, INK, .18f); c.drawRoundRect(-46f * u, -1.3f * u, -27f * u, 1.3f * u, u, u, fill)
+        c.restore()
+        for (i in 0 until Tram.GONDOLA) { if (walks.any { it.way == 1 && it.tram == t.id && it.seat == i }) continue; val q = seat(s, t, i); val r = t.riders.getOrNull(i)
+            if (r == null) { fill.color = alpha(INK, .3f); c.drawCircle(x(q), y(q), 1.4f * u, fill) } else glyph(c, r, x(q), y(q), 4.2f * u, INK) }
+    }
     internal fun seat(s: Sim, t: Tram, i: Int): V2 {
-        if (hauls(t.line)) { val (p, d) = carAt(s, t, 0); return p + d * (4.6f - i * 17f) }
+        if (hauls(t.line)) { val (p, d) = carAt(s, t, 0); return p + d * (if (t.line == TUK) 1.6f - i * 9.4f else 7f - i * 9.4f) }
+        if (t.line == KITE) { val (p, d) = carAt(s, t, 0); return p + d.perp() * (4.8f - i * 9.6f) + d * 3f }
+        if (t.line == BALLOON) return carAt(s, t, 0).first + basketSeat(i)
+        if (t.line == BLIMP) return carAt(s, t, 0).first + blimpSeat(i).rot((turns[t.id] ?: 0f) + cam.angle)
         val (p, d) = carAt(s, t, i / Tram.SEATS)
         val j = i % Tram.SEATS
         // Dans une motrice, les places reculent derriere le pare-brise.
@@ -1346,7 +1422,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Tram souleve : il ne reste que sa place sur la voie.
         val gone = dragTram == t.id && moved
         val engine = t.engine(k)
-        val pale = t.line == BULLET || hangs(t.line)
+        val pale = t.line >= BULLET
         if (hangs(t.line) && gone) { c.restore(); return }
         if (hangs(t.line)) {
             // Cabine : son ombre loin dessous, une caisse claire a toit colore, la pince sur le cable.
@@ -1355,6 +1431,35 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             fill.color = tint(t.line); box(14.4f, 13.4f, 5f, fill)
             fill.color = PAPER; box(11f, 10f, 2.6f, fill)
             stroke.color = tint(t.line); stroke.strokeWidth = 3f * u; c.drawLine(-14f * u, 0f, 14f * u, 0f, stroke)
+        } else if (t.line == TAXI) {
+            // Taxi : caisse claire a capot et coffre de couleur, lanterne jaune.
+            fill.color = ground; box(19f, 10.4f, 6f, fill); fill.color = tint(TAXI); box(17.6f, 9f, 5f, fill)
+            fill.color = PAPER; c.drawRoundRect(-14.6f * u, -7.4f * u, 12.4f * u, 7.4f * u, 3.4f * u, 3.4f * u, fill)
+            fill.color = 0xFFE2AB3C.toInt(); c.drawRoundRect(13.4f * u, -4.6f * u, 16.4f * u, 4.6f * u, 1.4f * u, 1.4f * u, fill)
+        } else if (t.line == TUK) {
+            // Tuk-tuk : un nez etroit, une roue devant, l'auvent clair raye.
+            val col = tint(TUK); fun hull(m: Float) { val z = m * u; path.rewind(); path.moveTo(-15f * u - z, -8.6f * u - z); path.lineTo(5f * u, -8.6f * u - z); path.lineTo(15f * u + z, -3.4f * u - z * .6f); path.lineTo(15f * u + z, 3.4f * u + z * .6f); path.lineTo(5f * u, 8.6f * u + z); path.lineTo(-15f * u - z, 8.6f * u + z); path.close() }
+            fill.color = ground; hull(1.8f); c.drawPath(path, fill); fill.color = col; hull(0f); c.drawPath(path, fill)
+            fill.color = PAPER; c.drawRoundRect(-13.4f * u, -7f * u, 7f * u, 7f * u, 2f * u, 2f * u, fill)
+            fill.color = 0xFFE2AB3C.toInt(); c.drawRoundRect(9.4f * u, -2.6f * u, 12.6f * u, 2.6f * u, u, u, fill)
+        } else if (t.line == KITE) {
+            // Cerf-volant : un losange bicolore, sa croix de baguettes et sa queue qui ondule.
+            val col = tint(KITE); stroke.color = col; stroke.strokeWidth = 2f * u; path.rewind(); path.moveTo(-17f * u, 0f)
+            for (i in 1..12) path.lineTo((-17f - i * 2.2f) * u, 3.4f * sin(i * .9f - clock * 7f + t.id) * min(1f, i / 4f) * u); c.drawPath(path, stroke)
+            fun sail(m: Float) { val z = m * u; path.rewind(); path.moveTo(16f * u + z, 0f); path.lineTo(3f * u, 15f * u + z); path.lineTo(-18f * u - z, 0f); path.lineTo(3f * u, -15f * u - z); path.close() }
+            c.save(); c.rotate(-Math.toDegrees(atan2(e.y, e.x).toDouble()).toFloat()); c.translate(8f * u, 16f * u); c.rotate(Math.toDegrees(atan2(e.y, e.x).toDouble()).toFloat()); fill.color = alpha(INK, .13f); sail(0f); c.drawPath(path, fill); c.restore()
+            fill.color = ground; sail(2.4f); c.drawPath(path, fill); fill.color = col; sail(0f); c.drawPath(path, fill)
+            fill.color = PAPER; path.rewind(); path.moveTo(12f * u, 0f); path.lineTo(3f * u, 11.4f * u); path.lineTo(-4.6f * u, 6.4f * u); path.lineTo(-4.6f * u, -6.4f * u); path.lineTo(3f * u, -11.4f * u); path.close(); c.drawPath(path, fill)
+        } else if (t.line == MONO) {
+            // Monorail : rame a nez rond, toit clair d'un bout a l'autre.
+            if (k > 0 && engine) c.scale(-1f, 1f)
+            fun hull(m: Float) { val z = m * u; path.rewind(); path.moveTo(-20.5f * u, -11f * u - z)
+                if (engine) { path.lineTo(12f * u, -11f * u - z); path.cubicTo(22f * u, -11f * u - z, 27f * u + z, -6f * u, 27f * u + z, 0f); path.cubicTo(27f * u + z, 6f * u, 22f * u, 11f * u + z, 12f * u, 11f * u + z) }
+                else { path.lineTo(20.5f * u, -11f * u - z); path.lineTo(20.5f * u, 11f * u + z) }
+                path.lineTo(-20.5f * u, 11f * u + z); path.close() }
+            fill.color = ground; hull(1.8f); c.drawPath(path, fill); fill.color = tint(MONO); hull(0f); c.drawPath(path, fill)
+            fill.color = PAPER; c.drawRoundRect(-20.5f * u, -7.8f * u, (if (engine) 13f else 20.5f) * u, 7.8f * u, 1.5f * u, 1.5f * u, fill)
+            if (engine) { fill.color = INK; path.rewind(); path.moveTo(15.4f * u, -7f * u); path.quadTo(22.6f * u, -5.6f * u, 22.8f * u, 0f); path.quadTo(22.6f * u, 5.6f * u, 15.4f * u, 7f * u); path.close(); c.drawPath(path, fill) }
         } else if (t.line == BULLET) {
             // Shinkansen : caisse blanche cerclee, nez tres long a chaque bout.
             if (k > 0 && engine) c.scale(-1f, 1f)
@@ -1389,7 +1494,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (couple == t.id) { stroke.color = ink; stroke.strokeWidth = 2.6f * u; val e = (16f + 1.5f * sin(clock * 10f)) * u; c.drawRoundRect(-23f * u, -e, 25f * u, e, 9f * u, 9f * u, stroke) }
         c.restore()
         if (gone) return
-        for (i in 0 until Tram.SEATS) {
+        for (i in 0 until if (t.cargo > 0) t.cargo else Tram.SEATS) {
             val j = k * Tram.SEATS + i
             val r = t.riders.getOrNull(j)
             // Place libre : un point. On voit d'un coup d'oeil ce qu'une rame peut encore prendre.
@@ -1465,10 +1570,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     /** Pendant le trace, ce qui est a portee : les autres stations se voilent. */
     internal fun range(c: Canvas, s: Sim, line: Int, from: Int) {
-        if (line != BULLET && !hangs(line)) return
+        if (s.least(line) == 0f && s.most(line) > 1e8f) return
         val at = s.station(from).pos
         stroke.color = alpha(LINE_COLORS[line], .45f); stroke.strokeWidth = 2.5f * cam.scale
-        c.drawCircle(x(at), y(at), (if (line == BULLET) Sim.BULLET_MIN else Sim.CABLE_MAX) * cam.scale, stroke)
+        c.drawCircle(x(at), y(at), (if (s.least(line) > 0f) s.least(line) else s.most(line)) * cam.scale, stroke)
         for (st in s.state.stations) if (st.id != from && s.fits(line, from, st.id)) c.drawCircle(x(st.pos), y(st.pos), (36f + 3f * conductor.beat()) * cam.scale, stroke)
     }
 
@@ -1496,7 +1601,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Drag.End -> s.line(g.line)?.takeIf { !it.loop }?.let { l ->
                 stroke.color = LINE_COLORS[l.id]
                 val a = if (g.end) l.stops.last() else l.stops.first()
-                if (l.stops.size < Sim.BULLET_STOPS) range(c, s, l.id, a)
+                if (l.id == BULLET && l.stops.size < Sim.BULLET_STOPS || l.id == KITE && l.stops.size < 5) range(c, s, l.id, a)
                 stroke.color = LINE_COLORS[l.id]
                 sketched = listOf(follow(0, a, s.sketch(a, l, g.end, f)))
                 rail(c, l.id, sketched[0], LINE_W); bar(c, sketched[0])
@@ -1569,7 +1674,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Au-dessus de la barre, un instant : ce qu'apporte la ligne speciale que l'on vient de choisir. */
     private fun drawNote(c: Canvas) {
         if (picked != noteOf) { noteOf = picked; noteAt = clock }
-        val kind = when { picked < TRAMS -> null; hangs(picked) -> Gift.CABLE; picked == BULLET -> Gift.SHINKANSEN; picked < AIR -> Gift.METRO; else -> null }
+        val kind = when { picked < TRAMS -> null; hangs(picked) -> Gift.CABLE; picked == BULLET -> Gift.SHINKANSEN; picked == TAXI -> Gift.TAXI; picked == MONO -> Gift.MONORAIL; picked == BLIMP -> Gift.DIRIGEABLE; picked == BALLOON -> Gift.MONTGOLFIERE; picked == KITE -> Gift.CERFVOLANT; picked == TUK -> Gift.TUKTUK; picked < AIR -> Gift.METRO; else -> null }
         val a = clock - noteAt; val it = items.firstOrNull { it.kind == null && it.line == picked }
         if (kind?.boon == null || it == null || lent || drag != null || axe >= 0 || a > 5f) return
         val words = kind.boon!!.split(" ; "); val z = ease(0f, .2f, a) * (1f - ease(4.7f, 5f, a))
@@ -1710,7 +1815,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Les moyens de transport n'apparaissent qu'une fois recus.
         val rails = if (g.road) emptyList() else s.palette()
         val works = if (g.canal) listOfNotNull(Gift.PONTON.takeIf { g.pierStock > 0 }, Gift.VAPORETTO.takeIf { g.vapoStock > 0 }) else if (g.road) listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() })
-            else listOfNotNull(Gift.PONT, Gift.POLE.takeIf { g.hubs > 0 }, Gift.TERMINAL.takeIf { g.airports > 0 })
+            else listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() }, Gift.POLE.takeIf { g.hubs > 0 }, Gift.TERMINAL.takeIf { g.airports > 0 })
         val rolling = if (g.road) listOfNotNull(Gift.ROUTE, Gift.AUTOROUTE.takeIf { g.highwayStock > 0 }, Gift.ROND.takeIf { g.roundStock > 0 }, Gift.FEU.takeIf { g.lightStock > 0 })
             else listOfNotNull(Gift.TRAM, Gift.WAGON.takeIf { g.wagons > 0 }, Gift.FERRY.takeIf { g.ports > 0 }, Gift.AVION.takeIf { g.airports > 0 })
         twoRows = upright && works.size + rolling.size > 5
@@ -1752,7 +1857,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 // Metro : double filet, comme sa voie.
                 if (it.line in TRAMS until AIR) { stroke.color = ground; stroke.strokeWidth = 2.5f * dp; c.drawCircle(it.x, it.y, z * .62f, stroke) }
                 if (used[it.line] < .98f) { fill.color = ground; c.drawCircle(it.x, it.y, z * .733f * o * (1f - used[it.line]), fill) }
-                if (it.line >= BULLET) Picto.draw(c, if (it.line == BULLET) Sign.BULLET else if (hauls(it.line)) Sign.TRUCK else Sign.CABLE, it.x, it.y, z * 1.24f, mix(mix(ground, col, o), PAPER, used[it.line]))
+                if (it.line >= BULLET) Picto.draw(c, when (it.line) { BULLET -> Sign.BULLET; TAXI -> Sign.TAXI; MONO -> Sign.MONO; BLIMP -> Sign.BLIMP; BALLOON -> Sign.BALLOON; KITE -> Sign.KITE; TUK -> Sign.TUK; else -> Sign.CABLE }, it.x, it.y, z * 1.24f, mix(mix(ground, col, o), PAPER, used[it.line]))
                 chosen[it.line] += ((if (picked == it.line) 1f else 0f) - chosen[it.line]) * min(1f, frame * 16f)
                 val q = chosen[it.line]
                 if (q > .02f) { stroke.color = alpha(ink, q); stroke.strokeWidth = 2.5f * dp; c.drawCircle(it.x, it.y, lerp(11f, 17.5f, q) * dp * slim, stroke) }
@@ -1855,7 +1960,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             Gift.POLE -> { c.drawCircle(px, py, 10f * u, stroke); c.drawCircle(px, py, 5.5f * u, fill) }
             Gift.PONT -> { c.drawLine(px - 11 * u, py - 5 * u, px + 11 * u, py - 5 * u, stroke); c.drawArc(px - 7 * u, py - 3 * u, px + 7 * u, py + 13 * u, 180f, 180f, false, stroke) }
             Gift.LIGNE -> c.drawCircle(px, py, 9 * u, stroke)
-            Gift.ROUTE, Gift.FERRY, Gift.AUTOROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.TERMINAL, Gift.SHINKANSEN, Gift.CABLE, Gift.CAMION, Gift.PONTON, Gift.VAPORETTO -> Picto.draw(c, signOf(k), px, py, 26 * u, color)
+            Gift.ROUTE, Gift.FERRY, Gift.AUTOROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.TERMINAL, Gift.SHINKANSEN, Gift.CABLE, Gift.TAXI, Gift.MONORAIL, Gift.DIRIGEABLE, Gift.MONTGOLFIERE, Gift.CERFVOLANT, Gift.TUKTUK, Gift.PONTON, Gift.VAPORETTO -> Picto.draw(c, signOf(k), px, py, 26 * u, color)
             Gift.METRO -> { c.drawCircle(px, py, 10 * u, stroke); c.drawCircle(px, py, 5 * u, stroke) }
             Gift.AVION -> planeBody(c, px, py, -PI.toFloat() / 4, .62f * u, color)
         }
@@ -1893,6 +1998,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (!done(16) && g.network.count { it.mode == Mode.AVION } > 1) mark(16)
         if (!done(2048) && g.network.any { it.mode == Mode.CABLE }) mark(2048)
         if (!done(4096) && g.network.any { it.mode == Mode.SHINKANSEN }) mark(4096)
+        for ((line, bit) in OWN) if (!done(bit) && s.line(line) != null) mark(bit)
         val full = g.stations.sortedByDescending { it.waiting.size }
         if (!done(HUBBED) && g.stations.any { it.hub }) mark(HUBBED)
         if (!done(32) && g.stations.count { it.port } >= 2) mark(32)
@@ -1908,6 +2014,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Telepherique, shinkansen : toucher la pastille, puis relier deux stations a la bonne distance.
             !done(2048) && s.owned(BULLET + 1) && s.line(BULLET + 1) == null -> special(s, BULLET + 1, full)
             !done(4096) && s.owned(BULLET) && s.line(BULLET) == null -> special(s, BULLET, full)
+            OWN.any { (l, bit) -> !done(bit) && s.owned(l) && s.line(l) == null } -> special(s, OWN.first { (l, bit) -> !done(bit) && s.owned(l) && s.line(l) == null }.first, full)
             !done(8) && s.airFree() > 0 -> chip(Gift.TERMINAL)?.let { c ->
                 val a = g.stations.firstOrNull { it.air }
                 val to = if (a == null) full[0] else g.stations.maxBy { it.pos.dist(a.pos) }.takeIf { it.pos.dist(a.pos) >= Sim.AIR_GAP }
@@ -2026,7 +2133,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if ((g is Drag.New || g is Drag.Tap) && !moved && clock - pressAt > .5f) sim?.let { s ->
             val x = s.station(if (g is Drag.New) g.from else (g as Drag.Tap).from)
             // Une rame a quai se prend de la meme facon.
-            s.state.fleet.firstOrNull { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !hangs(it.line) }?.let { over = -1; grab(s, it, x.pos); buzz(HapticFeedbackConstants.LONG_PRESS); return }
+            s.state.fleet.firstOrNull { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }?.let { over = -1; grab(s, it, x.pos); buzz(HapticFeedbackConstants.LONG_PRESS); return }
             val k = s.gear(x) ?: return@let
             take(s, x, k); buzz(HapticFeedbackConstants.LONG_PRESS); return
         }
@@ -2198,12 +2305,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
         var seg: Drag.Seg? = null
         var segD = r * .75f
-        for (l in s.state.network) if (laid(l.id) && !hangs(l.id)) l.tracks.forEachIndexed { i, t ->
+        for (l in s.state.network) if (laid(l.id) && !soars(l.id)) l.tracks.forEachIndexed { i, t ->
             val d = t.dist(p)
             if (d < segD) { segD = d; seg = Drag.Seg(l.id, l.stops[i], l.stops[(i + 1) % l.stops.size]) }
         }
         var rope: Drag.Rope? = null
-        for (l in s.state.network) if (hangs(l.id) && l.tracks.isNotEmpty()) { val d = l.tracks[0].dist(p); if (d < segD) { segD = d; val (a, b) = l.stops; rope = if (s.station(a).pos.dist(p) < s.station(b).pos.dist(p)) Drag.Rope(l.id, b, a) else Drag.Rope(l.id, a, b) } }
+        for (l in s.state.network) if (soars(l.id) && l.tracks.isNotEmpty()) { val d = l.tracks[0].dist(p); if (d < segD) { segD = d; val (a, b) = l.stops; rope = if (s.station(a).pos.dist(p) < s.station(b).pos.dist(p)) Drag.Rope(l.id, b, a) else Drag.Rope(l.id, a, b) } }
         drag = rope ?: seg ?: Drag.Pan
         if (drag != Drag.Pan) s.events += Event.Grab(p.x)
     }
@@ -2211,7 +2318,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Voiture sous le doigt. Le coeur d'une station reste a la station : c'est de la que part une ligne. */
     private fun carUnder(s: Sim, p: V2, st: Station?, limit: Float): Pair<Tram, Int>? {
         var best: Pair<Tram, Int>? = null; var d = min(limit, max(26f, reach() * .85f))
-        for (t in s.state.fleet) if (!flies(t.line) && !hangs(t.line)) for (k in 0 until if (t.line == SEA) 1 else t.cars) {
+        for (t in s.state.fleet) if (!flies(t.line) && !soars(t.line)) for (k in 0 until if (t.line == SEA) 1 else t.cars) {
             // Entre motrice et wagon, le doigt prend plutot la motrice, donc toute la rame.
             val e = carAt(s, t, k).first.dist(p) * if (t.engine(k)) 1f else 1.3f; if (e < d) { d = e; best = t to k } }
         return if (st != null && st.pos.dist(p).let { it < 19f || it < d }) null else best
@@ -2261,7 +2368,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
             is Drag.Gear -> if (moved) take(s, s.station(g.id), g.kind)
             // Une station hors de portee se traverse : le refus n'arrive qu'en lachant dessus.
-            is Drag.New -> if (entered && s.nextLine(picked)?.let { s.fits(it, g.from, id) } != false) s.open(g.from, id, picked)?.let { picked = -1; lent = false; drag = if (hangs(it.id)) Drag.Rope(it.id, g.from, id, true) else Drag.End(it.id, true) }
+            is Drag.New -> if (entered && s.nextLine(picked)?.let { s.fits(it, g.from, id) } != false) s.open(g.from, id, picked)?.let { picked = -1; lent = false; drag = if (soars(it.id)) Drag.Rope(it.id, g.from, id, true) else Drag.End(it.id, true) }
             is Drag.Rope -> if (moved && (!g.set || s.station(g.free).pos.dist(p) > max(56f, reach() * 1.5f))) s.line(g.line)?.let { l -> s.close(l); hit(g.free, clock, -.2f); buzz(HapticFeedbackConstants.CLOCK_TICK); again(g.line, g.from) }
             is Drag.End -> s.line(g.line)?.let { l ->
                 val list = if (g.end) l.stops else l.stops.reversed()
@@ -2350,8 +2457,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Lache loin d'une station, le troncon garde la forme que le doigt lui a donnee.
             is Drag.Seg -> if (moved) { if (py < height - dock) s.line(g.line)?.let { l -> segment(l, g).let { i -> if (i >= 0 && s.reshape(l, i, p)) put(p) } } }
                 else s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) deny(Gift.TRAM, "Aucune locomotive en réserve") else if (s.addTram(l.id, closest(l)) != null) put(p) }
-            is Drag.New -> s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) deny(if (n == BULLET) Gift.SHINKANSEN else Gift.CABLE, if (n == BULLET) "Gares trop proches" else "Stations trop éloignées") }
-            is Drag.End -> s.line(g.line)?.let { l -> if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) deny(Gift.SHINKANSEN, "Gares trop proches") }
+            is Drag.New -> s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) deny(when (n) { BULLET -> Gift.SHINKANSEN; BLIMP -> Gift.DIRIGEABLE; BALLOON -> Gift.MONTGOLFIERE; KITE -> Gift.CERFVOLANT; else -> Gift.CABLE }, if (n == BULLET) "Gares trop proches" else if (drifts(n)) "Stations trop proches" else "Stations trop éloignées") }
+            is Drag.End -> s.line(g.line)?.let { l -> if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) { if (l.id == KITE) deny(Gift.CERFVOLANT, "Fil trop long") else deny(Gift.SHINKANSEN, "Gares trop proches") } }
             is Drag.Plane -> s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->
                 if (!moved) { cheer(t); return@let }
                 if (py > height - dock) { poses[t.id] = cam.world(heldX, heldY); s.recallPlane(t); s.events += Event.Back }
@@ -2489,6 +2596,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         const val TILTED = 131072
         const val TAKEN = 262144
         const val HUBBED = 524288
+        /** Taxi, monorail, dirigeable : leur geste est-il connu ? */
+        val OWN = listOf(TAXI to 1048576, MONO to 2097152, BLIMP to 4194304, BALLOON to 8388608, KITE to 16777216, TUK to 33554432)
         /** Trame des carreaux. */
         private val DOTS = (1 until (WORLD_W / Cell.SIZE).toInt()).flatMap { i -> (1 until (WORLD_H / Cell.SIZE).toInt()).flatMap { j -> listOf(i * Cell.SIZE, j * Cell.SIZE) } }.toFloatArray()
         const val LINE_W = 11f

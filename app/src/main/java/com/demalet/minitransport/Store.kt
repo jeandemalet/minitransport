@@ -53,8 +53,9 @@ class Store(context: Context) {
     init {
         if (p.contains("token")) p.edit().remove("token").apply()
         // Avant la 6.0, le port avait ses seize villes : leurs records passent aux villes d'eau, rang pour rang.
+        val first = CITIES.filter { it.id !in ADDED }; val wet = PORTS.filter { it.id !in ADDED }
         if (DOCKS.any { p.contains("best_port_$it") || p.contains("free_port_$it") }) p.edit().apply {
-            DOCKS.forEachIndexed { i, old -> val was = best(old, Game.PORT); if (was > best(PORTS[i].id, Game.PORT)) putInt("best_port_${PORTS[i].id}", was); remove("best_port_$old"); remove("free_port_$old") }
+            DOCKS.forEachIndexed { i, old -> val was = best(old, Game.PORT); if (was > best(wet[i].id, Game.PORT)) putInt("best_port_${wet[i].id}", was); remove("best_port_$old"); remove("free_port_$old") }
         }.apply()
         // Avant la 2.0, les villes etaient imaginaires : records reportes, y compris celui des parties en cours.
         if (FORMER.any { p.contains("best_$it") || p.contains("best_road_$it") } || listOf("game", "road_game").any { k -> p.getString(k, "")!!.let { g -> FORMER.any { "\"$it\"" in g } } }) p.edit().apply {
@@ -62,7 +63,7 @@ class Store(context: Context) {
                 val now = read("${key(g)}game")
                 FORMER.forEachIndexed { i, old ->
                     val was = max(best(old, g), if (now?.city == old && !now.free) now.delivered else 0)
-                    if (was > best(CITIES[i].id, g)) putInt("best_${key(g)}${CITIES[i].id}", was)
+                    if (was > best(first[i].id, g)) putInt("best_${key(g)}${first[i].id}", was)
                     remove("best_${key(g)}$old"); remove("free_${key(g)}$old")
                     if (now?.city == old) remove("${key(g)}game")
                 }

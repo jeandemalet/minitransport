@@ -67,11 +67,67 @@ object Kit {
         pill(-7.2f, 4.6f, -4.7f, 4.7f, 2.2f, 5.4f, 8.6f, 1.6f, GLASS, tone(1f)); pill(-5.6f, 2.6f, -3.6f, 3.6f, 1.6f, 8.2f, 9f, .3f, tone(1f))
         for (s in intArrayOf(-1, 1)) { ball(10.2f, 3.9f, s * 3.5f, 1f, lamp(0xFFF0C8), 1f, 6); ball(-10.3f, 3.9f, s * 3.5f, .8f, lamp(0xD9604C), 1f, 6) }
     }
-    val truck: Mesh.() -> Unit = {
-        wheels(-15f, 7f, 2.6f); wheels(-6f, 7f, 2.6f); wheels(18f, 7f, 2.6f)
-        box(-24f, 26f, -4.4f, 4.4f, 2.6f, 5f, .4f, INK); pill(-24f, 14f, -7f, 7f, 1.4f, 4.6f, 7f, .5f, tone(1f)); pill(-22.6f, 12.6f, -5.7f, 5.7f, 1f, 6.8f, 7.4f, .1f, PAPER)
-        pill(15.4f, 26f, -6.8f, 6.8f, 2f, 3.6f, 13f, 1.6f, tone(1f)); box(25.4f, 26.4f, -5.4f, 5.4f, 8f, 11.6f, .1f, GLASS)
-        for (s in intArrayOf(-1, 1)) ball(26f, 5.4f, s * 4.6f, 1.1f, WINDOW, 1f, 6)
+    /** Taxi : grande berline au toit clair ou s'assoient trois voyageurs, lanterne allumee. */
+    val taxi: Mesh.() -> Unit = {
+        wheels(-10.5f, 8.6f, 2.7f); wheels(10.5f, 8.6f, 2.7f)
+        pill(-17.6f, 17.6f, -8f, 8f, 4f, 2f, 7f, 1.8f, tone(1f)); pill(-14.4f, 12.4f, -7f, 7f, 3f, 6.6f, 10.4f, 1.6f, GLASS); pill(-14f, 11.6f, -6.8f, 6.8f, 3f, 10f, 11.4f, .6f, PAPER)
+        box(12f, 15f, -4.2f, 4.2f, 7f, 10.2f, .6f, lamp(0xFFC94A))
+        for (s in intArrayOf(-1, 1)) { ball(17.2f, 4.6f, s * 5.2f, 1.3f, lamp(0xFFF0C8), 1f, 6); ball(-17.3f, 4.6f, s * 5.2f, 1.1f, lamp(0xD9604C), 1f, 6) }
+    }
+    /** Monorail : la caisse chevauche sa poutre, deux jupes descendent de part et d'autre. */
+    private fun Mesh.saddle() { for (s in intArrayOf(-1, 1)) box(-19f, 14f, s * 8.6f - 1.4f, s * 8.6f + 1.4f, -7f, 2f, .6f, tone(.82f)) }
+    val mono: Mesh.() -> Unit = {
+        val p = ArrayList<V2>(); p += V2(-20.5f, 10.6f); p += V2(-20.5f, -10.6f)
+        for (i in 0..12) { val t = i / 12f * PI.toFloat() / 2; p += V2(10f + 17f * sin(t), -10.6f * max(0f, cos(t)).pow(.8f)) }; for (i in 11 downTo 0) { val t = i / 12f * PI.toFloat() / 2; p += V2(10f + 17f * sin(t), 10.6f * max(0f, cos(t)).pow(.8f)) }
+        saddle(); extrude(p, 1f, 6.4f, .8f, tone(1f), tone(1f), true); extrude(p.map { it * .975f }, 6.4f, 11.4f, .3f, GLASS, GLASS, true); extrude(p.map { it * .985f }, 11.4f, 14.7f, 2.4f, PAPER, PAPER, true)
+        for (s in intArrayOf(-1, 1)) { for (i in 0..3) box(-17f + i * 6.4f, -12.4f + i * 6.4f, s * 10.3f - .3f, s * 10.3f + .3f, 7f, 10.8f, 0f, WINDOW); ball(24.6f, 4.4f, s * 4.6f, 1.2f, WINDOW, 1f, 8) }
+    }
+    val monocoach: Mesh.() -> Unit = {
+        saddle(); pill(-20.5f, 20.5f, -10.6f, 10.6f, 1f, 1f, 6.4f, .8f, tone(1f)); pill(-20.2f, 20.2f, -10.3f, 10.3f, 1f, 6.4f, 11.4f, .2f, GLASS); pill(-20.5f, 20.5f, -10.5f, 10.5f, 1f, 11.4f, 14.7f, 1.8f, PAPER)
+        for (s in intArrayOf(-1, 1)) for (i in 0..5) box(-18.4f + i * 6.4f, -13.8f + i * 6.4f, s * 10.3f - .3f, s * 10.3f + .3f, 7f, 10.8f, 0f, WINDOW)
+    }
+    /** Dirigeable : enveloppe a fuseaux alternes, empennage en croix, nacelle vitree et ses deux moteurs. */
+    val blimp: Mesh.() -> Unit = {
+        val n = 24; var o = -1
+        val st = (0..18).map { i -> val t = i / 18f; (-45f + 86f * t) to 17.5f * (if (t < .6f) sin(PI.toFloat() / 2 * (t / .6f)).pow(.8f) else sqrt(max(0f, 1f - ((t - .6f) / .4f).pow(2)))) }
+        for ((x, r) in st) { val f = count; for (i in 0..n) { val a = 2 * PI.toFloat() * i / n; vertex(x, sin(a) * r, cos(a) * r, (x + 6f) * .012f, sin(a), cos(a), if (i % 6 < 3) tone(1f) else PAPER) }; if (o >= 0) for (i in 0 until n) quad(o + i, o + i + 1, f + i + 1, f + i); o = f }
+        for (s in intArrayOf(-1, 1)) {
+            extrude(listOf(V2(-24f, s * 8f), V2(-37f, s * 23f), V2(-46f, s * 23f), V2(-42f, s * 2f)), -.7f, .7f, .2f, tone(.8f))
+            face(tone(.8f), -24f, s * 8f, .7f, -37f, s * 23f, .7f, -46f, s * 23f, .7f, -42f, s * 2f, .7f); face(tone(.8f), -42f, s * 2f, -.7f, -46f, s * 23f, -.7f, -37f, s * 23f, -.7f, -24f, s * 8f, -.7f)
+            beam(-9f, -17f, s * 9f, -1f, -17f, s * 9f, 3.4f, STEEL); beam(-5f, -17f, s * 4f, -5f, -17f, s * 9f, 1.2f, STEEL)
+        }
+        pill(-24f, 28f, -13.6f, 13.6f, 6f, 13f, 17.6f, 1f, PAPER)
+        pill(-13f, 15f, -5f, 5f, 4f, -24f, -15f, 1.4f, tone(1f)); pill(-12.8f, 14.8f, -5.2f, 5.2f, 4f, -20.6f, -17.6f, .1f, WINDOW)
+    }
+    /** Montgolfiere de ligne : la meme, avec une couronne claire ou se tiennent les voyageurs. */
+    val aerostat: Mesh.() -> Unit = { balloon(); disc(V2(0f, 0f), 18.5f, 74f, 6f, PAPER, tone(1f), n = 28) }
+    /** Aire d'envol : un cercle clair cerne de la couleur de la ligne. */
+    val pad: Mesh.() -> Unit = { disc(V2(0f, 0f), 17f, 1.2f, 2f, tone(1f), n = 30); disc(V2(0f, 0f), 13.4f, 1.6f, 1f, PAPER, n = 30); disc(V2(0f, 0f), 6f, 2f, 1f, tone(1f), n = 20) }
+    /** Manche a air, tendue vers x : elle dit le vent du jour. */
+    val sock: Mesh.() -> Unit = {
+        lathe(0f, 0f, listOf(2.6f to 0f, .9f to 1.4f, .8f to 40f, 0f to 40.6f), 10) { STEEL }
+        for (i in 0..3) { val a = i * 5.6f; beam(a, 37.6f - i * .7f, 0f, a + 5.7f, 36.9f - i * .7f, 0f, 6f - i * .9f, if (i % 2 == 0) tone(1f) else PAPER) }
+    }
+    /** Cerf-volant : losange bombe de deux toiles, ses baguettes, une queue a noeuds. */
+    val kite: Mesh.() -> Unit = {
+        extrude(listOf(V2(17f, 0f), V2(3f, 16f), V2(-19f, 0f), V2(3f, -16f)).reversed(), 0f, 1.3f, .3f, tone(1f)); extrude(listOf(V2(13f, 0f), V2(3f, 12f), V2(-5f, 6.6f), V2(-5f, -6.6f), V2(3f, -12f)).reversed(), 1.2f, 2f, .1f, PAPER)
+        beam(-18f, -.8f, 0f, 16f, -.8f, 0f, 1f, WOOD); beam(3f, -.8f, -15f, 3f, -.8f, 15f, 1f, WOOD); beam(3f, -1f, 0f, 0f, -9f, 0f, .6f, INK)
+        for (i in 0..5) { val x = -19f - i * 5f; val z = 2.6f * sin(i * 1.2f); val e = 2.6f * sin((i + 1) * 1.2f); beam(x, .4f - i * .8f, z, x - 5f, -.4f - i * .8f, e, .7f, INK); beam(x - 4f, -.2f - i * .8f, e - 3f, x - 4f, -.2f - i * .8f, e + 3f, 1.6f, if (i % 2 == 0) tone(1f) else PAPER) }
+    }
+    /** Tuk-tuk : une roue devant, deux derriere, l'auvent sur quatre montants. */
+    val tuk: Mesh.() -> Unit = {
+        wheels(-8.6f, 7.6f, 2.6f); beam(11.6f, 2.4f, -1f, 11.6f, 2.4f, 1f, 4.4f, RUBBER)
+        extrude(listOf(V2(-14.6f, -7.6f), V2(5f, -7.6f), V2(14.8f, -3f), V2(14.8f, 3f), V2(5f, 7.6f), V2(-14.6f, 7.6f)), 2f, 6.4f, .7f, tone(1f)); box(-12f, -3f, -6f, 6f, 6f, 8.4f, .8f, own(0x8A5A3C)); box(5.4f, 7f, -5.4f, 5.4f, 6f, 12.6f, .2f, GLASS)
+        for (s in intArrayOf(-1, 1)) for (x in floatArrayOf(-13f, 6f)) beam(x, 6f, s * 6.4f, x, 14f, s * 6.4f, .9f, STEEL)
+        pill(-15f, 8.6f, -8.2f, 8.2f, 2f, 13.6f, 15.4f, .6f, PAPER, PAPER); for (i in 0..5) for (s in intArrayOf(-1, 1)) box(-14f + i * 4f, -12f + i * 4f, s * 8.1f - .3f, s * 8.1f + .3f, 12.2f, 14f, 0f, tone(1f))
+        ball(14.6f, 5.6f, 0f, 1.4f, lamp(0xFFF0C8), 1f, 8); for (s in intArrayOf(-1, 1)) ball(-14.6f, 4.6f, s * 5f, 1f, lamp(0xD9604C), 1f, 6)
+    }
+    /** Mat d'amarrage : quatre jambes, une plate-forme, un feu. */
+    val mast: Mesh.() -> Unit = {
+        disc(V2(0f, 0f), 13f, 1.6f, 3f, STONE, n = 24)
+        for (a in 0..3) { val q = V2(8f, 0f).rot(.785f + a * 1.5708f); val z = V2(8f, 0f).rot(.785f + (a + 1) * 1.5708f); beam(q.x, 1f, q.y, q.x * .2f, 14f, q.y * .2f, 1.5f, STEEL)
+            for (i in 0..1) { val k = 1f - i * .4f; val h = 1f + i * 6.5f; beam(q.x * k, h, q.y * k, z.x * (k - .4f), h + 6.5f, z.y * (k - .4f), .8f, STEEL) } }
+        disc(V2(0f, 0f), 6f, 15f, 1.6f, tone(1f), n = 18); ball(0f, 16f, 0f, 1.7f, lamp(0xFFDC82), 1f, 8)
     }
     val ferry: Mesh.() -> Unit = {
         val o = ArrayList<V2>(); o += V2(-32f, 11f); o += V2(-32f, -11f); for (i in 0..10) { val t = i / 10f * PI.toFloat() / 2; o += V2(12f + 27f * sin(t), -14f * max(0f, cos(t)).pow(.8f)) }; for (i in 9 downTo 0) { val t = i / 10f * PI.toFloat() / 2; o += V2(12f + 27f * sin(t), 14f * max(0f, cos(t)).pow(.8f)) }

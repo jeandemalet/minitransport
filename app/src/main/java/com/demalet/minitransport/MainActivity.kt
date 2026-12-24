@@ -290,7 +290,7 @@ class MainActivity : ComponentActivity() {
     // ================================================================ accueil
     /** Petit reseau qui vit tout seul derriere le nom de la ville. */
     private fun postcard(id: String, seed: Long): Sim = Sim(id, seed).also { s ->
-        s.state.bridges = 99; s.state.lines = 3; s.state.trams = 5; s.state.wagons = 3
+        s.state.bridges = 99; s.state.tunnels = 99; s.state.lines = 3; s.state.trams = 5; s.state.wagons = 3
         s.state.time = Sim.DAY * 2.2f; s.state.day = 2
         var n = 0
         while (s.state.stations.size < 10 && n++ < 60) { s.state.nextStation = 0f; s.step(.02f) }
@@ -598,7 +598,7 @@ class MainActivity : ComponentActivity() {
                             Gift.LIGNE -> hue(s.state.lines.coerceAtMost(TRAMS - 1))
                             Gift.METRO -> hue(TRAMS + s.state.metros.coerceIn(0, METROS - 1))
                             Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
-                            Gift.CAMION -> hue(TRUCKS + s.state.routes.coerceIn(0, ROUTES - 1))
+                            Gift.SHINKANSEN -> hue(BULLET); Gift.TAXI -> hue(TAXI); Gift.MONORAIL -> hue(MONO); Gift.DIRIGEABLE -> hue(BLIMP); Gift.MONTGOLFIERE -> hue(BALLOON); Gift.CERFVOLANT -> hue(KITE); Gift.TUKTUK -> hue(TUK)
                             else -> Dark
                         }, note = 65 + 4 * i) { s.choose(g); show(Panel.NONE) }
                     }

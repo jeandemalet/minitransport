@@ -5,7 +5,7 @@
 
 1. tests, puis APK release (R8, signe avec la cle hors depot ~/.signing/minitransport) ;
 2. commit, etiquette vX.Y.Z, push ;
-3. publication GitHub du depot prive avec l'APK et latest.json, relus ensuite ;
+3. publication GitHub du depot public avec l'APK et latest.json, relus ensuite ;
 4. site : l'APK puis minitransport/releases/latest.json, relus en ligne. Le jeu lit ce
    manifeste a son ouverture et propose l'installation.
 
@@ -75,10 +75,10 @@ def ensure_repo():
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
-        repo = api('POST', 'https://api.github.com/user/repos', {'name': REPO.split('/')[1], 'private': True, 'description': 'Mini Transport : jeu de reseau de transport pour Android.'})
+        repo = api('POST', 'https://api.github.com/user/repos', {'name': REPO.split('/')[1], 'private': False, 'description': 'Mini Transport : jeu de reseau de transport pour Android.'})
         print('Depot cree :', REPO)
-    if not repo['private']:
-        raise SystemExit('ARRET : le depot devrait etre prive')
+    if repo['private']:
+        raise SystemExit('ARRET : le depot devrait etre public, le jeu y prend ses mises a jour')
 
 
 def publish(name, code, notes):

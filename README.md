@@ -18,6 +18,15 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Péniches, vedettes et voiliers passent sur l'eau pour le décor, sans effet sur le jeu (`Cruise.kt`).
 - Tout véhicule se reprend au doigt. Tiré dans la barre, un métro, un téléphérique, un shinkansen ou un ferry rentre en réserve ; ses voyageurs descendent à la station la plus proche. Un ferry tiré sur une autre station de la même eau change d'escale (`Sim.recallBoat`, `moveBoat`).
 - Téléphérique : droit par-dessus l'eau et les collines, sans pont, quatre cabines en ronde ; ses deux stations partagent leur foule (`Sim.mate`). Tirer le câble le décroche de sa station la plus proche ; lâché dans le vide, il est retiré.
+- Un seul moyen propre par ville, en plus du tram et de l'avion (`SPECIAL`, `Maps.kt`), donné dès le troisième soir :
+  - taxis express (Paris, New York) : trois taxis, quatre arrêts ;
+  - monorail (Las Vegas) : sur poutre, au-dessus de l'eau et des collines, six arrêts ;
+  - dirigeable (Berlin) : quinze places, deux stations très éloignées ;
+  - montgolfière (Le Caire) : le vent tourne chaque soir (`Sim.wind`), rapide dans son sens, lente contre lui ;
+  - cerfs-volants (Jaipur) : un fil par-dessus les toits, cinq arrêts, quatre voiles à deux places ;
+  - tuk-tuks (Bangkok) : quatre tuk-tuks à deux places, six arrêts ;
+  - métro (Londres, Budapest, Montréal), ferry (Bordeaux, Genève, Saint-Pétersbourg, Istanbul), téléphérique (Lyon, San Francisco, Hong Kong), shinkansen (Osaka, Tokyo).
+- Relief : une voie qui traverse une colline prend un tunnel, compté comme un pont (`Sim.burrow`). Métro et monorail n'en demandent pas. Aucune station sur une colline. Les parties commencées avant la 7.0 gardent leur carte (`GameState.crests`).
 - Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 - La piste prend la place la plus dégagée autour de sa station et tourne si une voie vient la gêner (`Sim.orient`, seize poses). Le port est toujours sur la berge, à 280 unités au plus ; loin de l'eau, un chemin y mène (`Sea.shore`).
 - Deux lignes qui suivent le même couloir roulent côte à côte, jamais l'une sur l'autre (`Lanes`).
@@ -33,13 +42,13 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Villes d'eau
 
-- Seize villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. On creuse des canaux depuis l'eau déjà là jusqu'aux palais et aux lieux de leur couleur ; les gondoles partent des palais, vont au lieu et rentrent (`core/Basins.kt`).
+- Dix-neuf villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. On creuse des canaux depuis l'eau déjà là jusqu'aux palais et aux lieux de leur couleur ; les gondoles partent des palais, vont au lieu et rentrent (`core/Basins.kt`).
 - Pontons et vaporetti (`core/Lagoon.kt`) : un ponton se pose le long d'une rive et recueille les passants à distance de marche ; le vaporetto fait la ronde des pontons d'une même eau. Un ponton de plus chaque soir. Tirés dans la barre, ils reviennent en réserve.
 - Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Dessin : `Canals.kt` ; maquette : `stage/Venice.kt`.
 
 ## Parties
 
-- Seize villes et seize villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
+- Dix-neuf villes et dix-neuf villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
 - Trois étoiles par ville et par jeu (`goals`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
@@ -93,4 +102,4 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 
 `py tools/release.py --notes "..."`. Clé de signature hors dépôt : `~/.signing/minitransport/`. La perdre empêche toute mise à jour du jeu installé.
 
-Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. Le code reste dans le dépôt privé ; seul l'APK est sur le site. `Fetch` télécharge par morceaux, en parallèle, reprend là où il s'est arrêté et vérifie l'empreinte ; `Updater` dit la cause d'un échec et passe la main à l'installateur du téléphone si Android refuse la première fois.
+Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. L'APK vient des publications de ce dépôt, public, et du site si GitHub ne répond pas. `Fetch` télécharge par morceaux, en parallèle, reprend là où il s'est arrêté et vérifie l'empreinte ; `Updater` dit la cause d'un échec et passe la main à l'installateur du téléphone si Android refuse la première fois.
