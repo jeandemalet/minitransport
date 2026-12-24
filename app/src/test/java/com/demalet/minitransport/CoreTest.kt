@@ -483,6 +483,32 @@ class CoreTest {
         g.step(dt); assertEquals(1, g.lightsFree())
     }
 
+    /** Une autoroute sort dans le prolongement de sa rue et rentre de meme : ni angle vif, ni saut, ni voiture qui se retourne. */
+    @Test fun flyoversCurve() {
+        val ends = listOf(-7 to -5, 3 to -5, -7 to 0, -1 to -3, -6 to 4, 4 to 0, -2 to 1, 8 to 0, -8 to 6, 4 to 5, 6 to -5, 1 to 1)
+        val (u, c0) = CITIES.firstNotNullOf { c -> val s = Sim(c.id, 9, road = true); (11..29).flatMap { x -> (6..15).map { y -> V2(x * 40f, y * 40f) } }.firstOrNull { o -> ends.all { (x, y) -> s.ramp(Cell.of(V2(o.x + x * 40f, o.y + y * 40f))) } }?.let { s to it } }
+        u.state.run { roadStock = 900; highwayStock = 9; roundStock = 3; bridges = 99; tunnels = 99; shops.clear(); houses.clear(); cars.clear(); nextHouse = 1e9f }
+        val s = Sim(u.state); fun cell(x: Int, y: Int) = Cell.of(V2(c0.x + x * 40f, c0.y + y * 40f))
+        fun way(vararg c: Pair<Int, Int>) { for (i in 1 until c.size) { var a = cell(c[i - 1].first, c[i - 1].second); val b = cell(c[i].first, c[i].second); while (a != b) { val m = Cell.toward(a, b); s.addRoad(a, m); a = m } } }
+        // Dans l'axe, a angle droit, en tete-a-queue, sur une rue qui continue, depuis un rond-point, et deux qui se croisent.
+        way(-10 to -5, -7 to -5); way(3 to -5, 6 to -5); way(-10 to 0, -7 to 0); way(-1 to -3, 2 to -3); way(-10 to 4, -4 to 4); way(4 to 0, 4 to 5); way(8 to -5, 8 to 5); way(8 to 0, 10 to 0); way(-2 to 1, 1 to 1); way(-10 to 6, -8 to 6)
+        fun fly(a: Pair<Int, Int>, b: Pair<Int, Int>) = assertTrue("$a $b", s.addHighway(cell(a.first, a.second), cell(b.first, b.second)))
+        fly(-7 to -5, 3 to -5); fly(-7 to 0, -1 to -3); fly(-6 to 4, 4 to 0); fly(-2 to 1, 8 to 0); fly(-8 to 6, 4 to 5); fly(6 to -5, 1 to 1)
+        assertTrue(s.addRound(cell(8, 0)))
+        s.state.shops += Shop(500, 0, cell(10, 0), 0, 0f); s.state.day = 7; s.state.time = 7.3f * Sim.DAY; s.state.tunnels = 0; File("build").mkdirs(); File("build/demo19.json").writeText(Json.encodeToString(s.state))
+        for (k in s.state.highways) { val (a, b) = Cell.ends(k); val t = s.net.fly(a, b); assertTrue("detour", t.length < Cell.pos(a).dist(Cell.pos(b)) * 1.5f)
+            for (m in 8 until t.length.toInt() - 8 step 8) { val d = t.dir(m - 4f); val e = t.dir(m + 4f); assertTrue("angle vif", d.x * e.x + d.y * e.y > .8f) }
+            for ((x, y) in listOf(a to b, b to a)) { val d = s.net.lead(x, y); val turns = s.net.around(x).filter { !s.net.fast(x, it) }.map { n -> s.net.lead(x, n).let { d.x * it.x + d.y * it.y } }
+                if (turns.isNotEmpty()) assertTrue("demi-tour en ${Cell.pos(x)} : $turns", turns.max() < .8f && turns.min() < .1f) }
+            assertEquals(t.length, s.net.fly(b, a).length, .1f) }
+        // Une voiture traverse tout : sa place et son cap ne sautent jamais.
+        val from = cell(-10, -5); val to = cell(8, 5); val car = Car(1, -1); val path = s.net.path(from, to)!!; assertTrue(path.zipWithNext().any { (a, b) -> s.net.fast(a, b) })
+        for (p in listOf(path, s.net.path(cell(-10, 0), cell(2, -3))!!, s.net.path(cell(-10, 6), cell(4, 0))!!)) { car.way = p; car.i = 0; car.s = 0f; car.stopped = false; car.v = 0f; var was: Pair<V2, V2>? = null; var n = 0
+            while (!car.stopped && n++ < 4000) { s.net.flow(listOf(car), 1 / 60f, {}, { fail("perdue") }); if (car.stopped) break; val now = s.net.place(car)
+                was?.let { (q, d) -> val go = q.dist(now.first); assertTrue("saut de $go en ${now.first}", go < 6.5f); assertTrue("tete-a-queue en ${now.first}", d.x * now.second.x + d.y * now.second.y > .55f) }; was = now }
+            assertTrue(car.stopped) }
+    }
+
     /** Une route ne relie jamais deux maisons entre elles, mais une rue peut en desservir plusieurs. */
     @Test fun homesNeedAShop() {
         val s = village(); val o = Cell.of(V2(640f, 200f)); s.state.houses += House(901, 0, o, 0f); s.state.houses += House(902, 0, o + 4, 0f)

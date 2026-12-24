@@ -125,7 +125,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (c in s.state.rounds) mark(Cell.pos(c), 31f)
         for (h in if (s.state.canal) s.state.houses else emptyList()) run(h.pos, h.pos + s.front(h) * 22f, 34f)
         for (p in s.state.piers) s.lagoon?.bank(p.cell)?.let { run(p.pos + it * 26f, p.pos + it * 40f, 14f) }
-        for (k in s.state.highways) { val (i, j) = Cell.ends(k); run(Cell.pos(i), Cell.pos(j), 17f) }
+        for (k in s.state.highways) { val (i, j) = Cell.ends(k); val p = s.net.fly(i, j).samples(12f); for (m in 1 until p.size) run(p[m - 1], p[m], 17f) }
         for (x in s.state.stations) if (x.port) s.shore(x)?.let { b -> val e = (b - x.pos).unit(); run(x.pos, b, 9f); if (b.dist(x.pos) > g.PATH) mark(b - e * 14f + e.perp() * 17f, 13f) }
         return out
     }
@@ -496,17 +496,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
 
     // ================================================================ routes
-    /** Hauteur d'une autoroute : elle monte, court, redescend. */
-    private fun rise(m: Float, l: Float) = 34f * smooth(min(m, l - m) / min(80f, l * .45f))
-    private fun over(s: Sim, p: V2): Float {
-        for (k in s.state.highways) { val (a, b) = Cell.ends(k); val u = Cell.pos(a); val v = Cell.pos(b); if (distToSegment(p, u, v) < 14f) return rise(p.dist(u), u.dist(v)) }
-        return 0f
-    }
+    /** Hauteur d'une autoroute : elle monte, court, redescend ; chaque etage passe au-dessus des autres. */
+    private fun rise(m: Float, l: Float, tier: Int = 0) = (min(34f, 10f + g.slant(l) * .22f) + 17f * tier) * g.high(m, l)
     private fun curves(s: Sim): List<List<V2>> {
         val ways = ArrayList<List<V2>>()
         for (c in s.net.nodes) {
-            val p = Cell.pos(c); val near = s.net.around(c).filter { !s.net.fast(c, it) }
-            fun mid(m: Int) = p + (Cell.pos(m) - p) * .5f
+            val p = Cell.pos(c); val near = s.net.around(c).filter { !s.net.fast(c, it) || slopes(p) < .05f }
+            fun mid(m: Int) = g.stub(s, c, m)
             if (near.size == 1 || near.size > 2) for (m in near) ways += listOf(p, mid(m))
             for (i in near.indices) for (j in i + 1 until near.size) { val a = mid(near[i]); val b = mid(near[j]); ways += (0..8).map { val t = it / 8f; a * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + b * (t * t) } }
         }
@@ -577,14 +573,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val gates = mouths(s)
         fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }
         for (k in q.highways) {
-            val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f))
-            if (z > 0f) fix("way$k", (z * 40).toInt(), LINE_COLORS[2], .6f, make = highway(a, b, z))
+            if ((g.drag as? GameView.Drag.Way)?.old == k && g.moved) continue
+            val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k)
+            if (z > 0f) fix("way$k", listOf((z * 40).toInt(), t.pts, tier, v), LINE_COLORS[2], .6f, make = highway(s, t, z, tier))
         }
         for (c in q.rounds) Cell.pos(c).let { stage.put("island", it.x, it.y, .4f + slopes(it), 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), 0xFF7FA06B.toInt(), make = Kit.island) }
         for (c in q.lights) {
             val p = Cell.pos(c); val z = g.spring((g.clock - (g.roundAt[-c] ?: -9f)) / .4f)
             for (m in s.net.around(c)) {
-                val d = (Cell.pos(m) - p).unit(); val o = p + d * 21f - d.perp() * 17f; stage.put("signal", o.x, o.y, slopes(p), 0f, z, make = Kit.signal)
+                val d = s.net.lead(c, m); val o = p + d * 21f - d.perp() * 17f; stage.put("signal", o.x, o.y, slopes(p), 0f, z, make = Kit.signal)
                 stage.put("bulb", o.x, o.y, slopes(p), 0f, z, if (s.net.green(c, m)) 0xFF5FC48C.toInt() else 0xFFE2503E.toInt(), 1.8f, make = Kit.bulb)
             }
         }
@@ -593,10 +590,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (k in q.cars) {
             if (s.atHome(k)) continue
             val p = g.poses[k.id] ?: continue; val up = !k.stopped && k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1])
+            val long = if (up) s.net.span(k.way[k.i], k.way[k.i + 1]) else 0f; val tier = if (up) s.net.tier(Cell.key(k.way[k.i], k.way[k.i + 1])) else 0
+            fun over(m: Float) = rise(m, long, tier) + sill(Cell.pos(k.way[k.i]), Cell.pos(k.way[k.i + 1]), m, long)
             if (!up && buried(s, p)) continue
             val ramp = if (up) 0f else slopes(p); val cap = yaw(g.turns[k.id] ?: 0f).let { V2(cos(it), sin(it)) }
-            val z = 1.12f * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)); val h = 1.9f + if (up) over(s, p) else ramp
-            stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(s.house(k.home)?.color ?: continue), .15f + n * 2.2f, .28f, pitch = slope(p, cap) + if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f, make = Kit.auto)
+            val z = 1.12f * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)); val h = 1.9f + if (up) over(k.s) else ramp
+            stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(s.house(k.home)?.color ?: continue), .15f + n * 2.2f, .28f, pitch = slope(p, cap) + if (up) atan((over(k.s + 5f) - over(k.s - 5f)) / 10f) else if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f, make = Kit.auto)
             if (!k.stopped) yaw(g.turns[k.id] ?: 0f).let { lamp(p, it, h + .6f, V2(cos(it), sin(it)), n) }
             if (k.loaded && g.pinFlies.none { it.car == k.id }) stage.put("load", p.x, p.y, h + 9.6f * z, 0f, .74f, Kit.PAPER, rough = .25f, make = LOAD)
         }
@@ -716,13 +715,19 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
     private fun pop(id: Int, d: Float): Float { var z = g.births[id]?.let { g.spring((g.clock - it) / d) } ?: 1f; for (e in g.hits) if (e.station == id) z *= 1f + e.amp * g.bounce(g.clock - e.t0); return max(0f, z) }
     private fun slopes(p: V2) = hills?.y(p) ?: 0f
-    private fun highway(a: V2, b: V2, z: Float): Mesh.() -> Unit = {
-        val l = a.dist(b); val d = (b - a).unit(); val m = max(6, (l / 9f).toInt()); val p = (0..m).map { a + (b - a) * (it / m.toFloat()) }
-        fun y(x: Float) = 2.4f + rise(x, l) * z
-        ribbon(p, 30f, 4f, Kit.tone(.8f)) { y(it) }; ribbon(p, 24f, 1f, Kit.tone(1f)) { y(it) + .5f }
-        for (o in listOf(-14.2f, 14.2f)) ribbon(p, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { y(it) + 3f }
-        var x = 14f; while (x < l - 20f) { val x0 = x; ribbon(listOf(a + d * x, a + d * (x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 24f }
-        x = 46f; while (x < l - 40f) { val c = a + d * x; if (y(x) > 12f) lathe(c.x, c.y, listOf(5f to -20f, 4f to y(x) - 3f, 9f to y(x) - 1.4f), 12) { Kit.STONE }; x += 64f }
+    /** Une bretelle posee sur une rue en pente part de sa hauteur. */
+    private fun sill(a: V2, b: V2, m: Float, l: Float) = slopes(a).let { if (it > 0f) it * (1f - smooth(m / g.slant(l))) else 0f } + slopes(b).let { if (it > 0f) it * (1f - smooth((l - m) / g.slant(l))) else 0f }
+    private fun highway(s: Sim, t: Track, z: Float, tier: Int): Mesh.() -> Unit = {
+        val l = t.length; val a = t.pts.first(); val b = t.pts.last(); val from = if (slopes(a) < .05f) GameView.SEAM else 3f; val to = l - if (slopes(b) < .05f) GameView.SEAM else 3f
+        fun y(x: Float) = 2.1f + rise(x, l, tier) * z + sill(a, b, x, l)
+        fun part(u: Float, v: Float) = max(4, ((v - u) / 6f).toInt()).let { n -> (0..n).map { t.at(lerp(u, v, it / n.toFloat())) } }
+        val p = part(from, to); ribbon(p, 29f, 4f, Kit.tone(.8f), ends = false) { y(from + it) }; ribbon(p, 24f, 1f, Kit.tone(1f), ends = false) { y(from + it) + .5f }
+        val rail = part(from + 8f, to - 8f); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(from + 8f + m) + .6f + 2.6f * min(1f, min(m, to - from - 16f - m) / 26f) }
+        var x = from + 9f; while (x < to - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }
+        // Piles : jamais sur une rue, une maison ou un batiment.
+        fun free(c: V2) = s.net.nodes.none { n -> val o = Cell.pos(n); o.dist(c) < 60f && s.net.around(n).any { m -> !s.net.fast(n, m) && distToSegment(c, o, Cell.pos(m)) < 21f } } && s.state.houses.none { it.pos.dist(c) < 24f } && s.state.shops.none { it.body.dist(c) < 44f || it.pos.dist(c) < 34f } && s.state.highways.none { k -> val (i, j) = Cell.ends(k); val o = g.flown(s, k); o.pts != t.pts && s.net.tier(k) < tier && s.net.fly(i, j).dist(c) < 24f }
+        x = 60f; while (x < l - 44f) { val at = intArrayOf(0, 9, -9, 18, -18, 27, -27).map { x + it }.firstOrNull { it in 40f..l - 40f && free(t.at(it)) }
+            if (at != null && y(at) > 11f) t.at(at).let { c -> lathe(c.x, c.y, listOf(5f to -20f, 4f to y(at) - 3f, 9f to y(at) - 1.4f), 12) { Kit.STONE } }; x += 66f }
     }
     private fun shop(s: Sim, b: Shop, z: Float, asphalt: Int, n: Float) {
         val m = b.pos + b.way * 13f; val w = b.way.perp()

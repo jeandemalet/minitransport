@@ -63,6 +63,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private val many = BooleanArray(CELLS)
     private fun by(c: Int): List<Int> = near.getOrNull(c) ?: emptyList()
     // Avant init, qui les vide.
+    private val flights = HashMap<Int, Track>()
     private val turns = HashMap<Triple<Int, Int, Int>, Turn>()
     /** Plus courts trajets depuis un carreau : distance et carreau precedent, par rang de carreau relie. */
     private class Tree(val far: FloatArray, val up: IntArray)
@@ -102,6 +103,23 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun fast(a: Int, b: Int) = highways.isNotEmpty() && Cell.key(a, b) in highways
     fun addFast(a: Int, b: Int) { highways += Cell.key(a, b); refresh() }
     fun dropFast(k: Int) { highways.remove(k); refresh() }
+    /** Rues qui partent de ce carreau, autoroutes a part ; s'il n'y en a pas, les autres autoroutes qui s'y posent. */
+    private fun spokes(c: Int, but: Int = -1): List<V2> { val l = around(c); return (l.filter { !fast(c, it) }.ifEmpty { l.filter { it != but } }).map { (Cell.pos(it) - Cell.pos(c)).unit() } }
+    /** Trace d'une autoroute, de a vers b : elle sort dans le prolongement de sa rue, vire large et rentre de meme. */
+    fun fly(a: Int, b: Int): Track = flights.getOrPut(a * 4096 + b) {
+        if (basins != null) Track(listOf(Cell.pos(a), Cell.pos(b))) else if (a > b) fly(b, a).reversed() else flyover(Cell.pos(a), spokes(a, b), Cell.pos(b), spokes(b, a)) }
+    /** Trace encore tenu au doigt : to est le carreau vise, s'il y en a un. */
+    fun fly(a: Int, q: V2, to: Int?): Track = if (basins != null) Track(listOf(Cell.pos(a), q)) else flyover(Cell.pos(a), spokes(a), q, to?.let { spokes(it) }.orEmpty())
+    /** Etage d'une autoroute : la plus recente passe au-dessus de celles qu'elle croise. */
+    fun tier(k: Int): Int { if (highways.size < 2) return 0
+        if (tiersOf != version) { tiersOf = version; tiers.clear()
+            for (h in highways) { val (a, b) = Cell.ends(h); val t = fly(a, b); val mid = t.samples(14f).filter { it.dist(t.pts.first()) > 70f && it.dist(t.pts.last()) > 70f }
+                tiers[h] = tiers.keys.toList().maxOfOrNull { o -> val (x, y) = Cell.ends(o); val q = fly(x, y); if (mid.any { q.dist(it) < 20f }) tiers.getValue(o) + 1 else 0 } ?: 0 } }
+        return tiers[k] ?: 0 }
+    private val tiers = LinkedHashMap<Int, Int>(); private var tiersOf = -1
+    /** Longueur d'un troncon, et le sens dans lequel on quitte a vers b. */
+    fun span(a: Int, b: Int) = if (fast(a, b)) fly(a, b).length else Cell.pos(a).dist(Cell.pos(b))
+    fun lead(a: Int, b: Int) = if (fast(a, b)) fly(a, b).dir(0f) else (Cell.pos(b) - Cell.pos(a)).unit()
     /** Sortie la plus proche quand on roule au milieu d'une autoroute. */
     fun ramp(p: V2): Int? = highways.minByOrNull { val (a, b) = Cell.ends(it); distToSegment(p, Cell.pos(a), Cell.pos(b)) }?.let { val (a, b) = Cell.ends(it); if (Cell.pos(a).dist(p) < Cell.pos(b).dist(p)) a else b }
     fun add(a: Int, b: Int) { edges += Cell.key(a, b); refresh() }
@@ -111,7 +129,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
 
     // ---------------------------------------------------------------- feux
     private var clock = 0f
-    private fun way(from: Int, to: Int): Int { val d = Cell.pos(to) - Cell.pos(from); return ((atan2(d.y, d.x) / (PI.toFloat() / 4)).roundToInt() + 8) % 8 }
+    private fun way(from: Int, to: Int): Int { val d = lead(from, to); return ((atan2(d.y, d.x) / (PI.toFloat() / 4)).roundToInt() + 8) % 8 }
     /** Le feu ouvre tour a tour l'axe principal du carrefour, puis les autres branches ; un court rouge general entre les deux. */
     fun green(node: Int, from: Int): Boolean {
         val dirs = around(node).map { way(node, it) }
@@ -124,7 +142,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var version = 0; private set
     private fun refresh() {
         version++
-        near.fill(null); trees.clear(); turns.clear()
+        near.fill(null); trees.clear(); turns.clear(); flights.clear()
         val all = HashSet<Int>()
         fun tie(a: Int, b: Int) { (near[a] ?: ArrayList<Int>(4).also { near[a] = it; all += a }) += b }
         for (k in if (basins == null) edges + highways else edges + highways + basins.lanes) { val (a, b) = Cell.ends(k); tie(a, b); tie(b, a) }
@@ -177,7 +195,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val to = near[c] ?: continue
             for (i in to.indices) {
                 val n = to[i]
-                val m = l + Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else pull?.let { if (back) it.at(n, c) else it.at(c, n) } ?: 1f
+                val m = l + if (highways.isNotEmpty() && fast(c, n)) span(c, n) / FAST else Cell.pos(c).dist(Cell.pos(n)) / (pull?.let { if (back) it.at(n, c) else it.at(c, n) } ?: 1f)
                 val r = rank[n]; if (m < t.far[r]) { t.far[r] = m; t.up[r] = c; push(n, m) }
             }
         }
@@ -193,7 +211,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun round(c: Int) = c in rounds && meets(c)
     private fun half(x: V2, y: V2) = min(x.dist(y), 57f) / 2
     private fun turn(z: Int, a: Int, b: Int) = turns.getOrPut(Triple(z, a, b)) {
-        val o = Cell.pos(a); val u = (Cell.pos(z) - o).unit(); val v = (Cell.pos(b) - o).unit(); val before = half(Cell.pos(z), o); val after = half(o, Cell.pos(b))
+        val o = Cell.pos(a); val u = lead(a, z); val v = lead(a, b); val before = half(Cell.pos(z), o); val after = half(o, Cell.pos(b))
         val from = atan2(u.y, u.x); val pi2 = 2 * PI.toFloat(); val sweep = (from - atan2(v.y, v.x)).mod(pi2).let { if (it < .05f) pi2 else it }
         val phi = min(.7f, sweep * .4f); val out = ArrayList<V2>()
         fun on(t: Float) = o + V2(cos(t), sin(t)) * RING
@@ -207,7 +225,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private fun ring(c: Car): Triple<Int, Turn, Float>? {
         val w = c.way; if (rounds.isEmpty() || c.i + 1 >= w.size) return null
         if (c.i > 0 && round(w[c.i])) turn(w[c.i - 1], w[c.i], w[c.i + 1]).let { if (c.s < it.after) return Triple(w[c.i], it, (it.before + c.s) / it.rate) }
-        if (c.i + 2 < w.size && round(w[c.i + 1])) turn(w[c.i], w[c.i + 1], w[c.i + 2]).let { val s = c.s - (Cell.pos(w[c.i]).dist(Cell.pos(w[c.i + 1])) - it.before); if (s > 0f) return Triple(w[c.i + 1], it, s / it.rate) }
+        if (c.i + 2 < w.size && round(w[c.i + 1])) turn(w[c.i], w[c.i + 1], w[c.i + 2]).let { val s = c.s - (span(w[c.i], w[c.i + 1]) - it.before); if (s > 0f) return Triple(w[c.i + 1], it, s / it.rate) }
         return null
     }
 
@@ -215,8 +233,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun place(c: Car): Pair<V2, V2> {
         ring(c)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
         val w = c.way
-        val a = Cell.pos(w[c.i]); val b = Cell.pos(w[min(c.i + 1, w.size - 1)])
-        val l = a.dist(b); val d = (b - a).unit()
+        val i = w[c.i]; val j = w[min(c.i + 1, w.size - 1)]; val a = Cell.pos(i); val b = Cell.pos(j)
+        val l = span(i, j); val d = lead(i, j)
         fun arc(p0: V2, p1: V2, p2: V2, t: Float): Pair<V2, V2> {
             val q = p0 * ((1 - t) * (1 - t)) + p1 * (2 * t * (1 - t)) + p2 * (t * t)
             val e = ((p1 - p0) * (1 - t) + (p2 - p1) * t).unit()
@@ -224,12 +242,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
         if (c.i > 0 && c.s < half(a, b)) {
             val z = Cell.pos(w[c.i - 1])
-            return arc(a - (a - z).unit() * half(z, a), a, a + d * half(a, b), .5f + .5f * c.s / half(a, b))
+            return arc(a + lead(i, w[c.i - 1]) * half(z, a), a, a + d * half(a, b), .5f + .5f * c.s / half(a, b))
         }
         if (c.i + 2 < w.size && l - c.s < half(a, b)) {
             val z = Cell.pos(w[c.i + 2])
-            return arc(b - d * half(a, b), b, b + (z - b).unit() * half(b, z), .5f - .5f * (l - c.s) / half(a, b))
+            return arc(b + lead(j, i) * half(a, b), b, b + lead(j, w[c.i + 2]) * half(b, z), .5f - .5f * (l - c.s) / half(a, b))
         }
+        if (fast(i, j)) fly(i, j).let { t -> val e = (t.at(min(l, c.s + 5f)) - t.at(max(0f, c.s - 5f))).unit(); return t.at(c.s) + e.perp() * LANE to e }
         return a + d * c.s + d.perp() * LANE to d
     }
 
@@ -247,7 +266,9 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 val fresh = path(c.way[c.i], c.way.last())
                 if (fresh == null) { lost(c); continue }
                 c.way = fresh; c.i = 0; c.s = 0f; c.seenWay = fresh
-            } }
+            }
+                // Une autoroute dont une rue a change de cote n'a plus tout a fait la meme longueur.
+                c.s = min(c.s, span(c.way[c.i], c.way[c.i + 1])) }
             lanes.getOrPut(lane(c.way[c.i], c.way[c.i + 1])) { ArrayList() } += c
             if (c.s < CLEAR && crossing(c.way[c.i])) busy += c.way[c.i]
         }
@@ -258,7 +279,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         fun join(c: Car, r: Triple<Int, Turn, Float>) { rings[c] = r; val o = Cell.pos(r.first); val t = r.second.track; inside.getOrPut(r.first) { ArrayList() } += Triple(c, angle(o, t.at(r.third)), (t.length - r.third) / RING) }
         if (rounds.isNotEmpty()) for (c in run) if (!c.stopped) ring(c)?.let { join(c, it) }
         val full = 2 * PI.toFloat()
-        fun left(c: Car) = Cell.pos(c.way[c.i]).dist(Cell.pos(c.way[c.i + 1])) - c.s
+        fun left(c: Car) = span(c.way[c.i], c.way[c.i + 1]) - c.s
         val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)
         for (c in order) {
             val rest = c.rest
@@ -279,7 +300,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 // A l'entree, priorite a ceux qui tournent deja.
                 val node = c.way[c.i + 1]; val t = turn(c.way[c.i], node, c.way[c.i + 2])
                 if (rest < t.before + 9f) {
-                    val gate = angle(Cell.pos(node), Cell.pos(c.way[c.i])) - .5f
+                    val gate = lead(node, c.way[c.i]).let { atan2(it.y, it.x) } - .5f
                     if (inside[node].orEmpty().any { (_, a, more) -> val come = (a - gate).mod(full); val gone = (gate - a).mod(full); come < 1.45f && more > come || gone < 1.15f }) gap = min(gap, GAP + max(0f, rest - t.before - 1f) * .5f)
                     else if (rest < t.before + 2f) join(c, Triple(node, t, 0f))
                 }
@@ -298,5 +319,22 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
-    companion object { private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f }
+    companion object {
+        /** Sortie d'autoroute : l'une des huit directions, entre le prolongement d'une rue et le cap de l'autre bout, jamais sur une rue. */
+        private fun leave(u: V2, spokes: List<V2>): V2 {
+            if (spokes.isEmpty()) return u
+            fun turn(a: V2, b: V2) = acos((a.x * b.x + a.y * b.y).coerceIn(-1f, 1f))
+            return (0 until 8).map { V2(cos(it * PI.toFloat() / 4), sin(it * PI.toFloat() / 4)) }.minBy { d -> val t = turn(d, u); val s = spokes.minOf { turn(d, it * -1f) }
+                t * t + 1.2f * s * s + (if (t > 1.8f) 20f else 0f) + (if (spokes.any { turn(d, it) < .4f }) 9f else 0f) }
+        }
+        /** Deux bretelles droites, une seule grande courbe entre elles. */
+        fun flyover(p: V2, from: List<V2>, q: V2, to: List<V2>): Track {
+            val u = (q - p).unit(); val l = p.dist(q); if (l < 1f) return Track(listOf(p, q + V2(.1f, 0f)))
+            val a = leave(u, from); val b = leave(u * -1f, to); val r = min(RAMP, l * .2f); val s = p + a * r; val e = q + b * r; val w = s.dist(e); val h = (w * .42f).coerceIn(min(30f, w * .4f), 150f)
+            val c = s + a * h; val d = e + b * h; val n = max(8, (w / 7f).toInt())
+            return Track(listOf(p) + (0..n).map { val t = it / n.toFloat(); val k = 1 - t; s * (k * k * k) + c * (3 * k * k * t) + d * (3 * k * t * t) + e * (t * t * t) } + q)
+        }
+        /** Partie droite d'une bretelle : les rues s'y raccordent. */ const val RAMP = 30f
+        private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
+    }
 }
