@@ -247,6 +247,35 @@ class GestureTest {
         }
     }
 
+    /** Une rame prise en route change de ligne d'un seul geste : tram vers tram, tram vers metro, metro vers tram, puis retour a la barre. */
+    @Test fun trains() {
+        scene { act ->
+            ui(act) { a ->
+                val s = Sim("paris", 5); s.state.bridges = 99; s.state.trams = 5; s.state.wagons = 4; s.state.metros = 1; s.state.lines = 5; s.state.nextStation = 1e9f
+                s.state.stations.clear(); for (i in 0..5) s.state.stations += Station(900 + i, Place.entries[i % 4], 440f + 360f * (i % 3), 300f + 280f * (i / 3), 0f)
+                s.open(900, 901); s.open(903, 904); s.open(902, 905, TRAMS); s.addWagon(s.state.fleet[0]); s.state.fleet[0].wagons = 2
+                a.game.start(s)
+            }
+            Thread.sleep(6000)
+            // Rang de la rame, ligne visee, prise (0 motrice, 1 entre motrice et wagon), pose (0 la voiture vise, 1 le doigt vise).
+            for ((k, to, how) in listOf(Triple(0, 1, 0), Triple(0, 0, 3), Triple(1, TRAMS, 1), Triple(2, 0, 2), Triple(0, TRAMS, 0))) {
+                ui(act) { a -> a.game.covered = false; a.game.hidden = false; a.game.speed = 1 }
+                var done = false; var n = 0
+                while (!done && n++ < 120) { Thread.sleep(100); ui(act) { a ->
+                    val v = a.game; val s = v.sim!!; val t = s.state.fleet[k]
+                    if (t.stopped || s.state.fleet.any { o -> o !== t && (0 until o.cars).any { i -> (0 until t.cars).any { j -> s.car(o, i).first.dist(s.car(t, j).first) < 90f } } } || (0 until t.cars).any { i -> s.state.stations.any { x -> x.pos.dist(s.car(t, i).first) < 60f } }) return@ui
+                    v.speed = 0; val l = s.line(to)!!; val riders = t.riders.size; val wagons = t.wagons
+                    val p = if (how and 1 == 1 && t.cars > 1) s.car(t, 0).first.let { it + (s.car(t, 1).first - it) * .45f } else s.car(t, 0).first
+                    val goal = l.tracks[0].let { it.at(it.length * .5f) }; val low = if (how and 2 == 2) 0f else v.lift()
+                    stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(p) to v.cam.sy(p), v.cam.sx(goal) to v.cam.sy(goal) + low)); done = true
+                    assertEquals("rame $k vers $to, geste $how", to, t.line); assertTrue(t in s.state.fleet); assertEquals(wagons, t.wagons); assertEquals(riders, t.riders.size)
+                    assertTrue("posee ou on la lache", s.car(t, 0).first.dist(goal) < 40f + if (how and 2 == 2) v.lift() / v.cam.scale else 0f)
+                } }
+                assertTrue("jamais en route : $k", done)
+            }
+        }
+    }
+
     /** Reseaux : cables et tuyaux, ouvrages, coupe. */
     @Test fun mains() = scene { act ->
         ui(act) { a -> a.game.start(Sim.of(Game.GRID, "paris", 5).apply { grid!!.state.spans = 200; state.bridges = 9; grid!!.state.spare += listOf(Knot.WIND, Knot.PUMP); grid!!.state.twins = 1 }) }
@@ -382,7 +411,7 @@ class GestureTest {
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
             assertTrue(s.addAirport(s.station(900))); assertTrue(s.addHub(s.station(902)))
-            val q = s.station(900).pos + Sim.AXIS * 74f
+            val q = s.field(s.station(900)).let { it.mid + it.axis * 74f }
             assertEquals(Gift.TERMINAL, v.gearAt(s, q)?.second)
             stroke(v, TOOL_TYPE_FINGER, listOf(at(q), dot(v, 0).let { it.first to it.second })); assertFalse("aeroport retire", s.station(900).air); assertEquals(2, s.airFree())
         }

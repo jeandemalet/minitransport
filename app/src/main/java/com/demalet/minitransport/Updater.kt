@@ -11,10 +11,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
+import androidx.core.content.FileProvider
+import com.demalet.minitransport.core.Fetch
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 @Serializable
 data class Manifest(val version: String, val versionCode: Int, val file: String, val sha256: String, val size: Long, val notes: String? = null)
@@ -26,17 +27,24 @@ sealed interface Update {
     data class Available(val m: Manifest) : Update
     data class Downloading(val part: Float) : Update
     data object Installing : Update
-    data class Failed(val why: String) : Update
+    /** m : version a reprendre ; file : deja telechargee, Android l'a refusee, on passe par son installateur. */
+    data class Failed(val why: String, val m: Manifest? = null, val file: File? = null) : Update
 }
 
 /**
- * Mise a jour automatique, comme Nareader : lit latest.json sur le site, telecharge l'APK,
+ * Mise a jour automatique, comme Nareader : lit latest.json sur le site, telecharge l'APK (Fetch),
  * verifie son empreinte et l'installe. Android refuse un APK signe par une autre cle.
+ * Un echec dit toujours pourquoi, et l'essai suivant reprend ou le precedent s'est arrete.
  */
 class Updater(private val context: Context) {
     val state = MutableStateFlow<Update>(Update.Idle)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
+    private var fetch: Pair<Manifest, Fetch>? = null
+    private var current: Pair<Manifest, File>? = null
+    /** Question d'Android arrivee pendant que le jeu etait en arriere-plan : posee au retour. */
+    private var asked: Intent? = null
+    private var front = false
 
     init { live = this }
 
@@ -55,24 +63,58 @@ class Updater(private val context: Context) {
     }
 
     fun install() {
-        val a = state.value as? Update.Available ?: return
+        val s = state.value
+        val m = when (s) { is Update.Available -> s.m; is Update.Failed -> s.m; else -> null } ?: return check(true)
         if (!context.packageManager.canRequestPackageInstalls()) {
             // Autorisation Android a donner une seule fois, puis revenir et relancer.
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
+        (s as? Update.Failed)?.file?.takeIf { it.isFile }?.let { if (byHand(it)) return }
         state.value = Update.Downloading(0f)
         scope.launch {
+            val f = File(File(context.cacheDir, "update").apply { mkdirs() }, m.file)
             try {
-                val f = File(context.cacheDir, "update.apk")
-                download(a, f)
-                state.value = Update.Installing
-                commit(f)
+                f.parentFile?.listFiles()?.forEach { if (it != f) it.delete() }
+                val get = fetch?.takeIf { it.first == m }?.second ?: Fetch(URL(FILES + m.file), m.size, m.sha256, f, "MiniTransport/${BuildConfig.VERSION_NAME}").also { fetch = m to it }
+                get.get { k -> state.value = Update.Downloading(k) }
             } catch (e: Exception) {
-                state.value = Update.Failed("Téléchargement interrompu, réessaie")
+                android.util.Log.w("MiniMaj", "telechargement", e)
+                state.value = Update.Failed(if (e is java.net.UnknownHostException || e is java.net.ConnectException) "Pas de connexion" else "Connexion trop faible", m)
+                return@launch
             }
+            state.value = Update.Installing; current = m to f
+            try { commit(f) } catch (e: Exception) { android.util.Log.w("MiniMaj", "installation", e); refused("Installation refusée") ; return@launch }
+            // Android ne repond pas toujours : au bout d'une minute, on propose son installateur.
+            delay(60_000)
+            if (state.value == Update.Installing && asked == null) refused("Android ne répond pas")
         }
     }
+
+    /** L'installateur du telephone, qui montre lui-meme ce qui bloque. */
+    private fun byHand(f: File) = try {
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, context.packageName + ".files", f), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (e: Exception) { false }
+
+    /** Reponse d'Android a l'installation. */
+    internal fun answer(status: Int, message: String?, ask: Intent?) {
+        android.util.Log.i("MiniMaj", "reponse $status $message")
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> { asked = ask; if (front) resumed() }
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_FAILURE_ABORTED -> if (message?.contains("rejected", true) == true) state.value = current?.let { Update.Available(it.first) } ?: Update.Idle
+                else refused("Bloquée par Android")
+            PackageInstaller.STATUS_FAILURE_BLOCKED -> refused("Bloquée par le téléphone")
+            PackageInstaller.STATUS_FAILURE_STORAGE -> refused("Plus assez de place")
+            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> refused("Version incompatible")
+            else -> refused("Installation refusée")
+        }
+    }
+    private fun refused(why: String) { state.value = Update.Failed(why, current?.first, current?.second) }
+
+    fun resumed() { front = true; asked?.let { asked = null; context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    fun paused() { front = false }
 
     private fun open(name: String): HttpURLConnection {
         val c = (URL(FILES + name).openConnection() as HttpURLConnection).apply {
@@ -84,30 +126,14 @@ class Updater(private val context: Context) {
         return c
     }
 
-    private fun download(a: Update.Available, f: File) {
-        val c = open(a.m.file)
-        val md = MessageDigest.getInstance("SHA-256")
-        var n = 0L
-        try {
-            c.inputStream.use { input -> f.outputStream().use { out ->
-                val buf = ByteArray(1 shl 16)
-                while (true) {
-                    val k = input.read(buf)
-                    if (k < 0) break
-                    out.write(buf, 0, k); md.update(buf, 0, k); n += k
-                    check(n <= a.m.size)
-                    state.value = Update.Downloading(n.toFloat() / a.m.size)
-                }
-            } }
-        } finally { c.disconnect() }
-        check(n == a.m.size && md.digest().joinToString("") { "%02x".format(it) } == a.m.sha256) { "Fichier abîmé" }
-    }
-
     internal fun commit(f: File) {
         val pi = context.packageManager.packageInstaller
+        // Un essai interrompu laisse sa session ouverte et peut gener le suivant.
+        pi.mySessions.forEach { try { pi.abandonSession(it.sessionId) } catch (_: Exception) {} }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(f.length())
+            setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = pi.createSession(params)
@@ -126,13 +152,7 @@ class Updater(private val context: Context) {
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                @Suppress("DEPRECATION")
-                i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            PackageInstaller.STATUS_SUCCESS -> Unit
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.live?.state?.value = Update.Idle
-            else -> Updater.live?.state?.value = Update.Failed("Android a refusé l'installation")
-        }
+        @Suppress("DEPRECATION")
+        Updater.live?.answer(i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE), i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), i.getParcelableExtra(Intent.EXTRA_INTENT))
     }
 }

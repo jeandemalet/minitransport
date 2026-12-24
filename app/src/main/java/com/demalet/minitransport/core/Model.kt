@@ -56,6 +56,8 @@ class Station(
     val id: Int, val kind: Place, val x: Float, val y: Float, val born: Float,
     var hub: Boolean = false, val waiting: MutableList<Place> = mutableListOf(),
     var overload: Float = 0f, var nextSpawn: Float = 0f, var air: Boolean = false, var port: Boolean = false,
+    /** Orientation de la piste, voir Sim.field. */
+    var strip: Int = 0,
 ) { val pos get() = V2(x, y) }
 
 @Serializable
@@ -79,6 +81,8 @@ class Tram(
     var locos: Int = 1,
     /** Places d'un camion ; 0 pour une rame. */
     val cargo: Int = 0,
+    /** Ligne de metro dont c'est la rame d'origine, meme pretee ailleurs ; -1 : motrice de la reserve ; -2 : ancienne partie, a deduire. */
+    var home: Int = -2,
 ) {
     @Transient var path: Track? = null
     /** Voies deja parcourues, la plus recente d'abord : la queue d'une longue rame y roule encore. */
@@ -89,10 +93,10 @@ class Tram(
     /** La voiture k est-elle une motrice ? */
     fun engine(k: Int) = k == 0 || locos > 1 && k == cars - 1
     val capacity get() = if (cargo > 0) cargo else SEATS * cars
-    /** Wagon d'origine : il ne vient pas de la reserve. */
-    val base get() = if (line in TRAMS until AIR) 1 else 0
+    /** Rame de metro d'origine : ni sa motrice ni son premier wagon ne viennent de la reserve. */
+    val base get() = if (home >= TRAMS || home == -2 && line in TRAMS until AIR) 1 else 0
     /** Wagons tires en plus de la composition normale : une rame de metro a deja le sien. */
-    val load get() = if (line < TRAMS) (if (locos > 1) 0 else wagons - base) else if (line < AIR) wagons - 1 else 0
+    val load get() = if (line < AIR && locos < 2) wagons - base else 0
     companion object { /** Places par voiture : une rame ne vide jamais seule une station pleine. */ const val SEATS = 4
         const val TRUCK = 2 }
 }
@@ -196,7 +200,7 @@ sealed interface Event {
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event
-    data class Refused(val why: String) : Event
+    data class Refused(val why: String, val what: Gift? = null) : Event
     /** Un vaporetto accoste : crew, passants a bord. Un passant y monte, ou en descend pres de chez lui. */
     data class Moored(val pier: Int, val x: Float, val crew: Int) : Event
     data class Aboard(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event

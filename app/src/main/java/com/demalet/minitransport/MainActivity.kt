@@ -168,10 +168,11 @@ class MainActivity : ComponentActivity() {
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
     }
 
-    override fun onResume() { super.onResume(); sound.start(); immersive() }
+    override fun onResume() { super.onResume(); sound.start(); immersive(); updater.resumed() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
         super.onPause()
+        updater.paused()
         sound.stop()
         save()
         if (panel == Panel.NONE) show(Panel.PAUSE)
@@ -391,6 +392,10 @@ class MainActivity : ComponentActivity() {
                 UpdateButton()
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
+            // Un echec de mise a jour s'explique sous son bouton.
+            (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
+                Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 114.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
+            }
         }
     }
 
@@ -503,12 +508,17 @@ class MainActivity : ComponentActivity() {
     /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
     @Composable private fun UpdateButton(always: Boolean = false) {
         val (a, b) = if (always) Cream to hue(3) else hue(0) to Cream
-        when (val u = updater.state.collectAsState().value) {
+        val u = updater.state.collectAsState().value
+        when (u) {
             is Update.Available -> Stop(Sign.UPDATE, "Installer la version ${u.m.version}", 56.dp, a, b) { save(); updater.install() }
-            is Update.Downloading -> CircularProgressIndicator({ u.part }, Modifier.size(56.dp), color = a, strokeWidth = 7.dp, trackColor = a.copy(alpha = .3f))
+            is Update.Downloading -> Box(Modifier.semantics { contentDescription = "Téléchargement" }, Alignment.Center) {
+                CircularProgressIndicator({ u.part }, Modifier.size(56.dp), color = a, strokeWidth = 7.dp, trackColor = a.copy(alpha = .3f))
+                Text("${(u.part * 100).toInt()}", fontSize = 16.sp, fontFamily = Heavy, color = if (always) Cream else Ink)
+            }
             Update.Installing -> CircularProgressIndicator(Modifier.size(56.dp), color = a, strokeWidth = 7.dp)
             Update.Checking -> if (always) CircularProgressIndicator(Modifier.size(56.dp), color = a, strokeWidth = 7.dp)
             Update.UpToDate -> if (always) Stop(Sign.CHECK, "À jour, vérifier encore", 56.dp, a, b) { updater.check(true) }
+            is Update.Failed -> if (always || u.m != null) Stop(Sign.AGAIN, "Réessayer la mise à jour", 56.dp, a, b) { save(); updater.install() }
             else -> if (always) Stop(Sign.AGAIN, "Chercher une mise à jour", 56.dp, a, b) { updater.check(true) }
         }
     }

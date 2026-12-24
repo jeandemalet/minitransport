@@ -830,6 +830,120 @@ class CoreTest {
     private fun foot(v: com.demalet.minitransport.stage.Span, p: V2) = v.foot(where(v, p))
     private fun where(v: com.demalet.minitransport.stage.Span, p: V2): Float { var best = 1e9f; var s = 0f; var q = 0f; while (q < v.way.length) { val e = v.way.at(q).dist(p); if (e < best) { best = e; s = q }; q += 1f }; return s }
     /** Une station qui nait sur une voie en devient un arret, ou nait ailleurs : jamais une station que les rames traversent sans s'arreter. */
+    /** Toute rame de tram ou de metro passe d'une ligne a l'autre avec ses wagons et ses voyageurs, et la reserve reste juste. */
+    @Test fun trainsChangeLines() {
+        val s = Sim("paris", 5); s.state.bridges = 99; s.state.trams = 5; s.state.wagons = 4; s.state.metros = 1; s.state.nextStation = 1e9f; s.state.lines = 5
+        s.state.stations.clear(); for (i in 0..5) s.state.stations += Station(900 + i, Place.entries[i % 4], 500f + 200f * (i % 3), 300f + 240f * (i / 3), 0f)
+        val a = s.open(900, 901)!!; val b = s.open(903, 904)!!; val m = s.open(902, 905, TRAMS)!!
+        fun on(l: Line) = s.state.fleet.filter { it.line == l.id }
+        assertEquals(3, s.tramsFree()); assertEquals(4, s.wagonsFree())
+        val t = on(a).single(); s.addWagon(t); t.riders += listOf(Place.LOSANGE, Place.ROND)
+        val there = b.tracks[0].let { it.at(it.length / 2) }
+        assertTrue(s.shift(t, b.id, there)); assertEquals(2, on(b).size); assertTrue(s.bare(a)); assertEquals(1, t.wagons); assertEquals(2, t.riders.size)
+        assertTrue("elle repart de l'endroit ou on la lache", s.car(t, 0).first.dist(there) < 8f)
+        assertEquals(3, s.tramsFree()); assertEquals(3, s.wagonsFree())
+        // Une motrice de tram renforce le metro.
+        assertTrue(s.shift(t, m.id, m.tracks[0].at(60f))); assertEquals(2, on(m).size); assertEquals(3, s.tramsFree()); assertEquals(3, s.wagonsFree())
+        assertFalse("elle ne retourne pas sur une ligne : elle vient de la reserve", s.stow(t)); assertEquals(4, s.tramsFree()); assertEquals(4, s.wagonsFree())
+        // La rame du metro se prete, puis revient seule.
+        val own = on(m).single(); assertTrue(s.shift(own, a.id, a.tracks[0].at(50f))); assertEquals(4, s.tramsFree()); assertEquals(4, s.wagonsFree()); assertTrue(s.bare(m)); assertFalse(s.bare(a))
+        assertTrue(s.stow(own)); assertEquals(m.id, own.line)
+        // Fermer puis rouvrir le metro ne cree pas de rame.
+        s.shift(own, a.id, a.tracks[0].at(50f)); s.close(m); assertEquals(listOf(own), on(a))
+        val again = s.open(902, 905, TRAMS)!!; assertEquals(listOf(own), on(again)); assertEquals(2, s.state.fleet.size)
+        repeat(60 * 60) { s.step(1f / 60) }; assertTrue(s.state.fleet.all { x -> s.line(x.line) != null })
+        // Une partie reprise retrouve la meme reserve.
+        val back = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); assertEquals(s.tramsFree(), back.tramsFree()); assertEquals(s.wagonsFree(), back.wagonsFree())
+    }
+
+    /** Aucun refus muet : tout materiel refuse par une station dit pourquoi, et ce qui est annonce possible l'est vraiment. */
+    @Test fun refusalsSpeak() {
+        var yes = 0; var no = 0
+        for (seed in 1L..25) for (k in listOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)) {
+            val s = Sim("londres", seed); s.state.hubs = 9; s.state.airports = 9; s.state.planes = 5; s.state.ports = 9; s.state.nextStation = 0f; s.state.bridges = 99
+            repeat(4000) { s.step(1 / 30f); s.state.stations.forEach { it.overload = 0f; it.waiting.clear() }; if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first()) }
+            if (k == Gift.AVION) { val g = s.state.stations.sortedBy { it.x }; s.addAirport(g.first()); if (seed % 2 == 0L) s.addAirport(g.last()) ; while (s.state.fleet.any { flies(it.line) }) s.recallPlane(s.state.fleet.first { flies(it.line) }) }
+            for (x in s.state.stations.toList()) {
+                val why = s.whyNot(k, x); s.events.clear()
+                val done = when (k) { Gift.POLE -> s.addHub(x); Gift.TERMINAL -> s.addAirport(x); Gift.AVION -> s.addPlane(x) != null; else -> s.addPort(x) }
+                if (k == Gift.AVION && done) s.recallPlane(s.state.fleet.last())
+                assertEquals("$k $why", why == null, done); if (done) yes++ else { no++; val e = s.events.filterIsInstance<Event.Refused>().single(); assertEquals(k, e.what); assertEquals(why, e.why) }
+            }
+        }
+        println("refus : $yes poses, $no refus expliques"); assertTrue(yes > 100); assertTrue(no > 100)
+        // Wagon : le train complet le dit.
+        val s = Sim("paris", 5); s.state.wagons = 9; val (a, b) = s.state.stations; s.open(a.id, b.id); val t = s.state.fleet[0]; repeat(3) { assertTrue(s.addWagon(t)) }; assertFalse(s.room(t))
+        s.events.clear(); assertFalse(s.addWagon(t)); assertEquals(Sim.FULL, (s.events.last() as Event.Refused).why); s.state.trams = 5; assertTrue(s.addLoco(t)); assertTrue(s.addWagon(t))
+    }
+
+    /** Fin de partie : les formes rares restent des signes rares dans les files. */
+    @Test fun rareStaysRare() {
+        var rare = 0; var all = 0
+        for (seed in 1L..12) { val s = Sim("paris", seed); s.state.bridges = 99
+            repeat(60 * 30 * 18) { s.step(1 / 30f); s.state.stations.forEach { it.overload = 0f; if (it.waiting.size > 12) it.waiting.clear() }; if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first())
+                for (e in s.events) if (e is Event.Spawn && s.state.stations.count { it.kind.rare } == 4) { all++; if (s.station(e.station).waiting.lastOrNull()?.rare == true) rare++ }; s.events.clear() } }
+        println("voyageurs vers une forme rare : $rare sur $all"); assertTrue(all > 500); assertTrue("$rare sur $all", rare in all / 10..all / 5)
+    }
+
+    /** Aucune voie n'en cache une autre : deux lignes qui suivent le meme couloir roulent cote a cote. */
+    @Test fun railsNeverHide() {
+        var hidden = 0f; var total = 0f; var worst = 0f; var far = 0f; var places = 0
+        for (c in listOf("paris", "londres", "bordeaux", "berlin", "tokyo").filter { c -> CITIES.any { it.id == c } }) for (seed in 1L..8) {
+            val r = kotlin.random.Random(seed); val s = Sim(c, seed); s.state.bridges = 99; s.state.lines = 6; s.state.metros = 2; s.state.trams = 20; s.state.nextStation = 0f
+            repeat(12000) { s.step(1 / 30f); s.state.stations.forEach { it.overload = 0f; it.waiting.clear() }; if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first()) }
+            s.state.nextStation = 1e9f
+            repeat(6) { val near = s.state.stations.shuffled(r); s.open(near[0].id, near[1].id)?.let { l -> repeat(4) { val last = s.station(l.stops.last()); s.state.stations.filter { it.id !in l.stops }.sortedBy { it.pos.dist(last.pos) }.take(3).randomOrNull(r)?.let { x -> s.extend(l, true, x.id) } } } }
+            val lines = s.state.network.filter { laid(it.id) && !hangs(it.id) && it.tracks.isNotEmpty() }
+            for (l in lines) for (t in l.tracks) { total += t.length; far = maxOf(far, t.pts[1].dist(t.pts[0]).takeIf { t.pts.size > 3 && it < 60f } ?: 0f)
+                for (o in lines) if (o.id < l.id) for (u in o.tracks) { var run = 0f
+                    for (i in 0..(t.length / 4).toInt()) { val m = i * 4f; val q = t.at(m); if (s.state.stations.any { it.pos.dist(q) < 40f }) continue
+                        val k = (0..(u.length / 4).toInt()).minByOrNull { u.at(it * 4f).dist(q) }!! * 4f; if (u.at(k).dist(q) < 9f && abs(t.dir(m).let { a -> u.dir(k).let { b -> a.x * b.x + a.y * b.y } }) > .97f) run += 4f }
+                    if (run > 24f) { hidden += run; places++ }; worst = maxOf(worst, run) } }
+        }
+        println("rails caches : ${hidden.toInt()} sur ${total.toInt()}, $places endroits, pire ${worst.toInt()}, ecart sous plaque ${far.toInt()}"); assertTrue("$places", places <= 2); assertTrue("$worst", worst < 60f)
+    }
+
+    /** Une voie posee sur la piste la fait tourner ; aucune voie ne la traverse quand une place libre existe. */
+    @Test fun runwaysLeaveTheRails() {
+        var crossed = 0; var laid = 0; var moved = 0
+        for (seed in 1L..60) {
+            val r = kotlin.random.Random(seed); val s = Sim(listOf("paris", "londres", "bordeaux", "tokyo").filter { c -> CITIES.any { it.id == c } }.random(r), seed); s.state.bridges = 99; s.state.lines = 5; s.state.airports = 1; s.state.nextStation = 1e9f
+            val home = s.state.stations.maxBy { x -> -x.pos.dist(s.land.center) }; assertTrue(s.addAirport(home)); val before = home.strip
+            val ring = s.state.stations.filter { it !== home }
+            // Une ligne dans l'axe de la piste.
+            val u = s.field(home).axis; val e = V2(((home.x + u.x * 240f) / 40f).roundToInt() * 40f, ((home.y + u.y * 240f) / 40f).roundToInt() * 40f)
+            if (s.land.water(e) || s.land.hill(e) || ring.any { it.pos.dist(e) < 90f }) continue
+            s.state.stations += Station(990, Place.CROIX, e.x, e.y, 0f); s.open(home.id, 990) ?: continue; laid++
+            if (home.strip != before) moved++
+            val f = s.field(home)
+            if (s.state.network.any { l -> l.tracks.any { t -> t.samples(5f).any { q -> q.dist(home.pos) > 34f && distToSegment(q, f.mid - f.axis * 84f, f.mid + f.axis * 84f) < 14f } } }) crossed++
+        }
+        println("pistes : $laid cas, $moved tournees, $crossed encore traversees")
+        assertTrue(laid > 25); assertTrue("$moved sur $laid", moved > laid / 2); assertTrue("$crossed sur $laid", crossed <= laid / 20)
+    }
+
+    /** Un port est toujours sur la berge, meme loin de sa station ; trop loin de l'eau, il est refuse. */
+    @Test fun portsStandOnTheBank() {
+        var far = 0; var refused = 0; var all = 0
+        for (c in CITIES) for (seed in 1L..3) {
+            val s = Sim(c.id, seed); if (s.land.rivers.isEmpty() && s.land.lakes.isEmpty()) continue
+            for (x in 2..38 step 3) for (y in 2..20 step 3) {
+                val p = V2(x * 40f, y * 40f); if (s.land.water(p, 20f)) continue
+                val st = Station(990, Place.CROIX, p.x, p.y, 0f); val q = s.quay(st); all++
+                if (q == null) { refused++; continue }
+                val b = s.shore(st)!!; val u = (q - p).unit()
+                assertTrue("${c.id} : le port est dans l'eau", !s.land.water(b - u * 6f)); assertTrue("${c.id} : le port est loin de l'eau", s.land.water(b + u * 6f, 1f) || b.dist(q) < 6f)
+                assertTrue(q.dist(p) <= Sea.REACH); if (b.dist(p) > 150f) far++
+            }
+        }
+        println("ports : $all places, $far loin de l'eau, $refused refusees"); assertTrue(far > 50); assertTrue(refused > 50)
+        // Deux ports jamais au meme endroit.
+        val s = (1L..40).map { Sim("londres", it) }.first { it.shores().isNotEmpty() }; s.state.ports = 3
+        val (a, b) = s.shores().first(); assertTrue(s.addPort(a)); assertTrue(s.addPort(b)); val near = a.pos + (a.pos - s.quay(a)!!).unit() * 40f
+        s.state.stations += Station(991, Place.CROIX, near.x, near.y, 0f)
+        if (s.quay(s.station(991))?.let { it.dist(s.quay(a)!!) < 60f } == true) assertFalse(s.addPort(s.station(991)))
+    }
+
     @Test fun stationBornOnTheTrack() {
         fun city() = Sim("paris", 7).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 400f, 200f, 0f), Station(901, Place.CARRE, 800f, 200f, 0f), Station(902, Place.TRIANGLE, 400f, 480f, 0f)); state.lines = 3; state.bridges = 9; state.trams = 3; state.nextStation = 1e9f }
         val s = city(); val l = s.open(900, 901)!!; val m = s.open(902, 900)!!; val q = V2(600f, 200f); assertTrue(l.tracks[0].dist(q) < 5f)

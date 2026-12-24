@@ -58,7 +58,7 @@ fun rounded(pts: List<V2>, closed: Boolean, r: Float): List<V2> {
 }
 
 /** Arc de cercle tangent aux deux pans [s, p] et [p, e], de meme longueur. */
-private fun arc(s: V2, p: V2, e: V2): List<V2> {
+internal fun arc(s: V2, p: V2, e: V2): List<V2> {
     val u = (p - s).unit(); val v = (e - p).unit()
     val turn = atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y)
     if (abs(turn) < .01f || abs(turn) > 3.1f) return listOf(s, p, e)

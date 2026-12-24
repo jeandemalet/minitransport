@@ -30,6 +30,13 @@ class Sea(private val land: Terrain) {
     fun quay(p: V2): V2? = if (p in quays) quays[p] else find(p).also { quays[p] = it }
     private fun find(p: V2): V2? = wet.indices.filter { wet[it] && at(it).dist(p) < REACH }.minByOrNull { at(it).dist(p) + if (deep[it]) 0f else 6f }?.let(::at)
     fun basin(q: V2) = zone[index(q)]
+    /** Bord de l'eau, sur le chemin qui va d'une station a son embarcadere. */
+    fun shore(p: V2, q: V2): V2 = shores.getOrPut(p) {
+        val l = p.dist(q); val u = (q - p).unit(); var d = 0f
+        while (d < l && !land.water(p + u * d, 0f)) d += 4f
+        p + u * min(d, l)
+    }
+    private val shores = HashMap<V2, V2>()
 
     fun route(a: V2, b: V2): Track = known.getOrPut(index(a) to index(b)) {
         val from = index(a); val to = index(b)
@@ -52,5 +59,5 @@ class Sea(private val land: Terrain) {
         if (out.size == 2) Track(out) else floatArrayOf(46f, 24f, 10f).map { lane(out, 0f, it) }.firstOrNull { t -> t.samples(6f).all { land.water(it, 6f) } } ?: Track(out)
     }
 
-    companion object { const val STEP = 20f; /** Distance d'une station a son embarcadere. */ const val REACH = 150f }
+    companion object { const val STEP = 20f; /** Au-dela, la ville est trop loin de l'eau pour avoir un port. */ const val REACH = 280f }
 }

@@ -128,13 +128,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (h in if (s.state.canal) s.state.houses else emptyList()) run(h.pos, h.pos + s.front(h) * 14f, 26f)
         for (p in s.state.piers) s.lagoon?.bank(p.cell)?.let { run(p.pos + it * 26f, p.pos + it * 40f, 14f) }
         for (k in s.state.highways) { val (i, j) = Cell.ends(k); run(Cell.pos(i), Cell.pos(j), 17f) }
+        for (x in s.state.stations) if (x.port) s.shore(x)?.let { b -> val e = (b - x.pos).unit(); run(x.pos, b, 9f); if (b.dist(x.pos) > g.PATH) mark(b - e * 14f + e.perp() * 17f, 13f) }
         return out
     }
     private fun clearOf(s: Sim, q: Plant): Boolean {
         val p = q.p; val m = q.r + 4f
         for (x in s.state.stations) {
             val d = p - x.pos
-            if (d.len < 40f + m || x.air && d.len < 92f + m) return false
+            if (d.len < 40f + m) return false
+            if (x.air) s.field(x).let { f -> if (distToSegment(p, f.mid - f.axis * 88f, f.mid + f.axis * 88f) < 20f + m || distToSegment(p, f.hall - f.axis * 26f, f.hall + f.axis * 26f) < 14f + m) return false }
             // La file des voyageurs garde sa place.
             if (if (g.cam.upright) d.x in -m..(104f + m) && abs(d.y) < 60f + m else d.x in -m..(145f + m) && abs(d.y) < 42f + m) return false
         }
@@ -169,7 +171,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // La ville grandit avec les voyageurs transportes.
         val top = if (s.state.free) 900 else goals(s.state.game, s.state.city).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.count { it.air }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.grid?.state?.let { it.nodes.size * 1000 + it.wires.sumOf { w -> (w.a * 131 + w.b * 17 + w.flux.ordinal) % 997 } + it.wires.size }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.grid?.state?.let { it.nodes.size * 1000 + it.wires.sumOf { w -> (w.a * 131 + w.b * 17 + w.flux.ordinal) % 997 } + it.wires.size }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
         if (key != plantKey || done.isNotEmpty()) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
@@ -321,6 +323,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 fix("line${l.id}.$i", key, if (s.bare(l)) g.mix(g.tint(l.id), g.ground, .62f) else g.tint(l.id), .5f, make = way(l, l.tracks.getOrNull(i), pts, LINE * (1f + .55f * swell), 2.6f + (l.id % 7) * .09f))
             }
         }
+        // Trajets des avions et des bateaux : un pointille discret, au sol ou sur l'eau.
+        for (l in s.state.network) if (flies(l.id) || l.id == SEA) for ((i, t) in l.tracks.withIndex()) {
+            val air = l.id != SEA; val a = t.pts.first(); val b = t.pts.last()
+            fix("trace${l.id}.$i", listOf(a, b, t.length), if (air) g.mix(g.tint(l.id), g.ink, .12f) else g.mix(g.ground, g.ink, .12f), .9f, cast = false) {
+                var m = if (air) 46f else 22f; while (m < t.length - if (air) 46f else 10f) { val q = t.at(m); disc(q, if (air) 3.1f else 2.3f, if (s.land.water(q, 1f)) -4.9f else 1.1f, .5f, Kit.tone(1f), n = 9); m += if (air) 15f else 16f }
+            }
+        }
         for (l in s.state.network) for (end in listOf(false, true)) {
             val h = g.grips[l.id * 2 + if (end) 1 else 0] ?: continue; if (s.handle(l, end) == null) continue
             val a = s.station(if (end) l.stops.last() else l.stops.first()).pos; if (a.dist(h) < 12f) continue
@@ -368,13 +377,21 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (n > .5f) stage.put(Kit.lanternKey[i], x.x, x.y, y, 0f, k * w, hue, glow = 1.5f * smooth((n - .5f) * 2f) * (.94f + .06f * sin(g.clock * 1.3f + x.id * 1.9f)), rough = .34f, ky = k, make = Kit.lantern(x.kind))
         else stage.put(Kit.stationKey[i], x.x, x.y, y, 0f, k * w, hue, rough = .34f, ky = k, make = Kit.station(x.kind))
         if (x.air) {
-            val a = -PI.toFloat() / 4; fix("runway${x.id}", x.pos, glow = n * 2f, make = Kit.runway(x.pos, V2(.7071f, -.7071f)))
-            val m = x.pos - V2(.7071f, -.7071f).perp() * 43f; stage.put("terminal", m.x, m.y, 0f, a, 1f, glow = .1f + n * 1.4f, make = Kit.terminal)
+            val f = s.field(x); val at = g.field(s, x).hall
+            fix("runway${x.id}", x.pos to x.strip, glow = n * 2f, make = Kit.runway(f.mid, f.axis, x.strip >= 8))
+            stage.put("terminal", at.x, at.y, 0f, f.axis.yaw(), 1f, glow = .1f + n * 1.4f, make = Kit.terminal)
         }
-        if (x.port) s.quay(x)?.let { q -> val l = q.dist(x.pos); val d = (q - x.pos).unit()
+        if (x.port) s.quay(x)?.let { q -> val b = s.shore(x)!!; val d = (q - x.pos).unit(); val far = b.dist(x.pos) > g.PATH; val r = if (far) b - d * 14f else x.pos + d * 20f; val l = q.dist(r)
+            // Loin de l'eau, un chemin de terre mene au port et a sa cabane, sur la berge.
+            if (far) {
+                val a = x.pos + d * 18f; val m = max(1, ceil(a.dist(r) / 12f).toInt())
+                fix("lane${x.id}", x.pos, rough = .96f, cast = false) { ribbon((0..m).map { a + (r - a) * (it / m.toFloat()) }, 9f, 1.4f, Kit.own(0xD6C4A0), ends = false) { 1.2f }
+                    for (i in 1 until m) if (i % 3 == 0) for (e in intArrayOf(-1, 1)) (a + (r - a) * (i / m.toFloat()) + d.perp() * (e * 6.4f)).let { ball(it.x, .8f, it.y, 1.5f, Kit.own(0xB9AE98), .8f, 7) } }
+                val h = r + d.perp() * 17f; stage.put("harbor", h.x, h.y, 0f, d.yaw(), 1f, 0xFF4F86A6.toInt(), glow = n * .5f, make = Kit.hut)
+            }
             // Embarcadere : un plancher de bois sur ses pieux, jusqu'a l'eau.
-            fix("quay${x.id}", x.pos, rough = .8f) { ribbon(listOf(x.pos + d * 20f, q + d * 5f), 13f, 2.2f, Kit.WOOD, ends = false) { 1.9f }; var m = 26f; while (m < l + 5f) { val o = x.pos + d * m; beam(o.x - d.y * 6.3f, 2f, o.y + d.x * 6.3f, o.x + d.y * 6.3f, 2f, o.y - d.x * 6.3f, .7f, Kit.own(0x6E5439)); m += 6f }
-                for (o in listOf(q + d * 4f, x.pos + d * ((l + 24f) / 2))) for (e in intArrayOf(-1, 1)) (o + d.perp() * (e * 7f)).let { lathe(it.x, it.y, listOf(1.5f to -16f, 1.5f to 6f, 0f to 7.4f), 8) { Kit.own(0x6E5439) } } } }
+            fix("quay${x.id}", x.pos, rough = .8f) { ribbon(listOf(r, q + d * 5f), 13f, 2.2f, Kit.WOOD, ends = false) { 1.9f }; var m = 6f; while (m < l + 5f) { val o = r + d * m; beam(o.x - d.y * 6.3f, 2f, o.y + d.x * 6.3f, o.x + d.y * 6.3f, 2f, o.y - d.x * 6.3f, .7f, Kit.own(0x6E5439)); m += 6f }
+                for (o in listOf(q + d * 4f, r + d * ((l + 4f) / 2))) for (e in intArrayOf(-1, 1)) (o + d.perp() * (e * 7f)).let { lathe(it.x, it.y, listOf(1.5f to -16f, 1.5f to 6f, 0f to 7.4f), 8) { Kit.own(0x6E5439) } } } }
         val size = x.waiting.size; val landing = g.walks.count { it.way == 0 && it.station == x.id }; val pop = g.spawns[x.id]?.let { (g.clock - it) / .3f } ?: 1f
         for (j in 0 until min(size - landing, 24)) {
             var p = slot(x, j, size)
