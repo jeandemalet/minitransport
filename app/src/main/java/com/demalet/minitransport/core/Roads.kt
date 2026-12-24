@@ -97,7 +97,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var pull: Pull? = null
     /** Les allures ont change : les trajets se recalculent. */
     fun stir() = trees.clear()
-    private val pace = if (basins == null) SPEED else BOAT
+    var haste = 1f
+    private val pace get() = (if (basins == null) SPEED else BOAT) * haste
 
     init { refresh() }
 

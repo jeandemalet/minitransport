@@ -56,25 +56,32 @@ class Sim(val state: GameState) {
     private val rng get() = Random(state.seed++ * 7919 + 17)
 
     init {
-        net.pull = currents
+        net.pull = currents; if (on(Twist.BOLIDES)) net.haste = 1.6f
         mapTown()
         if (older) for (b in state.shops) lagoon!!.gondola(b)
         rebuild()
         state.fleet.forEach { if (it.home == -2) it.home = if (it.line in TRAMS until AIR) it.line else -1; restorePath(it); spill(it) }
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, canal: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road || canal, port = port, canal = canal, tours = canal, peaks = true, crests = true, pace = DAY)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, canal: Boolean = false, daily: Int = 0, twist: Twist? = null) : this(GameState(cityId, seed, layout, free = free, road = road || canal, port = port, canal = canal, tours = canal, peaks = true, crests = true, pace = DAY, daily = daily, twist = twist)) {
         state.bridges = city.bridges
         if (road || canal) {
             state.roadStock = if (canal) CANALS_START else ROADS_START
             // La premiere ville laisse un pont d'avance.
             if (rank == 0f) state.bridges++
             state.tunnels = peaks
+            when (twist) {
+                Twist.VIADUCS -> { state.highwayStock = 2; state.roadStock -= 6 }
+                Twist.MANEGE -> state.roundStock = 4
+                Twist.ABORD -> { state.vapoStock = 2; state.pierStock = 6 }
+                else -> Unit
+            }
             if (canal && free) state.run { pierStock = 20; vapoStock = 10 }
             if (free) state.run { bridges = 99; roadStock = 900; highwayStock = 12; roundStock = 20; lightStock = 20; tunnels = 99 }
             // Un batiment, deux maisons : la premiere route se devine.
             var n = 0; while (state.shops.isEmpty() && n++ < 40) buildShop(0)
             n = 0; while (state.houses.size < 2 && n++ < 40) buildHouse(0)
+            if (on(Twist.PALETTE)) for (k in 1..2) if (buildShop(k) != null) repeat(2) { buildHouse(k) }
             state.nextHouse = 16f
             return
         }
@@ -83,9 +90,15 @@ class Sim(val state: GameState) {
         if (free) state.run { lines = TRAMS; trams = 40; wagons = 60; bridges = 99; hubs = 30; airports = 6; planes = FLIGHTS.size; tunnels = 99 }
         else state.tunnels = if (peaks > 0) peaks + 1 else 0
         if (free) repeat(3) { special?.takeIf(::more)?.let(::give) }
+        when (twist) {
+            Twist.QUATRE -> { state.lines = 4; state.trams = 4 }
+            Twist.GARES -> state.hubs = 1
+            Twist.AFFLUENCE -> state.wagons = 3
+            else -> Unit
+        }
         val c = land.center
         val a0 = rng.nextFloat() * 6.28f
-        listOf(Place.ROND, Place.CARRE, Place.TRIANGLE).forEachIndexed { i, k ->
+        (listOf(Place.ROND, Place.CARRE, Place.TRIANGLE) + if (on(Twist.MOSAIQUE)) listOf(Place.LOSANGE, Place.entries.filter { it.rare }.random(rng)) else emptyList()).forEachIndexed { i, k ->
             var spot: V2? = null
             var tries = 0
             while (spot == null && tries++ < 3000) {
@@ -134,7 +147,7 @@ class Sim(val state: GameState) {
         if (state.stations.size >= MAX_STATIONS) { state.nextStation = 1e9f; return }
         val missing = Place.entries.filter { it.rare && state.stations.none { s -> s.kind == it } }
         val kind = when {
-            state.day >= 3 && missing.isNotEmpty() && rng.nextFloat() < .24f -> missing.random(rng)
+            (state.day >= 3 || on(Twist.MOSAIQUE)) && missing.isNotEmpty() && rng.nextFloat() < (if (on(Twist.MOSAIQUE)) .34f else .24f) -> missing.random(rng)
             state.day >= 1 && state.stations.none { it.kind == Place.LOSANGE } -> Place.LOSANGE
             else -> common()
         }
@@ -208,8 +221,12 @@ class Sim(val state: GameState) {
         val climb = if (rail) lerp(.045f, .11f, rank) else if (state.canal) lerp(.03f, .08f, hard) else lerp(.05f, .14f, hard); val bend = if (rail) lerp(.002f, .005f, rank) else if (state.canal) lerp(.014f, .02f, hard) else lerp(.003f, .006f, hard)
         return a * ((if (state.road) TRIM else RAILS)[state.city] ?: 1f) * (if (rail && peaks > 0) .94f else 1f) * (1f + climb * d + bend * d * d)
     }
+    /** Regle du defi en cours. */
+    fun on(t: Twist) = state.twist == t
+    /** Ce que la regle ajoute a la foule. */
+    private val crowdFactor = when (state.twist) { Twist.EXPRESS -> 1.55f; Twist.QUATRE -> 1.2f; Twist.GARES -> 1.3f; Twist.AFFLUENCE -> 1.05f; Twist.MOSAIQUE -> .85f; Twist.BOLIDES -> 1.15f; Twist.VIADUCS -> .95f; Twist.PALETTE -> .88f; Twist.TORRENT -> 1.2f; Twist.ABORD -> 1.6f; Twist.CARNAVAL -> 1.1f; else -> 1f }
     /** Matin et soir charges, creux entre les deux. */
-    private fun rush() = if (dayPart in .08f..(.3f) || dayPart in .62f..(.8f)) 1.3f else .85f
+    private fun rush() = crowdFactor * if (on(Twist.AFFLUENCE) || dayPart in .08f..(.3f) || dayPart in .62f..(.8f)) 1.3f else .85f
 
     /**
      * Voyageurs par seconde pour tout le reseau. Une rame de vitesse v dessert un arret toutes les 2Ns/(vT) secondes
@@ -501,7 +518,7 @@ class Sim(val state: GameState) {
         // Une couleur de plus tous les jours et demi, puis un second batiment pour les anciennes.
         fun crowd(k: Int) = state.houses.count { it.color == k } / state.shops.count { it.color == k }.toFloat()
         val full = kinds.isNotEmpty() && kinds.all { crowd(it) >= QUARTER }
-        if (state.shops.isEmpty() || state.shops.size < MAX_SHOPS && (full || state.shops.size < 1 + age * 2 / 3 && rng.nextFloat() < .5f)) {
+        if (state.shops.isEmpty() || on(Twist.PALETTE) && kinds.size < TOWN.size || state.shops.size < MAX_SHOPS && (full || state.shops.size < 1 + age * 2 / 3 && rng.nextFloat() < .5f)) {
             val color = (0 until TOWN.size).filter { it !in kinds }.minOrNull() ?: kinds.maxBy(::crowd)
             if (buildShop(color) != null) { repeat(if (color in kinds) 1 else 2) { buildHouse(color) }; return }
         }
@@ -601,16 +618,21 @@ class Sim(val state: GameState) {
         if (line(BALLOON) != null) rebuild()
         if (state.free) { events += Event.DayEnd; return }
         if (state.road) roadNight() else railNight()
+        state.twist?.bonus?.let(::give)
         state.phase = Phase.CHOICE
         events += Event.DayEnd
     }
 
+    /** Ce que chaque soir offre d'office : canaux, rues ou locomotives. */
+    val nightly get() = if (state.canal) (if (on(Twist.ABORD)) CANALS_DAILY / 2 else CANALS_DAILY) else if (state.road) (if (on(Twist.VIADUCS)) ROADS_DAILY / 2 else ROADS_DAILY) else if (on(Twist.QUATRE)) 2 else 1
+
     private fun roadNight() {
-        state.roadStock += if (state.canal) CANALS_DAILY else ROADS_DAILY
+        state.roadStock += nightly
         // En montagne, un tunnel de plus un soir sur deux.
         if (peaks > 1 && state.day % 2 == 1) state.tunnels++
         if (state.canal) { canalNight(); return }
         val pool = mutableListOf(Gift.ROUTE, Gift.FEU, Gift.ROND)
+        if (on(Twist.MANEGE)) pool -= Gift.FEU
         if (land.rivers.isNotEmpty() || land.lakes.isNotEmpty()) pool += Gift.PONT
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 2) pool += Gift.AUTOROUTE
@@ -634,7 +656,7 @@ class Sim(val state: GameState) {
     private fun had(g: Gift) = state.run { when (g) { Gift.METRO -> metros; Gift.CABLE -> cables; Gift.FERRY -> if (ports > 0) ports - 1 else 0; Gift.SHINKANSEN -> bullets; Gift.TAXI -> taxis; Gift.MONORAIL -> monos; Gift.DIRIGEABLE -> blimps; Gift.MONTGOLFIERE -> balloons; Gift.CERFVOLANT -> kites; Gift.TUKTUK -> tuks; else -> 0 } }
     private fun more(g: Gift) = had(g) < if (g == Gift.METRO || g == Gift.CABLE) 2 else 3
     private fun railNight() {
-        state.trams++
+        state.trams += nightly
         // Un seul moyen de transport nouveau a la fois, offert en plus du choix.
         val had = special?.let(::had) ?: 9
         state.novelty = when {
@@ -655,7 +677,7 @@ class Sim(val state: GameState) {
         if (state.day >= 7 && special != null && had(special) > 0 && more(special)) pool += special
         if (state.airports in 2 until AIRPORTS) pool += Gift.TERMINAL
         if (state.planes < min(state.airports, FLIGHTS.size)) pool += Gift.AVION
-        val first = if (state.lines < TRAMS && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
+        val first = if (state.lines < TRAMS && !on(Twist.QUATRE) && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
             // La premiere fois qu'un materiel existe, il est propose.
             else if (state.day == 3 && state.wagons <= 1) Gift.WAGON
             else pool.random(rng)
@@ -968,8 +990,9 @@ class Sim(val state: GameState) {
         }
         val p = t.path ?: return
         // Chaque wagon alourdit la rame : plus de places, mais une locomotive plus lente.
-        val pull = l.mode.accel / (1f + .3f * t.load)
-        val target = min(l.mode.speed * (if (l.id == BALLOON) gust(station(t.to).pos - station(t.from).pos) else 1f) * (1f - .08f * t.load), sqrt(2 * l.mode.accel * max(0f, p.length - t.s)) + 7f)
+        val haste = if (on(Twist.EXPRESS) && laid(l.id)) 1.7f else 1f
+        val pull = l.mode.accel * haste / (1f + .3f * t.load)
+        val target = min(l.mode.speed * haste * (if (l.id == BALLOON) gust(station(t.to).pos - station(t.from).pos) else 1f) * (1f - .08f * t.load), sqrt(2 * l.mode.accel * haste * max(0f, p.length - t.s)) + 7f)
         t.v = min(target, t.v + pull * dt)
         t.s += t.v * dt
         if (t.s >= p.length) {
@@ -1510,7 +1533,7 @@ class Sim(val state: GameState) {
         const val CALLS = .1f
         const val HOUSE_ROOM = 6
         const val MAX_STATIONS = 30
-        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, canal = game == Game.PORT)
+        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false, daily: Int = 0, twist: Twist? = null) = Sim(city, seed, layout, free, game == Game.ROAD, canal = game == Game.PORT, daily = daily, twist = twist)
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val BULLET_STOPS = 4

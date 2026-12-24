@@ -24,7 +24,12 @@ class Store(context: Context) {
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
     private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_" }
     fun best(city: String, g: Game) = p.getInt("best_${key(g)}$city", 0)
-    fun record(s: GameState) { if (!s.free && s.delivered > best(s.city, s.game)) p.edit().putInt("best_${key(s.game)}${s.city}", s.delivered).apply() }
+    /** Defi d'un jour : son meilleur compte, ou -1 s'il n'a jamais ete joue. */
+    fun best(day: Daily) = p.getInt("day_${day.id}", -1)
+    fun best(s: GameState) = if (s.daily > 0) best(Daily.of(s.daily)) else best(s.city, s.game)
+    /** Jours de defi joues de suite, jusqu'a aujourd'hui ou hier. */
+    fun streak(today: java.time.LocalDate): Int { var d = today; if (best(Daily(d)) < 0) d = d.minusDays(1); var n = 0; while (best(Daily(d)) >= 0) { n++; d = d.minusDays(1) }; return n }
+    fun record(s: GameState) { if (s.daily > 0) { if (s.delivered > best(s)) p.edit().putInt("day_${s.daily}", s.delivered).apply() } else if (!s.free && s.delivered > best(s.city, s.game)) p.edit().putInt("best_${key(s.game)}${s.city}", s.delivered).apply() }
     /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux de l'eau et de l'electricite, retires en 6.1, comptent encore. */
     fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
@@ -41,12 +46,19 @@ class Store(context: Context) {
     private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
     private fun write(f: java.io.File, s: GameState) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(json.encodeToString(s)); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
     fun save(s: GameState) {
-        val f = file(s.game, s.city, if (s.free) FREE else "")
+        val f = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else "")
         if (s.phase == Phase.OVER) f.delete() else write(f, s)
-        if (!s.free) p.edit().putString("last_${s.game.name}", s.city).apply()
+        if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
-    fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s.city, s.game)) write(file(s.game, s.city, TOP), s) }
+    fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s)) write(if (s.daily > 0) challenge(s.daily, TOP) else file(s.game, s.city, TOP), s) }
+    private fun challenge(day: Int, tag: String = "") = java.io.File(dir, "defi_$day$tag.json")
+    fun load(d: Daily) = read(challenge(d.id))
+    fun has(d: Daily) = challenge(d.id).exists()
+    fun top(d: Daily) = read(challenge(d.id, TOP))
+    fun hasTop(d: Daily) = challenge(d.id, TOP).exists()
+    /** Les defis de plus de cinq semaines ne se rejouent plus : leurs parties s'effacent, leurs scores restent. */
+    fun tidy(today: java.time.LocalDate) { val old = Daily(today.minusDays(35)).id; dir.listFiles { f -> f.name.startsWith("defi_") }?.forEach { f -> if ((f.name.removePrefix("defi_").take(8).toIntOrNull() ?: 0) < old) f.delete() } }
     // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
     private fun read(t: String?): GameState? = t?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
         // Avant la 4.0, le port etait un jeu de trains : ses parties ne se reprennent pas, ses records restent.

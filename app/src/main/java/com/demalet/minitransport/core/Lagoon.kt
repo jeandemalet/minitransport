@@ -223,7 +223,7 @@ class Lagoon(private val s: Sim, private val basins: Basins, val currents: Curre
     }
 
     /** Bateaux pleins qu'il faut pour la prochaine fete : un peu plus a chaque fois. */
-    fun garland() = LANTERNS + 2 * g.feasts
+    fun garland() = (LANTERNS + 2 * g.feasts) / if (s.on(Twist.CARNAVAL)) 2 else 1
 
     // ---------------------------------------------------------------- places
     /** Place du passant n sur le ponton. */

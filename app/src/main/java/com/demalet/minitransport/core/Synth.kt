@@ -74,7 +74,7 @@ class Synth(private val rate: Int = 48000) {
             Timbre.NAPPE -> {
                 v.ph2 += w * 1.0022
                 val e = min(1f, x / 2.8f) * ((v.dur - x) / 3.4f).coerceIn(0f, 1f)
-                e * e * (3 - 2 * e) * .5f * (sin(v.ph) + sin(v.ph2) + .14 * sin(v.ph * 2)).toFloat()
+                e * e * (3 - 2 * e) * .5f * (sin(v.ph) + sin(v.ph2) + .3 * sin(v.ph * 2) + .16 * sin(v.ph2 * 3) + .07 * sin(v.ph * 4)).toFloat()
             }
             Timbre.CLIC -> {
                 v.lp += .35f * ((noise.nextFloat() * 2 - 1) - v.lp)
@@ -268,8 +268,9 @@ class Conductor(private val synth: Synth) {
             is Event.Stream -> { for (i in 0..3) synth.play(Timbre.VERRE, tone(if (e.new) 2 + i * 2 else 7 - i * 2), .06f, pan(e.x), i * GRID / 2); synth.play(Timbre.SOUFFLE, tone(4), .07f, pan(e.x)) }
             is Event.Joined -> { synth.play(Timbre.VERRE, tone(4), .07f, pan(e.x)); synth.play(Timbre.VERRE, tone(6), .07f, pan(e.x), GRID / 2) }
             is Event.Refused -> {
-                synth.play(Timbre.BOIS, tone(1) - 12, .15f)
-                synth.play(Timbre.BOIS, tone(0) - 12, .15f, delay = .1f)
+                // Deux coups de bois qui descendent, assez haut pour sortir d'un telephone.
+                synth.play(Timbre.BOIS, tone(3), .16f)
+                synth.play(Timbre.BOIS, tone(1), .18f, delay = .1f)
             }
             is Event.Alarm -> {
                 val d = grid()

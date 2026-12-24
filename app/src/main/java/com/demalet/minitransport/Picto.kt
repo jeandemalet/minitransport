@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -97,6 +97,20 @@ object Picto {
         }, { round(-10f, -7.8f, -8.2f, -6f, .3f); for (x in floatArrayOf(-6.9f, -1.3f, 4.1f)) round(x, if (x > 4f) -2.1f else -6.5f, x + .9f, 2f, 0f); round(-6.9f, -2.4f, 4.7f, -1.5f, 0f); round(-6.9f, 1.6f, 9.4f, 2.5f, 0f) })
     } }
 
+    /** Un jour du calendrier : rond, triangle, carre ou etoile selon les etoiles gagnees, dans un filet du fond. */
+    fun station(c: Canvas, n: Int, x: Float, y: Float, r: Float, color: Int, paper: Int) {
+        c.save(); c.translate(x, y)
+        for (k in 0..1) { val q = r * (if (k == 0) 1.32f else 1f); fill.color = if (k == 0) paper else color; p.rewind(); p.fillType = Path.FillType.WINDING
+            when (n) {
+                0 -> p.addCircle(0f, 0f, q * .86f, Path.Direction.CW)
+                1 -> { val h = q * (if (k == 0) 1.1f else 1.06f); poly(0f, -h, h * .98f, h * .74f, -h * .98f, h * .74f) }
+                2 -> p.addRect(-q * .82f, -q * .82f, q * .82f, q * .82f, Path.Direction.CW)
+                else -> for (i in 0..9) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val z = q * (if (i % 2 == 0) 1.24f else .56f); if (i == 0) p.moveTo(cos(a) * z, sin(a) * z) else p.lineTo(cos(a) * z, sin(a) * z) }
+            }
+            p.close(); c.drawPath(p, fill) }
+        c.restore()
+    }
+
     /** size : cote de la grille en pixels. */
     fun draw(c: Canvas, s: Sign, x: Float, y: Float, size: Float, color: Int) {
         fill.color = color; line.color = color
@@ -172,6 +186,8 @@ object Picto {
             Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
             Sign.CROWN -> { poly(-10f, 8f, -11f, -5f, -5f, 0f, 0f, -9f, 5f, 0f, 11f, -5f, 10f, 8f) }
             Sign.STAR -> { for (i in 0 until 10) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val r = if (i % 2 == 0) 10f else 4.4f; if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r) }; p.close() }
+            // Calendrier : deux anneaux, un bandeau, et le jour marque d'une etoile.
+            Sign.DAILY -> { box(-10.4f, -9f, 10.4f, 11f, 2.6f); box(-8f, -3.6f, 8f, 8.6f, .8f); box(-6.6f, -12f, -4f, -6.6f, 1.2f); box(4f, -12f, 6.6f, -6.6f, 1.2f); dot(0f, 2.5f, 3.3f) }
             // Affiche : un plan dans son cadre. Partage : trois stations reliees.
             Sign.POSTER -> { box(-9f, -11.4f, 9f, 11.4f, 2f); box(-6.8f, -9.2f, 6.8f, 9.2f, .8f); c.drawLine(-3f, -5f, -3f, 1.4f, line); c.drawLine(-3f, 1.4f, 3f, 5f, line); dot(-3f, -5f, 2.6f); dot(3f, 5f, 2.6f) }
             Sign.SHARE -> { c.drawLine(-6.4f, 0f, 6.4f, -6.8f, line); c.drawLine(-6.4f, 0f, 6.4f, 6.8f, line); dot(-6.8f, 0f, 3.6f); dot(6.8f, -7f, 3.6f); dot(6.8f, 7f, 3.6f) }

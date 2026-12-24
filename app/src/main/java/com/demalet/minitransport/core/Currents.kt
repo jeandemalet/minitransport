@@ -132,7 +132,7 @@ class Currents(private val s: Sim, private val basins: Basins, private val net: 
             val f = w ?: if (river && a in drift && b in drift) drift.getValue(a) else null
             if (f != null) { val u = (f.x * d.x + f.y * d.y) * if (w != null) GUST else RUSH; put(a, b, 1f + u); put(b, a, 1f - u) } else { val v = if (held[a] || held[b]) STUCK else 1f; put(a, b, v); put(b, a, v) } }
         for (k in g.roads) { val (a, b) = Cell.ends(k); val r = sense[k]
-            if (r != null) { put(a, b, if (r) DOWN else UP); put(b, a, if (r) UP else DOWN) } else { val v = if (held[a] && held[b]) STUCK else 1f; put(a, b, v); put(b, a, v) } }
+            if (r != null) { val down = if (s.on(Twist.TORRENT)) 2.4f else DOWN; put(a, b, if (r) down else UP); put(b, a, if (r) UP else down) } else { val v = if (held[a] && held[b]) STUCK else 1f; put(a, b, v); put(b, a, v) } }
         net.stir()
     }
 

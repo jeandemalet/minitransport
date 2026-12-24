@@ -98,7 +98,7 @@ class WildTest {
     }
 
     private fun run(game: Game, city: String, seed: Long, days: Int, bad: MutableMap<String, String>, acts: AtomicInteger) {
-        var s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L); val r = Random(seed * 31 + city.hashCode()); val last = ArrayDeque<String>(); var n = 0
+        var s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L); val r = Random(seed * 31 + city.hashCode()); if (r.nextInt(2) == 0) Twist.entries.filter { it.game == game }.let { s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L, daily = 20261225, twist = it[r.nextInt(it.size)]) }; val last = ArrayDeque<String>(); var n = 0
         fun fail(w: String) { bad.putIfAbsent("${game.name} $w".replace(Regex("[0-9]+"), "#"), "$city $seed pas $n : $w | ${last.takeLast(5)}") }
         try {
             if (r.nextInt(3) == 0) s.state.run { lines = 6; trams = 12; wagons = 20; bridges = 40; tunnels = 40; hubs = 5; airports = 4; planes = 3; ports = 3; metros = 2; if (game == Game.ROAD || game == Game.PORT) { roadStock = 300; highwayStock = 5; roundStock = 5; lightStock = 5 }; if (game == Game.PORT) { pierStock = 6; vapoStock = 4 } }

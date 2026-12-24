@@ -74,6 +74,8 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
         val name = s.city.name; val top = (if (tall) 46f else 20f) * u; text.textSize = 58 * u; val room = if (tall) w - 2 * m else w * .34f
         text.measureText(name).let { if (it > room) text.textSize *= room / it }
         val base = top + text.textSize * .8f; c.drawText(name, m, base, text)
+        // Un defi dit sa date et sa regle.
+        end.twist?.let { text.textSize = 15 * u; text.color = g.mix(paper, ink, .75f); val d = Daily.of(end.daily).date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.FRENCH)); val label = "Défi du $d, ${it.title.lowercase()}"; text.measureText(label).let { q -> if (q > room) text.textSize *= room / q }; c.drawText(label, m + 2 * u, base + 22 * u, text) }
         // La ligne des jours : un arret par jour tenu, le dernier plus gros.
         val days = end.day + 1; val y = h - foot() - (if (tall) 54f else 44f) * u; val x0 = m + 9 * u; val x1 = w - m - 15 * u
         fun stop(i: Int) = if (days == 1) x1 else x0 + (x1 - x0) * i / (days - 1f)
@@ -104,7 +106,7 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
             v.layout(0, 0, w, h); val c = Canvas(out); v.draw(c)
             val u = w / 400f; val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = v.heavy; textSize = 13 * u; color = v.mix(v.ground, v.ink, .6f) }
             c.drawText("Mini Transport", 24 * u, h - 18 * u, t); t.textAlign = Paint.Align.RIGHT
-            c.drawText(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)), w - 24 * u, h - 18 * u, t)
+            c.drawText((if (end.daily > 0) Daily.of(end.daily).date else java.time.LocalDate.now()).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)), w - 24 * u, h - 18 * u, t)
             return out
         }
         /** Ecrit l'image et ouvre la feuille de partage du telephone. */

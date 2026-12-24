@@ -28,6 +28,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -77,7 +78,7 @@ private val Heavy = lexend(850)
 /** Couleurs des menus : celles des lignes, en aplat. */
 private fun hue(i: Int) = Color(LINE_COLORS[i])
 
-private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER }
+private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER, DAILY }
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
                                 Panel.GIFT -> Gifts()
                                 Panel.OVER -> Over()
                                 Panel.POSTER -> Affiche()
+                                Panel.DAILY -> Challenge()
                                 Panel.NONE, Panel.ENDING -> Unit
                             }
                         }
@@ -149,7 +151,8 @@ class MainActivity : ComponentActivity() {
                                 Panel.NONE -> show(Panel.PAUSE)
                                 Panel.PAUSE -> show(Panel.NONE)
                                 Panel.SETTINGS -> show(back)
-                                Panel.OVER -> show(Panel.HOME)
+                                Panel.OVER -> show(if ((game.sim?.state?.daily ?: 0) > 0) Panel.DAILY else Panel.HOME)
+                                Panel.DAILY -> show(Panel.HOME)
                                 Panel.POSTER -> show(shownFrom)
                                 else -> Unit
                             }
@@ -195,12 +198,13 @@ class MainActivity : ComponentActivity() {
     private val ports = mutableStateMapOf<Pair<Panel, Sign>, Offset>()
     private val here = staticCompositionLocalOf<Pair<Panel, () -> androidx.compose.ui.layout.LayoutCoordinates?>?> { null }
     private class Trip(val from: Panel, val to: Panel)
-    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); else -> Color.Transparent }
+    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); Panel.DAILY -> hue(2); else -> Color.Transparent }
     /** Ordre du plan, de haut en bas : reglages, villes, pause et bilans, partie. */
-    private fun floor(p: Panel) = when (p) { Panel.SETTINGS -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
+    private fun floor(p: Panel) = when (p) { Panel.SETTINGS, Panel.DAILY -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
     /** Arret de depart et arret d'arrivee, du haut vers le bas. */
     private fun link(up: Panel, low: Panel): Pair<Sign?, Sign?> = when {
         up == Panel.SETTINGS -> Sign.CLOSE to Sign.GEAR
+        up == Panel.DAILY && low == Panel.HOME -> Sign.CLOSE to Sign.DAILY
         up == Panel.HOME && floor(low) == 2 -> Sign.PLAY to Sign.HOME
         else -> null to null
     }
@@ -231,7 +235,7 @@ class MainActivity : ComponentActivity() {
                                 listOf(V2(s.x, s.y), V2(s.x, h - c), V2(s.x + g, h), V2(e.x - g, h), V2(e.x, h + c), V2(e.x, h + e.y))
                             }
                             // Vers la partie : la ligne continue sous l'ecran.
-                            floor(low) == 4 && up != Panel.HOME && up != Panel.POSTER -> (ports[up to if (up == Panel.OVER) Sign.DICE else Sign.PLAY] ?: Offset(w / 2, h * .66f)).let { listOf(V2(w / 2, it.y), V2(w / 2, h * 1.02f)) }
+                            floor(low) == 4 && up != Panel.HOME && up != Panel.POSTER -> (ports[up to if (up != Panel.OVER) Sign.PLAY else if ((game.sim?.state?.daily ?: 0) > 0) Sign.AGAIN else Sign.DICE] ?: Offset(w / 2, h * .66f)).let { listOf(V2(w / 2, it.y), V2(w / 2, h * 1.02f)) }
                             else -> null
                         }
                         if (pts != null && (up == p || low == p)) drawPath(Path().apply { rounded(pts.filterIndexed { i, v -> i == 0 || v.dist(pts[i - 1]) > 1f }, false, 40 * u).forEachIndexed { i, v -> val y = v.y - if (p == low) h else 0f; if (i == 0) moveTo(v.x, y) else lineTo(v.x, y) } },
@@ -383,6 +387,9 @@ class MainActivity : ComponentActivity() {
             Text(if (upright) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 UpdateButton()
+                // Jaune tant que le defi du jour attend.
+                val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
+                Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
             // Un echec de mise a jour s'explique sous son bouton.
@@ -491,7 +498,7 @@ class MainActivity : ComponentActivity() {
     private val names = listOf("Vers les rails", "Vers les routes", "Vers les canaux")
     private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.GONDOLA }
     /** Trois etoiles, pleines quand elles sont gagnees. */
-    @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) hue(2) else off) }
+    @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f), won: Color = hue(2)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) won else off) }
 
     /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
     @Composable private fun UpdateButton(always: Boolean = false) {
@@ -514,7 +521,11 @@ class MainActivity : ComponentActivity() {
     // ================================================================ panneaux
     @Composable private fun Pause() = Stage(Alignment.Start) {
         Huge(game.sim?.city?.name ?: "")
-        Spacer(Modifier.height(36.dp))
+        game.sim?.state?.twist?.let { t ->
+            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(sign(t.gift, t.game == Game.PORT), 34.dp, hue(2)); Text(t.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
+            Text(t.boon, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
+        }
+        Spacer(Modifier.height(if (game.sim?.state?.twist == null) 36.dp else 20.dp))
         Rail(Cream, Dark, 128.dp) {
             Stop(Sign.HOME, "Villes", tint = hue(1), note = 57) { save(); show(Panel.HOME) }
             Stop(Sign.PLAY, "Continuer", 124.dp, tint = hue(1), note = 69) { show(Panel.NONE) }
@@ -582,7 +593,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(if (wide) 4.dp else 14.dp))
             val new = s.state.novelty; val water = s.currents?.kind?.takeIf { s.state.day == 1 }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                val free = listOf(if (s.state.canal) Triple(Sign.CANAL, "+${Sim.CANALS_DAILY}", 0) else if (s.state.road) Triple(Sign.ROAD, "+${Sim.ROADS_DAILY}", 0) else Triple(Sign.TRAM, "+1", 0))
+                val free = listOf(if (s.state.canal) Triple(Sign.CANAL, "+${s.nightly}", 0) else if (s.state.road) Triple(Sign.ROAD, "+${s.nightly}", 0) else Triple(Sign.TRAM, "+${s.nightly}", 0)) + listOfNotNull(s.state.twist?.bonus?.let { Triple(face(it), "+1", 1) })
                 for ((g, n, i) in free) Row(Modifier.enter(entrance(Conductor.GRID * i + synth.latency)), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(g, 36.dp, Cream); Text(n, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
             }
             if (new != null) {
@@ -617,6 +628,59 @@ class MainActivity : ComponentActivity() {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) { val name = title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else ""
                 Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (165f / name.length).coerceIn(if (wide) 12f else 14f, 20f).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) } }
+        }
+    }
+
+    // ================================================================ defi du jour
+    private var chosen: java.time.LocalDate? = null
+    /** Cinq semaines de defis. Le jour touche montre sa ville et sa regle ; un jour manque se rattrape. */
+    @Composable private fun Challenge() {
+        val today = remember { java.time.LocalDate.now().also { store.tidy(it) } }
+        var day by remember { mutableStateOf(chosen?.takeIf { it <= today } ?: today) }
+        val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val top = remember(day) { store.hasTop(d) }; val mine = remember(day) { store.has(d) }; val streak = remember { store.streak(today) }
+        val name = remember(day) { day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)).replaceFirstChar { it.uppercase() } }
+        @Composable fun Facts() = Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(face(d.game), 30.dp, Dark); Text(name, fontSize = 19.sp, fontFamily = Heavy, color = Dark) }
+            val town = city(d.city).name
+            Text(town, Modifier.padding(horizontal = 24.dp), fontSize = (if (town.length > 14) 36 else if (town.length > 10) 44 else 54).sp, lineHeight = 60.sp, fontFamily = Heavy, color = Dark, maxLines = 1, softWrap = false)
+            Row(Modifier.padding(top = 6.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 24.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Icon(sign(d.twist.gift, d.game == Game.PORT), 36.dp, hue(2)); Text(d.twist.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
+            Text(d.twist.boon, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).heightIn(min = 46.dp), fontSize = 17.sp, lineHeight = 22.sp, color = Dark)
+            Row(Modifier.padding(start = 22.dp, top = 6.dp).height(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Medals(if (best < 0) 0 else stars(d.game, d.city, best), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
+        }
+        Stage {
+            if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Facts() }; Box(Modifier.weight(.8f).padding(end = 24.dp), Alignment.Center) { Weeks(today, day, 33.dp) { day = it; chosen = it } } }
+            else { Facts(); Spacer(Modifier.height(22.dp)); Weeks(today, day, 46.dp) { day = it; chosen = it } }
+            // La serie en cours, des qu'il y en a une.
+            Text(if (streak > 1) "$streak jours de suite" else "", Modifier.height(if (wide) 22.dp else 30.dp).padding(top = if (wide) 0.dp else 6.dp), fontSize = 16.sp, fontFamily = Heavy, color = Dark)
+            Rail(Dark, hue(0), if (wide) 100.dp else 132.dp) {
+                val a = if (wide) 60.dp else 72.dp; val b = if (wide) 94.dp else 124.dp
+                Stop(Sign.CLOSE, "Fermer", a, Dark, hue(2), note = 57) { show(Panel.HOME) }
+                Stop(Sign.PLAY, if (mine) "Reprendre le défi" else "Jouer le défi", b, Dark, hue(2), note = 69) { chosen = day; play(store.load(d) ?: d.start().state) }
+                if (top) Stop(Sign.POSTER, "Revoir le défi", a, Dark, hue(2), note = 62) { store.top(d)?.let { poster(it, Panel.DAILY) } } else Spacer(Modifier.width(a))
+            }
+        }
+    }
+    /** Un jour, une station : la forme dit les etoiles gagnees, rond pour aucune, triangle, carre, puis etoile. */
+    @Composable private fun Weeks(today: java.time.LocalDate, day: java.time.LocalDate, cell: Dp, pick: (java.time.LocalDate) -> Unit) {
+        val days = remember { Daily.weeks(today) }
+        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else stars(q.game, q.city, it) } } }
+        val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
+        val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
+        Canvas(Modifier.size(cell * 7, cell * 5).semantics { contentDescription = "Calendrier des défis" }.pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
+            val u = cell.toPx(); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
+            // Chaque semaine est une ligne ; seule la partie deja passee est tracee.
+            for (r in 0..4) { val n = (0..6).count { days[r * 7 + it] <= today }; if (n > 1) drawLine(Dark, spot(r * 7), spot(r * 7 + n - 1), u * .11f); if (n < 7) drawLine(Dark.copy(alpha = .18f), spot(r * 7 + maxOf(0, n - 1)), spot(r * 7 + 6), u * .11f) }
+            val o = Offset((at.x + .5f) * u, (at.y + .5f) * u)
+            drawCircle(Dark, u * .46f, o); drawCircle(Cream, u * .385f, o)
+            drawIntoCanvas { c -> for (i in days.indices) { val p = spot(i); val x = days[i]; val on = x == day
+                if (x > today) { drawCircle(hue(2), u * .13f, p); drawCircle(Dark.copy(alpha = .3f), u * .09f, p); continue }
+                val w = won[i]; val k = if (x == today && w < 0) 1f + .16f * beat else 1f
+                if (w < 0) { drawCircle(Dark, u * .2f * k, p); drawCircle(if (on) Cream else hue(2), u * .115f * k, p) }
+                else Picto.station(c.nativeCanvas, w, p.x, p.y, u * .27f, Dark.toArgb(), (if (on) Cream else hue(2)).toArgb())
+            } }
         }
     }
 
@@ -668,12 +732,18 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
                 Spacer(Modifier.weight(1f))
-                Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state.city, s.state.game)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
+                Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))
                 Icon(Sign.DAY, 30.dp, Cream); Text("${s.state.day + 1}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
             }
             Spacer(Modifier.height(if (wide) 8.dp else 36.dp))
             Rail(Cream, Dark, 128.dp) {
+                if (s.state.daily > 0) {
+                    Stop(Sign.DAILY, "Défis", tint = hue(0), note = 57) { show(Panel.DAILY) }
+                    Stop(Sign.AGAIN, "Rejouer le défi", 124.dp, tint = hue(0), note = 69) { play(Daily.of(s.state.daily).start().state) }
+                    Stop(Sign.HOME, "Villes", tint = hue(0), note = 62) { show(Panel.HOME) }
+                    return@Rail
+                }
                 Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { show(Panel.HOME) }
                 Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L).state) }
                 Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.seed, s.state.layout).state) }

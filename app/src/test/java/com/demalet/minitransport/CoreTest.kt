@@ -250,6 +250,25 @@ class CoreTest {
         assertTrue(problems.toString(), problems.isEmpty())
     }
 
+    /** Defi du jour : la date donne tout, chaque regle revient, et chacune fait une partie qui dure sans s'eterniser. */
+    @Test fun dailies() {
+        val from = java.time.LocalDate.of(2026, 12, 25); val year = List(400) { Daily(from.plusDays(it.toLong())) }
+        assertEquals(Twist.entries.toSet(), year.map { it.twist }.toSet()); assertTrue(year.all { it.twist.game == it.game && Daily.of(it.id).date == it.date })
+        assertTrue(year.zipWithNext().all { (a, b) -> a.game != b.game }); assertTrue(year.chunked(3).map { it[0].city }.toSet().size == 19)
+        for (d in year.take(40)) { val a = d.start().state; val b = d.start().state; assertEquals(Json.encodeToString(a), Json.encodeToString(b)); assertEquals(d.id, a.daily) }
+        val weeks = Daily.weeks(from); assertEquals(35, weeks.size); assertTrue(from in weeks.takeLast(7) && weeks[0].dayOfWeek == java.time.DayOfWeek.MONDAY)
+        val problems = ArrayList<String>()
+        for (t in Twist.entries) {
+            val l = year.filter { it.twist == t }.take(12)
+            fun run(active: Boolean) = l.parallelStream().map { d -> val s = d.start(); val b = Bot(s, active); var n = 0
+                while (s.state.phase != Phase.OVER && s.state.day < 40) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }; s }.toList()
+            val a = run(true); val d = a.map { it.state.time / Sim.DAY }.sorted(); val z = run(false).map { it.state.time / Sim.DAY }.sorted(); val stars = a.map { stars(it.state.game, it.state.city, it.state.delivered) }.sorted()
+            println("DEFI ${t.name} ${d.joinToString { "%.1f".format(it) }} v=${a.map { it.state.delivered }.sorted()[a.size / 2]} etoiles=$stars passif=${"%.1f".format(z[z.size / 2])}")
+            if (d[d.size / 2] < 3f) problems += "$t : trop dur"; if (d[d.size / 2] > 16f) problems += "$t : trop long"; if (d[d.size / 2] < z[z.size / 2] + .6f) problems += "$t : jouer ne paie pas"
+        }
+        assertTrue(problems.toString(), problems.isEmpty())
+    }
+
     /** Mesure courte des seules villes d'eau. */
     @Test fun waterBalance() {
         val mid = PORTS.map { c ->
@@ -817,6 +836,31 @@ class CoreTest {
         if (r.state.phase == Phase.CHOICE) r.choose(r.state.gifts.first())
         repeat(900) { r.step(dt) }
         assertTrue(r.state.delivered > before)
+    }
+
+    private fun wav(path: String, d: ByteArray) = DataOutputStream(File(path).outputStream().buffered()).use { o ->
+        fun i(v: Int) = o.writeInt(Integer.reverseBytes(v))
+        fun h(v: Int) = o.writeShort(java.lang.Short.reverseBytes(v.toShort()).toInt())
+        o.writeBytes("RIFF"); i(36 + d.size); o.writeBytes("WAVEfmt "); i(16); h(1); h(2); i(48000); i(192000); h(4); h(16); o.writeBytes("data"); i(d.size); o.write(d)
+    }
+
+    /** Ecoute hors ligne, a la demande (SON=1) : une minute de chaque jeu, au debut et en pleine partie, puis chaque signal seul. */
+    @Test fun listen() {
+        org.junit.Assume.assumeTrue(System.getenv("SON") != null)
+        fun tape(name: String, seconds: Int, each: (Int, Conductor) -> Pair<Int, Float>) {
+            val synth = Synth(); val cond = Conductor(synth); val block = FloatArray(960); val pcm = ByteArrayOutputStream()
+            repeat(seconds * 100) { k -> val (lines, alarm) = each(k, cond); cond.tick(.01f, lines, true, alarm); synth.render(block); for (x in block) { val v = (x * 32767).toInt(); pcm.write(v and 255); pcm.write(v shr 8 and 255) } }
+            wav("build/son_$name.wav", pcm.toByteArray())
+        }
+        for (g in Game.entries) for (late in listOf(false, true)) {
+            val s = Sim.of(g, cities(g)[1].id, 7); val b = Bot(s); var n = 0
+            fun calm() { s.state.shops.forEach { it.overload = 0f }; s.state.stations.forEach { it.overload = 0f } }
+            if (late) while (s.state.day < 6 && s.state.phase != Phase.OVER) { calm(); if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+            tape("${g.name.lowercase()}_${if (late) "plein" else "debut"}", 60) { k, cond -> if (k % 90 == 0 || s.state.phase == Phase.CHOICE) b.act(); calm(); s.step(.01f); s.events.forEach(cond::on); s.events.clear(); (if (g == Game.RAIL) s.state.network.size else 3) to 0f }
+        }
+        val x = 800f
+        val signals = listOf<Pair<String, Event>>("feast" to Event.Feast(x), "over" to Event.Over, "dayend" to Event.DayEnd, "refused" to Event.Refused(""), "medal" to Event.Medal(3), "alarm" to Event.Alarm(0), "stream" to Event.Stream(x, 450f, true), "placed" to Event.Placed(x))
+        for ((name, e) in signals) tape("signal_$name", 9) { k, cond -> if (k == 100) cond.on(e); 0 to 0f }
     }
 
     @Test fun music() {
