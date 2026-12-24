@@ -181,7 +181,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             s.gripped = when (val d = drag) { is Drag.Seg -> d.line; is Drag.End -> d.line; is Drag.Rope -> d.line; else -> -1 }
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
-        if (demo) { canvas = c; showcase(s, dt); return }
+        if (demo) { canvas = c; poster?.let { film(c, s, it, dt); return }; showcase(s, dt); return }
         for (e in s.events) react(e)
         s.events.clear()
         conductor.tick(dt, if (s.state.road) s.state.shops.size else s.state.network.size, !covered, if (s.state.phase == Phase.PLAY && speed > 0) s.danger() else 0f)
@@ -208,6 +208,17 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             drawHud(c, s); c.restore()
         }
         pace(s)
+    }
+    /** Affiche de la partie : la ville y repousse en accelere. */
+    internal var poster: Poster? = null
+    private fun film(c: Canvas, s: Sim, p: Poster, dt: Float) {
+        p.advance(dt)
+        for (e in s.events) if (e is Event.NewStation) { births[e.id] = clock; s.state.stations.firstOrNull { it.id == e.id }?.let { rings += Ring(it.pos, clock + .05f, 0, 60f) } }
+        s.events.clear(); p.calm(s)
+        if (clock - opened > .1f) { for (h in s.state.houses) births.getOrPut(h.id) { clock }; for (b in s.state.shops) births.getOrPut(b.id) { clock } }
+        else { for (h in s.state.houses) births[h.id] = -9f; for (b in s.state.shops) births[b.id] = -9f }
+        p.frame(cam, width.toFloat(), height.toFloat()); settle(s); drawWorld(c, s); p.draw(c, width.toFloat(), height.toFloat(), ink, ground)
+        if (still) postInvalidateDelayed(500) else postInvalidateOnAnimation()
     }
     /** Un menu opaque couvre le jeu. */
     var hidden = false; set(v) { if (field != v) { field = v; hiddenAt = clock; invalidate() } }
@@ -845,19 +856,27 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Arbres epars : ils s'effacent quand la ville arrive. */
     internal var grove = emptyList<Pair<V2, Float>>()
     internal var groveKey = -1
+    private var groveOf = -1L
+    private val rooted = BooleanArray(150)
+    private val leafy = FloatArray(150)
     internal fun drawGrove(c: Canvas, s: Sim) {
+        val fresh = groveOf != s.state.layout
+        if (fresh) { groveOf = s.state.layout; groveKey = -1; val r = kotlin.random.Random(s.state.layout); grove = List(150) { V2(r.nextFloat() * WORLD_W, r.nextFloat() * WORLD_H) to 7f + r.nextFloat() * 8f } }
         val key = s.net.version * 100 + s.state.houses.size + s.state.shops.size * 7
         if (key != groveKey) {
             groveKey = key
-            val r = kotlin.random.Random(s.state.layout)
-            grove = (0 until 150).map { V2(r.nextFloat() * WORLD_W, r.nextFloat() * WORLD_H) to 7f + r.nextFloat() * 8f }.filter { (p, _) ->
-                !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
+            for ((i, t) in grove.withIndex()) { val p = t.first
+                rooted[i] = !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
         }
-        val leaf = mix(ground, LINE_COLORS[4], .42f); val u = cam.scale
-        for ((p, r) in grove) { val a = x(p); val b = y(p)
-            // Dans l'accueil, le nom et les boutons gardent un fond uni.
-            if (demo && (if (upright) b > cam.h * .53f else a < cam.w * .42f)) continue
-            val z = r * u * (1f + .03f * sin(clock * 1.3f + p.x))
+        val leaf = mix(ground, LINE_COLORS[4], .42f); val u = cam.scale; val film = poster
+        for ((i, t) in grove.withIndex()) { val (p, r) = t; val a = x(p); val b = y(p); val m = r * u
+            // Rien ne pousse sous le nom, le compte et les boutons.
+            val bare = if (film != null) film.bare(b, m) else if (demo) if (upright) b > cam.h * .53f else a < cam.w * .42f
+                else b > cam.h - dock - m || b < 58 * dp + m && (upright || a < side + 170 * dp || a > cam.w - side - 250 * dp)
+            val goal = if (rooted[i] && !bare) 1f else 0f
+            leafy[i] = if (fresh) goal else leafy[i] + (goal - leafy[i]) * min(1f, frame * 7f)
+            if (leafy[i] < .02f) continue
+            val z = m * leafy[i] * (1f + .03f * sin(clock * 1.3f + p.x))
             fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .18f); c.drawCircle(a - z * .25f, b - z * .25f, z * .5f, fill) }
     }
 
@@ -1698,7 +1717,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     // ================================================================ tableau de bord
-    internal class Item(val kind: Gift?, val line: Int, val x: Float, val y: Float)
+    internal class Item(val kind: Gift?, val line: Int, val x: Float, val y: Float, /** Emprise au doigt, de part et d'autre. */ val left: Float, val right: Float)
     internal var items = emptyList<Item>()
     /** Couleur choisie dans la legende, -1 si aucune. */
     internal var picked = -1
@@ -1739,7 +1758,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         text.typeface = heavy
         text.color = ink; text.textSize = 36 * dp * (1f + .1f * bounce(clock - scored) + .4f * bounce(clock - party))
         // Un grand nombre se resserre plutot que de passer sous les boutons.
-        (button(0) - 25 * dp - side - 50 * dp).let { room -> val w = text.measureText(shownScore.toString()); if (w > room) text.textSize *= room / w }
+        (button(0) - 31 * dp - side - 50 * dp).let { room -> val w = text.measureText(shownScore.toString()); if (w > room) text.textSize *= room / w }
         c.drawText(shownScore.toString(), side + 50 * dp, 53 * dp, text)
         val r = 15 * dp * (1f + .22f * bounce(clock - dusk)); val cx = side + 18 * dp; val cy = 40 * dp
         stroke.strokeWidth = 3 * dp; stroke.color = alpha(ink, .2f)
@@ -1848,6 +1867,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Materiel qui se pose sur une station. */
     private val SITED = setOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)
 
+    /** Ce qui reste d'une piece en reserve. */
+    private fun left(s: Sim, k: Gift) = when (k) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.PONTON -> s.lagoon!!.piersFree(); Gift.VAPORETTO -> s.lagoon!!.vaposFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
     private fun drawLegend(c: Canvas, s: Sim) {
         val g = s.state
         // Legende : une rangee de pastilles, les lignes puis la reserve.
@@ -1857,25 +1878,30 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             else listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() }, Gift.POLE.takeIf { g.hubs > 0 }, Gift.TERMINAL.takeIf { g.airports > 0 })
         val rolling = if (g.road) listOfNotNull(Gift.ROUTE, Gift.AUTOROUTE.takeIf { g.highwayStock > 0 }, Gift.ROND.takeIf { g.roundStock > 0 }, Gift.FEU.takeIf { g.lightStock > 0 })
             else listOfNotNull(Gift.TRAM, Gift.WAGON.takeIf { g.wagons > 0 }, Gift.FERRY.takeIf { g.ports > 0 }, Gift.AVION.takeIf { g.airports > 0 })
-        twoRows = upright && works.size + rolling.size > 5
         val list = rails.map { null to it } + (rolling + works).map { it to 0 }
         val n0 = rails.size
-        val y0 = height - (if (g.road && upright) 0 else 32) * dp
-        val fit = min(1f, (width - 20 * dp) / if (upright) max(n0 * 42 * dp, (if (twoRows) max(works.size, rolling.size) else list.size - n0) * 62 * dp) else (n0 * 42 + (list.size - n0) * 60 + 20) * dp)
+        // Chaque piece prend la place de son icone et de son nombre : jamais un compte sous l'icone d'a cote.
+        text.typeface = heavy; text.textSize = 14 * dp
+        val room = FloatArray(list.size) { i -> val k = list[i].first; if (k == null) 42 * dp else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 57 else 47) * dp + if (g.free) 0f else text.measureText(max(1, left(s, k)).toString()) }
+        fun wide(a: Int, b: Int): Float { var w = 0f; for (i in a until b) w += room[i]; return w }
+        val span = width - 2 * max(10 * dp, side - 8 * dp); val gear = n0 + rolling.size
+        twoRows = upright && works.isNotEmpty() && wide(n0, list.size) > span
+        val gap = if (upright || n0 == 0) 0f else 20 * dp
+        val fit = min(1f, span / if (upright) max(wide(0, n0), if (twoRows) max(wide(n0, gear), wide(gear, list.size)) else wide(n0, list.size)) else wide(0, list.size) + gap)
         // Beaucoup de lignes : les pastilles se resserrent sans se toucher.
-        val slim = min(1f, fit * 1.18f)
-        val step = 42 * dp * fit; val wide = 60 * dp * fit
-        val whole = n0 * step + 20 * dp * fit + (list.size - n0) * wide
+        val slim = min(1f, fit * 1.18f); val y0 = height - (if (g.road && upright) 0 else 32) * dp
+        var at = 0f
         items = list.mapIndexed { i, (k, l) ->
-            val j = i - n0
             // Debout : la reserve au-dessus des lignes.
-            val goal = if (upright) { if (i < n0) width / 2f + (i - (n0 - 1) / 2f) * step else if (!twoRows) width / 2f + (j - (list.size - n0 - 1) / 2f) * wide else if (j < rolling.size) width / 2f + (j - (rolling.size - 1) / 2f) * wide else width / 2f + (j - rolling.size - (works.size - 1) / 2f) * wide }
-                else (width - whole) / 2 + if (i < n0) (i + .5f) * step else n0 * step + 20 * dp * fit + (j + .5f) * wide
+            if (i == 0 || upright && (i == n0 || twoRows && i == gear)) at = (width - fit * if (!upright) wide(0, list.size) + gap else if (i < n0) wide(0, n0) else if (!twoRows) wide(n0, list.size) else if (i < gear) wide(n0, gear) else wide(gear, list.size)) / 2
+            if (i == n0) at += gap * fit
+            val w = room[i] * fit; val goal = at + if (k == null) w / 2 else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 32 else 26) * dp * fit
+            at += w
             // Un nouveau venu pousse les autres en douceur.
             val key = k?.let { 100 + it.ordinal } ?: l
             val x = itemX[key]?.let { if (abs(goal - it) > width / 3f) goal else it + (goal - it) * min(1f, frame * 12f) } ?: goal
             itemX[key] = x
-            Item(k, l, x, if (!upright || i < n0) y0 else if (twoRows && j >= rolling.size) y0 - 98 * dp else y0 - 48 * dp)
+            Item(k, l, x, if (!upright || i < n0) y0 else if (twoRows && i >= gear) y0 - 98 * dp else y0 - 48 * dp, goal - (at - w), at - goal)
         }
         val disc = mix(ground, ink, .1f)
         // Ce qu'on a repris sur la carte rentre ici : un anneau bat autour de sa pastille.
@@ -1908,16 +1934,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                     Picto.draw(c, Sign.CLOSE, it.x, it.y, 20 * dp * min(1f, (h - .2f) * 5f), INK)
                 }
             } else {
-                val n = when (it.kind) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.PONTON -> s.lagoon!!.piersFree(); Gift.VAPORETTO -> s.lagoon!!.vaposFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
+                val n = left(s, it.kind)
                 val b = it.kind.ordinal
                 if (stock[b] != n) { if (stock[b] >= 0) stockAt[b] = clock; stock[b] = n }
                 val z = 1f + .16f * bounce(clock - gifted) + .14f * bounce(clock - stockAt[b])
                 val on = it.kind == Gift.ROUTE && tool in 1..2 || it.kind == Gift.AUTOROUTE && tool == 3
                 if (on) { fill.color = if (tool != 2) LINE_COLORS[1] else ALERT; c.drawCircle(it.x - 5 * dp, it.y, 21 * dp * z, fill) }
-                Picto.draw(c, if (on && tool == 2) Sign.CLOSE else signOf(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z, if (on) PAPER else if (n > 0) ink else mix(ground, ink, .25f))
+                Picto.draw(c, if (on && tool == 2) Sign.CLOSE else signOf(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z * slim, if (on) PAPER else if (n > 0) ink else mix(ground, ink, .25f))
                 if (n > 0 && !g.free) {
                     text.textAlign = Paint.Align.LEFT; text.textSize = 14 * dp * (1f + .4f * bounce(clock - stockAt[b])); text.color = ink
-                    c.drawText(n.toString(), it.x + (if (on) 17 else 13) * dp, it.y + 5 * dp, text)
+                    c.drawText(n.toString(), it.x + (if (on) 20 else 13) * dp, it.y + 5 * dp, text)
                 }
             }
         }
@@ -2266,7 +2292,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let(s::close); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
-        items.firstOrNull { abs(px - it.x) < 22 * dp && abs(py - it.y) < 26 * dp }?.let {
+        items.firstOrNull { px > it.x - it.left && px <= it.x + it.right && abs(py - it.y) < 26 * dp }?.let {
             if (cut != null && it.kind == null && it.line == had) { lineTap[had] = clock; s.events += Event.Tap(had); drag = Drag.Hud; return }
             drag = when {
                 it.kind == null && !s.owned(it.line) -> Drag.Hud

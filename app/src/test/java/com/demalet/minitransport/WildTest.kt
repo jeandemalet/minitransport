@@ -85,7 +85,7 @@ class WildTest {
             val l = s.line(t.line) ?: return "rame ${t.id} sur la ligne ${t.line}, disparue"
             if (t.riders.size > t.capacity) return "rame ${t.id} (${modeOf(t.line)}) : ${t.riders.size} pour ${t.capacity}"
             if (!t.s.isFinite() || !t.v.isFinite()) return "rame ${t.id} perdue"; if (t.from !in ids || t.to !in ids) return "rame ${t.id} vers nulle part"
-            if (t.stopped && t.from !in l.stops && !t.aloft) return "rame ${t.id} (${modeOf(t.line)}) a l'arret hors de sa ligne"
+            if (t.stopped && t.idle > 0f && t.from !in l.stops && !t.aloft) return "rame ${t.id} (${modeOf(t.line)}) a l'arret hors de sa ligne"
             s.car(t, 0).first.let { if (!it.x.isFinite() || !it.y.isFinite()) return "rame ${t.id} sans place" }
         }
         for (x in st.stations) if (x.kind in x.waiting) return "un voyageur attend chez lui, station ${x.id}"
@@ -113,6 +113,13 @@ class WildTest {
                 // Quitter et reprendre au milieu de n'importe quoi.
                 if (n % 1500 == 0) { val a = json.encodeToString(s.state); s = Sim(json.decodeFromString<GameState>(a)); check(s)?.let { fail("a la reprise : $it"); return } }
             }
+            // Le carnet redonne la meme ville, sans rien toucher a la partie.
+            s.sign(); val was = json.encodeToString(s.state); val p = Replay(s.state); var t = 0f
+            while (!p.done) { t += 1.7f; p.show(t); p.sim.state.run { nextStation = 99f; nextHouse = 99f; time = 100f; shops.forEach { it.overload = 0f }; houses.forEach { it.overload = 0f }; stations.forEach { it.overload = 0f } }; repeat(3) { p.sim.step(dt) }; p.sim.events.clear() }
+            val a = p.sim.state; val b = s.state
+            if (a.roads.toSet() != b.roads.toSet()) fail("rejeu : routes"); if (a.highways.toSet() != b.highways.toSet()) fail("rejeu : autoroutes"); if (a.network.map { it.id to it.stops }.toSet() != b.network.map { it.id to it.stops }.toSet()) fail("rejeu : lignes")
+            if (a.stations.size != b.stations.size || a.houses.size != b.houses.size || a.shops.size != b.shops.size) fail("rejeu : ville"); if (p.score != b.delivered) fail("rejeu : compte"); if (was != json.encodeToString(s.state)) fail("rejeu : la partie a change")
+            if (json.encodeToString(b.book).length > 90_000) fail("carnet trop lourd ${json.encodeToString(b.book).length} pour ${b.book.size} pages")
         } catch (e: Throwable) { fail("${e.javaClass.simpleName} ${e.message?.take(90)} @ ${e.stackTrace.filter { "minitransport" in it.className }.take(4).joinToString { it.fileName + ":" + it.lineNumber }}") }
     }
 

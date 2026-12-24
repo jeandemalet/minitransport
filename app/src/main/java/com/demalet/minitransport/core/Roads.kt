@@ -14,6 +14,8 @@ object Cell {
     /** Carreau voisin de a en direction de b. */
     fun toward(a: Int, b: Int) = a + (b % W - a % W).sign + (b / W - a / W).sign * W
     fun next(a: Int, b: Int) = a != b && abs(a % W - b % W) <= 1 && abs(a / W - b / W) <= 1
+    /** Sur la carte, bords exclus. */
+    fun inside(c: Int) = c % W in 1..39 && c / W in 1..21
     fun key(a: Int, b: Int) = min(a, b) * 4096 + max(a, b)
     fun ends(k: Int) = k / 4096 to k % 4096
 }

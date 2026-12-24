@@ -186,6 +186,8 @@ class GameState(
     var tours: Boolean = false, /** Bateaux rentres pleins depuis la derniere fete. */ var lanterns: Int = 0, var feasts: Int = 0, val flows: MutableSet<Int> = mutableSetOf(),
     /** Troncons redessines au doigt : couple d'arrets, et la forme choisie. */
     val bends: MutableMap<Int, Int> = mutableMapOf(),
+    /** Carnet de la partie, pour la revoir pousser. */
+    val book: MutableList<Page> = mutableListOf(),
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {

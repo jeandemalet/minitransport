@@ -55,7 +55,10 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 - Dix-neuf villes et dix-neuf villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
 - Trois étoiles par ville et par jeu (`goals`).
-- Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
+- Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
+- Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).
+- Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
+- Autoroutes (`Roads.fly`) : la bretelle part dans l'axe de la rue, le tablier est une seule courbe, et celles qui se croisent prennent chacune leur étage (`tier`).
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
 ## Maquette 3D

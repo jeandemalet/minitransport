@@ -97,6 +97,14 @@ class Sim(val state: GameState) {
         }
     }
 
+    private val diary = Chronicle(state)
+    /** Derniere page, quand la partie s'arrete. */
+    fun sign() = diary.note(true)
+    // Le rejeu pose stations, quartiers et lignes sans passer par les gestes.
+    internal fun replan() { mapTown() }
+    internal fun redraw() { rebuild(); for (t in state.fleet) restorePath(t) }
+    internal fun lend(l: Line, at: Int, like: Tram?) { launch(l, at, like?.wagons ?: 0, like?.home ?: -1).let { it.locos = like?.locos ?: 1 } }
+    internal fun settleShop(b: Shop) { lagoon?.gondola(b) }
     fun station(id: Int) = state.stations.first { it.id == id }
     fun line(id: Int) = state.network.firstOrNull { it.id == id }
     val dayPart get() = (state.time % DAY) / DAY
@@ -231,7 +239,7 @@ class Sim(val state: GameState) {
     // ---------------------------------------------------------------- temps
     fun step(dt: Float) {
         if (state.phase != Phase.PLAY) return
-        state.time += dt
+        state.time += dt; diary.note()
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
         if (state.canal) { growTown(dt); if (gather(dt)) { lagoon!!.step(dt); net.flow(state.vapos.map { it.boat }, dt, arrive = lagoon::docked, lost = lagoon::lost) }; return }
         if (state.road) { growTown(dt); if (trade(dt)) traffic(dt); return }
@@ -281,7 +289,7 @@ class Sim(val state: GameState) {
      * Jamais un angle droit et sa diagonale ensemble : la diagonale remplace l'angle, ou le trace suit l'existant.
      */
     fun addRoad(a: Int, b: Int): Boolean {
-        if (!Cell.next(a, b)) return false
+        if (!Cell.next(a, b) || !Cell.inside(a) || !Cell.inside(b)) return false
         if (net.has(a, b)) return true
         if (net.open(a) && net.open(b)) return false
         if (a in blocked || b in blocked || crosses(a, b)) return false
@@ -343,7 +351,7 @@ class Sim(val state: GameState) {
             if (l > d.getValue(c) || c !in from && c in net.dead) continue
             for (y in -1..1) for (x in -1..1) {
                 val n = c + y * 64 + x
-                if (n == c || n % 64 !in 1..39 || n / 64 !in 1..21 || !Cell.next(c, n) || n in blocked) continue
+                if (n == c || !Cell.inside(n) || !Cell.next(c, n) || n in blocked) continue
                 if (!net.has(c, n) && (net.open(c) && net.open(n) || crosses(c, n) || c in net.dead && doors(c).isNotEmpty() || n in net.dead && doors(n).isNotEmpty())) continue
                 val m = l + if (net.has(c, n)) reuse else (if (x != 0 && y != 0) 1.2f else 1f) + (if (!state.canal && land.water(Cell.pos(n), 4f) || land.hill(Cell.pos(n))) 6f else 0f)
                 if (m < (d[n] ?: 1e9f)) { d[n] = m; up[n] = c; q += n to m }
@@ -1330,7 +1338,7 @@ class Sim(val state: GameState) {
 
     /** Prolonge une extremite ; rejoindre l'autre bout ferme la boucle. */
     fun extend(l: Line, end: Boolean, s: Int): Boolean {
-        if (l.loop || !apart(l.id, if (end) l.stops.last() else l.stops.first(), s)) return false
+        if (l.loop || l.id == SEA || flies(l.id) || !apart(l.id, if (end) l.stops.last() else l.stops.first(), s)) return false
         val other = if (end) l.stops.first() else l.stops.last()
         val ok = if (s == other && l.stops.size >= 3) edit(l, l.stops, true)
         else if (s in l.stops || full(l)) false
@@ -1340,7 +1348,7 @@ class Sim(val state: GameState) {
     }
 
     fun insert(l: Line, seg: Int, s: Int): Boolean {
-        if (s in l.stops || full(l) || !apart(l.id, l.stops[seg], s) || !apart(l.id, s, l.stops[(seg + 1) % l.stops.size])) return false
+        if (s in l.stops || l.id == SEA || flies(l.id) || full(l) || !apart(l.id, l.stops[seg], s) || !apart(l.id, s, l.stops[(seg + 1) % l.stops.size])) return false
         val ok = edit(l, l.stops.toMutableList().apply { add(seg + 1, s) }, l.loop)
         if (ok) events += Event.Linked(l.id, l.stops.size)
         return ok
@@ -1436,7 +1444,8 @@ class Sim(val state: GameState) {
         spill(t)
         return true
     }
-    private fun spill(t: Tram) { while (t.riders.size > t.capacity) station(if (t.stopped) t.from else t.to).waiting += t.riders.removeAt(t.riders.size - 1) }
+    /** Ceux qui n'ont plus de place descendent ; qui se trouve deja chez lui est rendu. */
+    private fun spill(t: Tram) { val s = station(if (t.stopped) t.from else t.to); while (t.riders.size > t.capacity) t.riders.removeAt(t.riders.size - 1).let { if (it != s.kind) s.waiting += it } }
 
     /** Decroche le dernier wagon : il revient en reserve, ceux qui n'ont plus de place descendent. */
     fun dropWagon(t: Tram): Boolean {

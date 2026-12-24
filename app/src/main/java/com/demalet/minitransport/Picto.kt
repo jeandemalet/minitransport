@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -172,6 +172,9 @@ object Picto {
             Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
             Sign.CROWN -> { poly(-10f, 8f, -11f, -5f, -5f, 0f, 0f, -9f, 5f, 0f, 11f, -5f, 10f, 8f) }
             Sign.STAR -> { for (i in 0 until 10) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val r = if (i % 2 == 0) 10f else 4.4f; if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r) }; p.close() }
+            // Affiche : un plan dans son cadre. Partage : trois stations reliees.
+            Sign.POSTER -> { box(-9f, -11.4f, 9f, 11.4f, 2f); box(-6.8f, -9.2f, 6.8f, 9.2f, .8f); c.drawLine(-3f, -5f, -3f, 1.4f, line); c.drawLine(-3f, 1.4f, 3f, 5f, line); dot(-3f, -5f, 2.6f); dot(3f, 5f, 2.6f) }
+            Sign.SHARE -> { c.drawLine(-6.4f, 0f, 6.4f, -6.8f, line); c.drawLine(-6.4f, 0f, 6.4f, 6.8f, line); dot(-6.8f, 0f, 3.6f); dot(6.8f, -7f, 3.6f); dot(6.8f, 7f, 3.6f) }
             Sign.DAY -> { c.drawCircle(0f, 0f, 8.6f, line); c.drawLine(0f, -4.6f, 0f, 0f, line); c.drawLine(0f, 0f, 3.4f, 2f, line) }
         }
         if (!p.isEmpty) c.drawPath(p, fill)

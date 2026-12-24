@@ -28,7 +28,7 @@ class Store(context: Context) {
     /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux de l'eau et de l'electricite, retires en 6.1, comptent encore. */
     fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
-    fun opened(g: Game) = total() >= g.need || p.contains("${key(g)}game") || cities(g).any { best(it.id, g) > 0 }
+    fun opened(g: Game) = total() >= g.need || last(g) != null || cities(g).any { best(it.id, g) > 0 }
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
     /** Partie vue en maquette. */
@@ -36,18 +36,30 @@ class Store(context: Context) {
     /** 0 suit le telephone, 1 clair, 2 sombre. */
     var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()
 
+    /** Une partie par ville et par jeu, chacune dans son fichier ; a part, la partie libre et celle du record. */
+    private val dir = java.io.File(context.filesDir, "parties").apply { mkdirs() }
+    private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
+    private fun write(f: java.io.File, s: GameState) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(json.encodeToString(s)); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
     fun save(s: GameState) {
-        // La partie libre a sa place a elle : elle n'efface pas la partie en cours.
-        val k = if (s.free) "free_${key(s.game)}${s.city}" else "${key(s.game)}game"
-        if (s.phase == Phase.OVER) p.edit().remove(k).apply() else p.edit().putString(k, json.encodeToString(s)).apply()
+        val f = file(s.game, s.city, if (s.free) FREE else "")
+        if (s.phase == Phase.OVER) f.delete() else write(f, s)
+        if (!s.free) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
+    /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
+    fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s.city, s.game)) write(file(s.game, s.city, TOP), s) }
     // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
-    private fun read(k: String): GameState? = p.getString(k, null)?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
+    private fun read(t: String?): GameState? = t?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
         // Avant la 4.0, le port etait un jeu de trains : ses parties ne se reprennent pas, ses records restent.
         // Avant la 6.0, il se jouait avec des ecluses : ses villes ont change.
         ?.takeIf { !it.port && (!it.canal || PORTS.any { c -> c.id == it.city }) }
-    fun loadFree(city: String, g: Game) = read("free_${key(g)}$city")
-    fun load(g: Game) = read("${key(g)}game")
+    private fun read(f: java.io.File) = if (f.exists()) read(runCatching { f.readText() }.getOrNull()) else null
+    fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
+    fun load(g: Game, city: String) = read(file(g, city))
+    fun has(g: Game, city: String) = file(g, city).exists()
+    fun top(g: Game, city: String) = read(file(g, city, TOP))
+    fun hasTop(g: Game, city: String) = file(g, city, TOP).exists()
+    /** Derniere ville jouee de ce jeu. */
+    fun last(g: Game): String? = p.getString("last_${g.name}", null)
 
     // Les versions 1.0 a 1.4 demandaient un jeton GitHub : on efface ce qui en resterait.
     init {
@@ -60,7 +72,7 @@ class Store(context: Context) {
         // Avant la 2.0, les villes etaient imaginaires : records reportes, y compris celui des parties en cours.
         if (FORMER.any { p.contains("best_$it") || p.contains("best_road_$it") } || listOf("game", "road_game").any { k -> p.getString(k, "")!!.let { g -> FORMER.any { "\"$it\"" in g } } }) p.edit().apply {
             for (g in listOf(Game.RAIL, Game.ROAD)) {
-                val now = read("${key(g)}game")
+                val now = read(p.getString("${key(g)}game", null))
                 FORMER.forEachIndexed { i, old ->
                     val was = max(best(old, g), if (now?.city == old && !now.free) now.delivered else 0)
                     if (was > best(first[i].id, g)) putInt("best_${key(g)}${first[i].id}", was)
@@ -69,5 +81,8 @@ class Store(context: Context) {
                 }
             }
         }.apply()
+        // Avant la 8.1, une seule partie par jeu, dans les reglages.
+        for ((k, v) in p.all) if (v is String && (k.endsWith("game") || "free_" in k)) { if ("grid_" !in k) read(v)?.let(::save); p.edit().remove(k).apply() }
     }
+    private companion object { const val FREE = "_libre"; const val TOP = "_record" }
 }

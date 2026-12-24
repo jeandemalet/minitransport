@@ -77,7 +77,7 @@ private val Heavy = lexend(850)
 /** Couleurs des menus : celles des lignes, en aplat. */
 private fun hue(i: Int) = Color(LINE_COLORS[i])
 
-private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER }
+private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER }
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         game.onPhase = {
             when (it) {
                 Phase.CHOICE -> show(Panel.GIFT)
-                Phase.OVER -> { store.record(game.sim!!.state); store.save(game.sim!!.state)
+                Phase.OVER -> { game.sim!!.sign(); store.record(game.sim!!.state); store.keep(game.sim!!.state); store.save(game.sim!!.state)
                     // La camera s'arrete d'abord sur la station qui a deborde.
                     show(Panel.ENDING)
                     game.postDelayed({ if (panel == Panel.ENDING) show(Panel.OVER) }, 2600)
@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
                                 Panel.SETTINGS -> SettingsPanel()
                                 Panel.GIFT -> Gifts()
                                 Panel.OVER -> Over()
+                                Panel.POSTER -> Affiche()
                                 Panel.NONE, Panel.ENDING -> Unit
                             }
                         }
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity() {
                                 Panel.PAUSE -> show(Panel.NONE)
                                 Panel.SETTINGS -> show(back)
                                 Panel.OVER -> show(Panel.HOME)
+                                Panel.POSTER -> show(shownFrom)
                                 else -> Unit
                             }
                         }
@@ -195,7 +197,7 @@ class MainActivity : ComponentActivity() {
     private class Trip(val from: Panel, val to: Panel)
     private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); else -> Color.Transparent }
     /** Ordre du plan, de haut en bas : reglages, villes, pause et bilans, partie. */
-    private fun floor(p: Panel) = when (p) { Panel.SETTINGS -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; else -> 3 }
+    private fun floor(p: Panel) = when (p) { Panel.SETTINGS -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
     /** Arret de depart et arret d'arrivee, du haut vers le bas. */
     private fun link(up: Panel, low: Panel): Pair<Sign?, Sign?> = when {
         up == Panel.SETTINGS -> Sign.CLOSE to Sign.GEAR
@@ -213,7 +215,7 @@ class MainActivity : ComponentActivity() {
         val down = floor(trip.to) > floor(trip.from)
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
             val h = constraints.maxHeight.toFloat(); val w = constraints.maxWidth.toFloat()
-            for (p in listOf(trip.from, trip.to).distinct()) if (floor(p) < 3 && (p == trip.to || !done)) key(p) {
+            for (p in listOf(trip.from, trip.to).distinct()) if (floor(p) < 4 && (p == trip.to || !done)) key(p) {
                 val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 fun shift() = if (p == trip.to) (1f - k.value) * (if (down) h else -h) else -k.value * (if (down) h else -h)
                 Box(Modifier.fillMaxSize().graphicsLayer { translationY = shift() }.background(paint(p)).anchor { at[0] = it }
@@ -229,7 +231,7 @@ class MainActivity : ComponentActivity() {
                                 listOf(V2(s.x, s.y), V2(s.x, h - c), V2(s.x + g, h), V2(e.x - g, h), V2(e.x, h + c), V2(e.x, h + e.y))
                             }
                             // Vers la partie : la ligne continue sous l'ecran.
-                            floor(low) == 3 && up != Panel.HOME -> (ports[up to if (up == Panel.OVER) Sign.DICE else Sign.PLAY] ?: Offset(w / 2, h * .66f)).let { listOf(V2(w / 2, it.y), V2(w / 2, h * 1.02f)) }
+                            floor(low) == 4 && up != Panel.HOME && up != Panel.POSTER -> (ports[up to if (up == Panel.OVER) Sign.DICE else Sign.PLAY] ?: Offset(w / 2, h * .66f)).let { listOf(V2(w / 2, it.y), V2(w / 2, h * 1.02f)) }
                             else -> null
                         }
                         if (pts != null && (up == p || low == p)) drawPath(Path().apply { rounded(pts.filterIndexed { i, v -> i == 0 || v.dist(pts[i - 1]) > 1f }, false, 40 * u).forEachIndexed { i, v -> val y = v.y - if (p == low) h else 0f; if (i == 0) moveTo(v.x, y) else lineTo(v.x, y) } },
@@ -339,12 +341,11 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Home() {
         val scope = rememberCoroutineScope()
-        val saved = remember { Game.entries.associateWith { store.load(it) } }
         val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp }
         // Chaque partie lancee retire les cartes au sort : celle qu'on voit est celle qu'on joue.
         val draw = remember { deal }
         val total = remember { store.total() }
-        val pager = rememberPagerState(cities(store.game).indexOfFirst { it.id == (saved[store.game]?.city) }.coerceAtLeast(0)) { CITIES.size }
+        val pager = rememberPagerState(cities(store.game).indexOfFirst { it.id == store.last(store.game) }.coerceAtLeast(0)) { CITIES.size }
         // Quatre etages : rails, routes, port, reseaux. On glisse vers le haut ou le bas pour en changer.
         val mode = remember { Animatable(store.game.ordinal.toFloat()) }
         fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
@@ -374,7 +375,7 @@ class MainActivity : ComponentActivity() {
                         val k = game.ordinal
                         val near by remember { derivedStateOf { abs(mode.value - k) < .999f } }
                         if (near) Box(Modifier.fillMaxSize().graphicsLayer { translationY = (k - mode.value) * size.height }.clipToBounds()) {
-                            City(i, game, draw, upright, high, total, saved[game], pager.currentPage == i && store.game == game, { (pager.currentPage - i) + pager.currentPageOffsetFraction }, if (pager.currentPage == i && kotlin.math.round(mode.targetValue).toInt() == k) wire else { {} }) { go(it) }
+                            City(i, game, draw, upright, high, total, pager.currentPage == i && store.game == game, { (pager.currentPage - i) + pager.currentPageOffsetFraction }, if (pager.currentPage == i && kotlin.math.round(mode.targetValue).toInt() == k) wire else { {} }) { go(it) }
                         }
                     }
                 }
@@ -392,14 +393,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Une ville : sa carte vivante, son nom, et la ligne qui traverse tout le plan avec ses arrets. */
-    @Composable private fun City(i: Int, game: Game, seed: Long, upright: Boolean, high: Dp, total: Int, saved: GameState?, live: Boolean, drift: () -> Float, wire: DrawScope.() -> Unit, flip: (Int) -> Unit) {
+    @Composable private fun City(i: Int, game: Game, seed: Long, upright: Boolean, high: Dp, total: Int, live: Boolean, drift: () -> Float, wire: DrawScope.() -> Unit, flip: (Int) -> Unit) {
         val c = cities(game)[i]; val road = game == Game.ROAD
         // Le jeu s'ouvre d'abord, puis ses villes, avec les memes voyageurs.
         val allowed = remember { store.opened(game) }
         val open = total >= c.unlock && allowed
         val lack = maxOf(c.unlock, if (allowed) 0 else game.need) - total
         val best = store.best(c.id, game)
-        val mine = saved?.takeIf { it.city == c.id }
+        val mine = remember { store.has(game, c.id) }; val top = remember { store.hasTop(game, c.id) }
         val col = hue((i + 3 * game.ordinal) % TRAMS)
         val y = high * level(i, upright)
         val big = if (upright) 120.dp else 92.dp; val small = if (upright) 72.dp else 62.dp; val swap = if (upright) 58.dp else 46.dp
@@ -466,9 +467,10 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().height(y - big / 2).graphicsLayer { translationX = drift() * size.width * .35f }.padding(horizontal = 22.dp).padding(bottom = if (upright) 6.dp else 0.dp),
             Arrangement.Bottom, if (side == 0) Alignment.Start else if (side == 1) Alignment.End else Alignment.CenterHorizontally) {
             Text(c.name, fontSize = (if (!upright) 44 else if (c.name.length > 14) 38 else if (c.name.length > 10) 46 else 52).sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
-            Row(Modifier.height(28.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            // Toucher le record rejoue la partie qui l'a fait.
+            Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
-                else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy) }
+                else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink) }
             }
         }
         val plain = if (night) Paper else Cream
@@ -477,8 +479,8 @@ class MainActivity : ComponentActivity() {
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
                 Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
-                Stop(Sign.PLAY, if (mine != null) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(mine ?: Sim.of(game, c.id, seed).state) }
-                if (mine != null) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed).state) } else Spacer(Modifier.width(small))
+                Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id) ?: Sim.of(game, c.id, seed).state) }
+                if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed).state) } else Spacer(Modifier.width(small))
             }
         }
         Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp)) {
@@ -619,6 +621,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Partie affichee, et le menu d'ou l'on vient. */
+    private var shown: GameState? = null
+    private var shownFrom = Panel.OVER
+    private fun poster(g: GameState, from: Panel) { shown = g; shownFrom = from; show(Panel.POSTER) }
+    /** La partie repousse sous les yeux, puis reste en affiche a partager. */
+    @Composable private fun Affiche() {
+        val end = shown ?: return; val scope = rememberCoroutineScope(); val night = dark
+        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val foot = with(androidx.compose.ui.platform.LocalDensity.current) { (if (wide) 92.dp else 132.dp).toPx() }
+        val room = rememberUpdatedState(foot); var busy by remember { mutableStateOf(false) }
+        val view = remember(end) { GameView(this, store, synth, demo = true).also { v -> v.dark = night
+            val p = Poster(v, end) { room.value }; v.poster = p; v.start(p.replay.sim)
+            // Chaque jour monte d'un degre ; le dernier pose l'accord.
+            p.onDay = { d, last -> if (last) for ((i, n) in intArrayOf(60, 67, 72, 76).withIndex()) synth.play(Timbre.CORDE, n.toFloat(), .16f, delay = i * .06f) else if (d > 0) synth.play(Timbre.CORDE, 60f + intArrayOf(0, 2, 4, 7, 9)[d % 5] + 12 * (d / 5 % 2), .11f) } } }
+        val c = view.sim!!.city
+        Box(Modifier.fillMaxSize().background(Color(if (night) c.colors.groundNight else c.colors.groundDay))) {
+            AndroidView({ view }, Modifier.fillMaxSize()) { it.dark = night }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 6.dp else 18.dp)) {
+                Rail(Ink, hue(0), if (wide) 84.dp else 108.dp) {
+                    val a = if (wide) 56.dp else 66.dp; val b = if (wide) 80.dp else 100.dp
+                    Stop(Sign.CLOSE, "Fermer", a, if (night) Paper else Cream, Ink, Ink, 57) { show(shownFrom) }
+                    Stop(Sign.SHARE, "Partager l'affiche", b, hue(0), Cream, Ink, 69) { if (!busy) { busy = true
+                        val pic = Poster.image(this@MainActivity, store, synth, end, night)
+                        scope.launch { val i = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Poster.share(this@MainActivity, pic, end.city, end.delivered) }; startActivity(i); busy = false } } }
+                    Stop(Sign.AGAIN, "Revoir", a, if (night) Paper else Cream, Ink, Ink, 62) { view.poster?.again() }
+                }
+            }
+        }
+    }
+
     @Composable private fun Over() {
         val s = game.sim ?: return
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
@@ -634,7 +666,9 @@ class MainActivity : ComponentActivity() {
             // Un jeu vient de s'ouvrir : il s'annonce.
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
             if (fresh != null) Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(face(fresh), 48.dp, hue(2)); Text(when (fresh) { Game.ROAD -> "Routes"; else -> "Canaux" }, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
-            Row(Modifier.enter(entrance(1.2f)).padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+            Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+                Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
+                Spacer(Modifier.weight(1f))
                 Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state.city, s.state.game)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))
                 Icon(Sign.DAY, 30.dp, Cream); Text("${s.state.day + 1}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
