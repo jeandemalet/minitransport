@@ -32,7 +32,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         cutsNow = if (s.state.road) mouths(s) else emptyList()
         if (s.state.canal) plumb(s) else if (trenches.isNotEmpty()) trenches = emptyList()
         sky(s, n); country(n); scatter(s, n)
-        if (s.grid != null) mains(s, n) else if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
+        if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
         glows(s, n); balloons(s, n); air(s, n)
         stage.keep("", names); stage.end()
     }
@@ -51,13 +51,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             az = pi + .5f + (pi - 1f) * t; el = .62f + .3f * sin(pi * t); power = 1.7f * smooth(min(t, 1f - t) * 12f)
         }
         haze = g.mix(g.mix(0xFFCADCE2.toInt(), 0xFFEBC6A0.toInt(), warm), 0xFF26303F.toInt(), n)
-        val dim = if (s.grid != null) 1f - .5f * g.mains.gloom else 1f
-        stage.light(n, az + turn, el, power * dim, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
+        stage.light(n, az + turn, el, power, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
     }
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {
         if (n < .05f) return
-        val spots = s.state.stations.map { it.pos } + s.grid?.state?.nodes.orEmpty().map { it.pos } + if (s.state.road && !s.state.canal) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
+        val spots = s.state.stations.map { it.pos } + if (s.state.road && !s.state.canal) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
         val rail = !s.state.road; names += "halo"
         stage.fix("halo", listOf(made, spots.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in spots) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
     }
@@ -124,7 +123,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (l in s.state.network) if (laid(l.id)) for (t in l.tracks) { val half = if (hauls(l.id)) 14f else 9f; var q = 0f; while (q < t.length + 7f) { mark(t.at(min(q, t.length)), half); q += 7f } }
         for (k in s.state.roads) { val (i, j) = Cell.ends(k); if (s.land.hill(Cell.pos(i), -1f) && s.land.hill(Cell.pos(j), -1f)) continue; run(Cell.pos(i), Cell.pos(j), if (s.state.canal) 30f else 17f) }
         for (c in s.state.rounds) mark(Cell.pos(c), 31f)
-        for (w in s.grid?.state?.wires.orEmpty()) for (p in g.mains.way(s, w).track.samples(7f)) mark(p, if (w.flux == Flux.POWER) 8f else 10f)
         for (h in if (s.state.canal) s.state.houses else emptyList()) run(h.pos, h.pos + s.front(h) * 14f, 26f)
         for (p in s.state.piers) s.lagoon?.bank(p.cell)?.let { run(p.pos + it * 26f, p.pos + it * 40f, 14f) }
         for (k in s.state.highways) { val (i, j) = Cell.ends(k); run(Cell.pos(i), Cell.pos(j), 17f) }
@@ -140,14 +138,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             // La file des voyageurs garde sa place.
             if (if (g.cam.upright) d.x in -m..(104f + m) && abs(d.y) < 60f + m else d.x in -m..(145f + m) && abs(d.y) < 42f + m) return false
         }
-        if (s.grid?.state?.nodes?.any { it.pos.dist(p) < 40f + m } == true) return false
         return s.state.houses.none { it.pos.dist(p) < 24f + m } && s.state.shops.none { it.body.dist(p) < (if (s.state.canal) 66f else 52f) + m || it.pos.dist(p) < 38f + m }
     }
     /** Le decor de la carte est pret : la camera peut se pencher. */
     fun prepare(s: Sim): Boolean {
         stage.begin()
         if (land !== s.land) {
-            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val clime = Clime.of(s.state.city); val layout = s.state.layout; val road = s.state.road || s.grid != null; val t = s.land
+            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val clime = Clime.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
             stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); grown = -1
             stage.aside { sown = runCatching { sow(id, t, layout, road, clime) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
@@ -171,7 +168,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // La ville grandit avec les voyageurs transportes.
         val top = if (s.state.free) 900 else goals(s.state.game, s.state.city).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.grid?.state?.let { it.nodes.size * 1000 + it.wires.sumOf { w -> (w.a * 131 + w.b * 17 + w.flux.ordinal) % 997 } + it.wires.size }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
         if (key != plantKey || done.isNotEmpty()) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
@@ -665,65 +662,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (z in 0..1) stage.beam(i * 2 + z, p.x, p.y, 54f, a + z * PI.toFloat(), 0xFFF6E3A6.toInt(), .16f + .34f * n)
         }
     }
-    // ================================================================ eau et electricite
-    /** Maquette des deux reseaux : pylones et cables, tuyaux sur ponts de pierre, quartiers et ouvrages sur leurs socles. */
-    private fun mains(s: Sim, n: Float) {
-        val m = g.mains; m.tick(s); val st = s.grid!!.state; val turn = yaw(0f)
-        val amber = g.hueOf(2); val blue = g.mix(g.hueOf(1), 0xFF5FA3CC.toInt(), .4f)
-        for (w in st.wires) {
-            val power = w.flux == Flux.POWER; val z = m.laying(w); if (z <= 0f) continue; val v = m.way(s, w); val t = v.track; val l = t.length * z
-            val id = "${w.flux.name[0]}${w.a}.${w.b}"; val key = listOf(System.identityHashCode(v), (z * 30).toInt(), w.twin); val live = abs(w.flow) > .05f; val out = w.off > 0f
-            val col = if (out) 0xFF8D8A84.toInt() else if (w.heat > .02f) g.mix(if (power) amber else blue, GameView.ALERT, w.heat * (.7f + .3f * g.beat())) else g.mix(if (power) amber else blue, 0xFF9A968F.toInt(), if (live) 0f else .45f)
-            if (power) {
-                // Poteaux reguliers, cables qui pendent un peu entre eux.
-                val c = max(1, (t.length / 74f).roundToInt()); val at = (0..c).map { 25f + (t.length - 50f) * it / c }.filterIndexed { i, q -> i == 0 || i == c || !s.land.water(t.at(q), 6f) }
-                for ((i, q) in at.withIndex()) if (q <= l) { val p = t.at(q); stage.put("pole", p.x, p.y, 0f, t.dir(q).yaw(), if (z < 1f) g.spring(((l - q) / 60f).coerceIn(0f, 1f)) else 1f, make = Power.pole) }
-                fix("cable$id", key, col, .5f, .25f + n * 1.2f) {
-                    for (i in 0 until at.lastIndex) for (o in if (w.twin) listOf(-7f, -2.4f, 2.4f, 7f) else listOf(-7f, 7f)) { var a = V2(0f, 0f); var h = 0f
-                        for (j in 0..5) { val q = at[i] + (at[i + 1] - at[i]) * j / 5; if (q > l) break; val p = t.at(q) + t.dir(q).perp() * o; val y = 27.4f - 5f * (1f - (j / 2.5f - 1f).pow(2)); if (j > 0) beam(a.x, h, a.y, p.x, y, p.y, if (w.twin) 1.7f else 1.5f, Kit.tone(1f)); a = p; h = y } }
-                }
-                if (live && z >= 1f) { val gap = 62f; var q = m.drift(w).mod(gap); while (q < t.length - 25f) { if (q > 25f) { val k = at.indexOfLast { it <= q }.coerceIn(0, at.size - 2); val f = (q - at[k]) / (at[k + 1] - at[k]); val y = 27.6f - 5f * (1f - (f * 2f - 1f).pow(2)); val p = t.at(q); val d = t.dir(q).perp() * 7f
-                    for (e in intArrayOf(-1, 1)) stage.put("spark", p.x + d.x * e, p.y + d.y * e, y, 0f, .85f, 0xFFFFF1C4.toInt(), 1.6f + 2f * n, make = Kit.spark) }; q += gap } }
-            } else {
-                val u = span(t); val wide = if (w.twin) 15f else 9f
-                if (u.leaps.isNotEmpty() && z >= 1f) fix("arch$id", System.identityHashCode(v) to w.twin, rough = .8f) { viaduct(u, wide + 9f) }
-                fix("pipe$id", key, col, .4f, .05f + n * .35f) { val p = if (z >= 1f) v.pts else { val k = max(2, (l / 8f).toInt()); (0..k).map { t.at(l * it / k) } }
-                    if (Track(p).length > 2f) for (o in if (w.twin) listOf(-4f, 4f) else listOf(0f)) { ribbon(p, 8.4f, 4.6f, Kit.tone(.82f), Kit.tone(.68f), off = o) { u.y(it) + 5.2f }; ribbon(p, 5.4f, 1.2f, Kit.tone(1f), Kit.tone(.92f), off = o) { u.y(it) + 6.1f } }
-                    // Colliers.
-                    var q = 34f; while (q < l - 24f) { val c = t.at(q); val d = t.dir(q); ribbon(listOf(c - d * 1.3f, c + d * 1.3f), wide + 1.4f, 6.6f, Kit.tone(.6f)) { u.y(q) + 6.7f }; q += 46f } }
-                if (live && z >= 1f) { val gap = 46f; var q = m.drift(w).mod(gap); while (q < t.length - 26f) { if (q > 26f) { val p = t.at(q); val d = t.dir(q); val y = u.y(q); val tilt = atan((u.y(min(t.length, q + 5f)) - u.y(max(0f, q - 5f))) / 10f)
-                    for (o in if (w.twin) listOf(-4f, 4f) else listOf(0f)) { val e = p + d.perp() * o; stage.put("pulse", e.x, e.y, y + 6f, d.yaw(), 1f, 0xFFE8F4FA.toInt(), .3f + 1.2f * n, make = Power.pulse, pitch = slope(p, d) + tilt) } }; q += gap } }
-            }
-        }
-        for (x in st.nodes) {
-            val z = m.size(x); if (z <= 0f) continue; val p = x.pos; val client = x.kind.client
-            stage.put(if (client) "base" else "slab", p.x, p.y, 0f, 0f, z, make = if (client) Power.base else Power.slab)
-            fun gauge(name: String, from: Float, sweep: Float, v: Float, col: Int) { val k = (v.coerceIn(0f, 1f) * 12).roundToInt()
-                stage.put("dim$name", p.x, p.y, -.5f, turn, z, g.mix(0xFFEDE6D8.toInt(), col, .3f), 0f, make = Power.arc(from, sweep)); if (k > 0) stage.put("lit$name$k", p.x, p.y, 0f, turn, z, col, .3f + n * 1.2f, make = Power.arc(from, sweep * k / 12f)) }
-            if (client) {
-                val on = min(m.level(x, Flux.POWER), 1f); val glow = .05f + n * 1.7f * on
-                gauge("P", 97f, 166f, m.level(x, Flux.POWER), amber); gauge("W", 83f, -166f, m.level(x, Flux.WATER), blue)
-                when (x.kind) {
-                    Knot.FACTORY -> stage.put("works", p.x, p.y, 0f, turn, z * (.88f + .12f * x.level), 0xFF6E7F8C.toInt(), glow, .7f, make = Power.factory)
-                    Knot.FARM -> stage.put("farm", p.x, p.y, 0f, turn, z * (.88f + .12f * x.level), 0xFF7B9A5E.toInt(), glow, .7f, make = Power.farm)
-                    else -> if (x.level > 1) { val b = if (x.level == 2) intArrayOf(10, 9, 18)[x.id % 3] else intArrayOf(11, 13, 12)[x.id % 3]; val late = n > .5f
-                        stage.put("city${CITY + b}$late", p.x, p.y, 1.6f, turn, z, g.mix(-1, 0xFF9496A2.toInt(), n), glow, .8f, make = (if (late) blocksNight else blocks)[b].make) }
-                    else (x.id % 3).let { stage.put("house$it", p.x, p.y, 2f, turn + PI.toFloat() / 2, z * 1.05f, HOMES[x.id % HOMES.size], glow, .6f, make = Kit.house(it)) }
-                }
-                if (x.kind == Knot.FACTORY && on > .5f) puffs(p + V2(11f, -15f).rot(turn), 33f, x.id, .55f)
-                continue
-            }
-            val col = if (x.kind.takes(Flux.WATER)) blue else amber; val give = if (x.kind.store) x.stock / Grid.STOCK else (x.output / x.kind.give).coerceIn(0f, 1f)
-            gauge("S", -90f, 360f, give, col)
-            val (name, make) = when (x.kind) { Knot.PLANT -> "plant" to Power.plant; Knot.SOLAR -> "solar" to Power.solar; Knot.WIND -> "mast" to Power.mast; Knot.PUMP -> "pump" to Power.pump; Knot.BATTERY -> "battery" to Power.battery; else -> "reserve" to Power.tower }
-            stage.put(name, p.x, p.y, 0f, turn, z, col, .05f + n * 1.4f, .6f, make = make)
-            if (x.kind == Knot.WIND) stage.put("rotor", p.x - sin(turn) * 6f, p.y + cos(turn) * 6f, Power.HUB * z, turn, z, amber, pitch = -m.turning(x), make = Power.rotor)
-            if (x.kind == Knot.PLANT && x.output > .1f) for (e in listOf(-10f, 9f)) puffs(p + V2(e, -6f).rot(turn), 31f, x.id + e.toInt(), .5f + .5f * give)
-        }
-    }
-    /** Volutes : trois boules qui montent, gonflent et s'effacent. */
-    private fun puffs(p: V2, h: Float, seed: Int, k: Float) { for (i in 0..2) { val t = (g.clock * .24f + i / 3f + seed * .17f).mod(1f); val z = k * sin(PI.toFloat() * min(1f, t * 1.05f)).coerceAtLeast(.02f) * (.7f + t); stage.put("puff", p.x + t * 13f, p.y - t * 5f, h + t * 34f, 0f, z, make = Power.puff) } }
-    private val HOMES = intArrayOf(0xFFC4775A.toInt(), 0xFFB5654A.toInt(), 0xFFA9583F.toInt(), 0xFF8C6A5B.toInt())
     private fun pop(id: Int, d: Float): Float { var z = g.births[id]?.let { g.spring((g.clock - it) / d) } ?: 1f; for (e in g.hits) if (e.station == id) z *= 1f + e.amp * g.bounce(g.clock - e.t0); return max(0f, z) }
     private fun slopes(p: V2) = hills?.y(p) ?: 0f
     private fun highway(a: V2, b: V2, z: Float): Mesh.() -> Unit = {

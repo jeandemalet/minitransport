@@ -151,10 +151,22 @@ class CoreTest {
         return s
     }
 
+    /** Une grande gare arrive d'elle-meme le deuxieme soir, dans toutes les villes, puis d'autres. */
+    @Test fun hubsAreGiven() {
+        for (c in CITIES) {
+            val s = Sim(c.id, 3); val seen = ArrayList<Int>()
+            while (s.state.day < 8) {
+                if (s.state.phase == Phase.CHOICE) { seen += s.state.hubs; s.choose(s.state.gifts.first { it != Gift.POLE }) }
+                s.state.stations.forEach { it.overload = 0f; it.waiting.clear() }; s.step(dt)
+            }
+            assertTrue("${c.name} : $seen", seen[0] == 0 && seen[1] >= 1 && s.state.hubs >= 3)
+        }
+    }
+
     /** Le joueur automatique mesure chaque ville : tenable au debut, jamais gagnee d'avance, et de plus en plus dure. */
     @Test fun balance() {
         val problems = ArrayList<String>()
-        for (game in Game.entries - Game.GRID) {
+        for (game in Game.entries) {
             val road = game.name.lowercase()
             val mid = cities(game).map { c ->
                 val good = java.util.stream.IntStream.rangeClosed(1, 11).parallel().mapToObj { play(c.id, it.toLong(), true, game = game) }.toList()
@@ -179,7 +191,7 @@ class CoreTest {
         var sea = 0
         for (c in CITIES) {
             val s = play(c.id, 5, true, 3); val st = s.state; if (st.phase == Phase.OVER) continue; if (st.phase == Phase.CHOICE) s.choose(st.gifts.first())
-            st.stations.forEach { x -> s.gear(x)?.let { s.strip(x, it) } }; st.ports = 3; st.airports = 3; st.planes = 2; st.hubs = 1; st.nextStation = 1e9f
+            st.stations.forEach { x -> s.gear(x)?.let { s.strip(x, it) } }; st.ports = 3; st.airports = 3; st.planes = 2; st.hubs = 1; st.nextStation = 1e9f; st.nextPlane = Int.MAX_VALUE
             assertTrue(s.addHub(st.stations[0])); assertTrue(s.strip(st.stations[0], Gift.POLE)); assertEquals(1, s.hubsFree()); assertFalse(s.strip(st.stations[0], Gift.POLE))
             // Un seul embarcadere : aucun bateau, il se retire quand meme.
             val pair = s.shores().firstOrNull()
@@ -498,12 +510,12 @@ class CoreTest {
             val s = play(c.id, k, true, 3); if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first())
             s.line(SEA)?.let { l -> s.close(l) }; s.state.stations.forEach { it.port = false }; val (a, b) = s.shores().firstOrNull() ?: continue
             s.state.ports = 3; s.addPort(a); s.addPort(b)
-            val third = s.state.stations.firstOrNull { x -> !x.port && s.shores().any { (p, q) -> (p === x || q === x) && (p === a || q === a) } }
+            val third = s.state.stations.firstOrNull { x -> !x.port && listOf(a, b).all { o -> s.shores().any { (p, q) -> p === x && q === o || q === x && p === o } } }
             repeat(300 * (k.toInt() % 3)) { s.step(dt) }
             if (s.state.phase != Phase.PLAY) continue
             if (third != null) {
                 n++
-                assertTrue(s.moveBoat(s.state.fleet.first { it.line == SEA }, third)); assertEquals(1, s.portsFree()); assertTrue(third.id in s.line(SEA)!!.stops)
+                val boat = s.state.fleet.first { it.line == SEA }; assertTrue(s.moveBoat(boat, third)); assertEquals(1, s.portsFree()); assertTrue(third.id in s.line(SEA)!!.stops)
                 repeat(900) { s.step(dt); if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first()); for (t in s.state.fleet) if (t.line == SEA) assertTrue("a terre", s.land.water(s.car(t, 0).first, 12f)) }
                 s.state.stations.firstOrNull { !it.port && s.quay(it) != null && it === a || it === b && !it.port }?.let { if (s.addPort(it)) { s.recallBoat(s.state.fleet.last { t -> t.line == SEA }); assertEquals(2, s.line(SEA)!!.stops.size); assertEquals(1, s.state.fleet.count { t -> t.line == SEA }) } }
             }
@@ -954,7 +966,7 @@ class CoreTest {
         val h = city(); val k = h.open(900, 901)!!; h.gripped = k.id; assertFalse(h.settle(Place.ROND, q)); assertEquals(listOf(900, 901), k.stops); assertEquals(3, h.state.stations.size)
         h.gripped = -1; h.state.bullets = 1; h.close(k); val b = h.open(900, 901, BULLET)!!; assertFalse("gares trop proches", h.settle(Place.ROND, q)); assertEquals(listOf(900, 901), b.stops)
         // Partie entiere : a chaque naissance, toute voie qui passe sous une station la dessert.
-        var all = 0; for (c in listOf("paris", "londres", "berlin")) { val v = Sim(c, 11); v.state.lines = 5; v.state.bridges = 40; v.state.trams = 9; var n = 0; var born = 0
+        var all = 0; for (c in CITIES.map { it.id }) { val v = Sim(c, 11); v.state.lines = 5; v.state.bridges = 40; v.state.trams = 9; var n = 0; var born = 0
             repeat(60 * 420) { v.step(1 / 60f); v.state.stations.forEach { it.overload = 0f }; if (v.state.phase == Phase.CHOICE) v.choose(v.state.gifts.first())
                 val known = v.state.stations.size; if (known != n) { val fresh = v.state.stations.last(); if (n > 0) { for (o in v.state.network) if (o.tracks.any { it.dist(fresh.pos) < 26f }) { born++; assertTrue("$c ${fresh.id}", fresh.id in o.stops) } }; n = known
                     if (v.lineFree() != null && known >= 3) v.state.stations.takeLast(3).let { (p, r, _) -> v.open(p.id, r.id) } else v.state.network.randomOrNull(kotlin.random.Random(n))?.let { o -> v.state.stations.lastOrNull { it.id !in o.stops }?.let { v.extend(o, true, it.id) } } } }

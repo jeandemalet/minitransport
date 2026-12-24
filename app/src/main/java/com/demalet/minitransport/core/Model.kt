@@ -102,20 +102,18 @@ class Tram(
 }
 
 enum class Gift(val title: String) {
-    LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Pôle"), METRO("Métro"),
+    LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Grande gare"), METRO("Métro"),
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
     CAMION("Camions"),
-    /** Villes d'eau. */ PONTON("Pontons"), VAPORETTO("Vaporetto"),
-    CENTRALE("Centrale"), SOLAIRE("Panneaux solaires"), EOLIENNE("Éolienne"), POMPE("Pompe"), BATTERIE("Batterie"), RESERVOIR("Château d'eau"), LIGNES("Câbles et tuyaux"), DOUBLE("Ligne double");
+    /** Villes d'eau. */ PONTON("Pontons"), VAPORETTO("Vaporetto");
     /** Ce qu'un nouveau moyen de transport apporte, en une ligne. */
     val boon get() = when (this) {
+        POLE -> "Sur la station la plus pleine : 14 places au lieu de 6"
         FERRY -> "Suit l'eau, sans ligne ni pont"; METRO -> "Rapide, passe sous l'eau sans pont"
         CABLE -> "Survole tout, sans pont ; ses deux stations partagent leur foule"
         SHINKANSEN -> "Le plus rapide, entre gares éloignées"; VAPORETTO -> "Emmène les passants, de ponton en ponton"; else -> null }
-    /** Ouvrage que ce renfort pose sur la carte. */
-    val knot get() = when (this) { CENTRALE -> Knot.PLANT; SOLAIRE -> Knot.SOLAR; EOLIENNE -> Knot.WIND; POMPE -> Knot.PUMP; BATTERIE -> Knot.BATTERY; RESERVOIR -> Knot.TOWER; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
     val road get() = this in ROUTE..TUNNEL || this == PONTON || this == VAPORETTO
 }
@@ -157,9 +155,7 @@ class GameState(
     val vapos: MutableList<Vapo> = mutableListOf(), var vapoStock: Int = 0, val walkers: MutableList<Walker> = mutableListOf(),
     /** Troncons redessines au doigt : couple d'arrets, et la forme choisie. */
     val bends: MutableMap<Int, Int> = mutableMapOf(),
-    /** Jeu de l'eau et de l'electricite ; absent des autres. */
-    val grid: GridState? = null,
-) { val game get() = if (grid != null) Game.GRID else if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
+) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
@@ -189,14 +185,6 @@ sealed interface Event {
     data class NewShop(val id: Int, val x: Float) : Event
     /** Corne du ferry qui part. */
     data class Horn(val station: Int, val x: Float) : Event
-    /** Un ouvrage ou un quartier apparait ; une ligne se pose, se coupe ou se double. */
-    data class NewNode(val id: Int, val x: Float, val kind: Knot) : Event
-    data class Wired(val a: Int, val b: Int, val flux: Flux, val x: Float) : Event
-    data class Unwired(val x: Float) : Event
-    data class Doubled(val x: Float) : Event
-    /** Une ligne disjoncte ou se perce ; le joueur la remet en service. */
-    data class Tripped(val x: Float, val y: Float, val flux: Flux, /** Par la foudre. */ val bolt: Boolean) : Event
-    data class Reset(val x: Float) : Event
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
     data object Unlinked : Event

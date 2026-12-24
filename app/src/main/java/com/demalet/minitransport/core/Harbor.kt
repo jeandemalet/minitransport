@@ -1,12 +1,12 @@
 package com.demalet.minitransport.core
 
 /** Les quatre jeux, de haut en bas dans l'accueil. need : voyageurs transportes, tous records additionnes, pour l'ouvrir. */
-enum class Game(val need: Int) { RAIL(0), ROAD(60), PORT(200), GRID(400) }
+enum class Game(val need: Int) { RAIL(0), ROAD(60), PORT(200) }
 
 /** Voyageurs pour chacune des trois etoiles d'une ville : les villes difficiles en demandent moins. */
 fun goals(game: Game, city: String): List<Int> {
     val k = 1f - .4f * cities(game).indexOfFirst { it.id == city }.coerceAtLeast(0) / CITIES.lastIndex
-    return when (game) { Game.RAIL -> listOf(120, 340, 780); Game.ROAD -> listOf(150, 420, 950); Game.PORT -> listOf(160, 440, 950); Game.GRID -> listOf(180, 550, 1400) }.map { (it * k / 10).toInt() * 10 }
+    return when (game) { Game.RAIL -> listOf(120, 340, 780); Game.ROAD -> listOf(150, 420, 950); Game.PORT -> listOf(160, 440, 950) }.map { (it * k / 10).toInt() * 10 }
 }
 fun stars(game: Game, city: String, best: Int) = goals(game, city).count { best >= it }
 

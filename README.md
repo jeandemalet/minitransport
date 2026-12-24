@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) les **villes d'eau** (creuser des canaux pour que gondoles et vaporetti mènent les passants des palais aux lieux de la ville) et les **réseaux** (porter l'eau et l'électricité). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et les **villes d'eau** (creuser des canaux pour que gondoles et vaporetti mènent les passants des palais aux lieux de la ville). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -8,9 +8,10 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Tirer un tronçon vers une station l'y insère ; le tirer sur un de ses deux arrêts retire cet arrêt.
 - Tirer un tronçon dans le vide le redessine entre les mêmes arrêts (`Sim.reshape`, formes gardées dans `GameState.bends`).
 - Repasser une poignée sur un arrêt déjà relié l'en décroche.
-- Trams, wagons et pôles se glissent depuis la réserve. Toucher une pastille libre choisit la prochaine ligne ; toucher celle d'une ligne en service montre une croix qui la retire, la maintenir la retire aussi.
+- Trams, wagons et grandes gares se glissent depuis la réserve. Toucher une pastille libre choisit la prochaine ligne ; toucher celle d'une ligne en service montre une croix qui la retire, la maintenir la retire aussi.
 - Motrice ou wagon : le tirer, même contre une station, le pose à l'endroit voulu, sur sa ligne ou une autre. Une rame de tram ou de métro va sur toute ligne de tram ou de métro avec ses wagons et ses voyageurs (`Sim.shift`) ; celle d'un métro y retourne quand on la range (`Tram.home`).
-- Embarcadère, aéroport et pôle se retirent en les tirant hors de leur station (`Sim.strip`).
+- Embarcadère, aéroport et grande gare se retirent en les tirant hors de leur station (`Sim.strip`).
+- Grande gare (`Gift.POLE`) : 14 places au lieu de 6. La première arrive d'elle-même le deuxième soir, puis une autre un soir sur deux à partir du cinquième, en plus du choix (`Sim.railNight`).
 - Tout refus s'écrit (`Sim.whyNot`) : le matériel tenu cercle les stations qui lui conviennent et dit pourquoi les autres non.
 - Chaque voiture a ses places, dessinées : 4 par motrice ou wagon de tram. Un wagon ralentit la rame, une seconde locomotive annule ce poids. Tout se décroche au doigt. Une ligne sans tram est en tirets et ne compte pas dans les itinéraires ; toucher la ligne lui en envoie un.
 - Métro : double anneau, sous l'eau sans pont. Ferry : deux embarcadères sur la même eau, 12 places.
@@ -36,25 +37,16 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 - Pontons et vaporetti (`core/Lagoon.kt`) : un ponton se pose le long d'une rive et recueille les passants à distance de marche ; le vaporetto fait la ronde des pontons d'une même eau. Un ponton de plus chaque soir. Tirés dans la barre, ils reviennent en réserve.
 - Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Dessin : `Canals.kt` ; maquette : `stage/Venice.kt`.
 
-## Réseaux
-
-- Deux réseaux qui dépendent l'un de l'autre : une centrale a besoin d'eau, une pompe a besoin de courant. Les quartiers veulent les deux ; un manque trop long fait perdre.
-- Glisser d'un point à l'autre tire un câble ou un tuyau. Le jeu devine lequel d'après ce qui manque (`Mains.guess`, `settle`) ; toucher une pastille de la barre impose le choix, la retoucher passe en coupe.
-- Trois branchements par quartier et par réseau, deux par ouvrage : il faut des boucles et des relais, pas une étoile. Longueur de ligne et ponts sont comptés.
-- Une ligne porte `CAP` ; trop chargée elle chauffe puis saute. La doubler, la soulager, ou toucher la pastille rouge pour la réarmer.
-- Le soleil et le vent varient, la batterie et le château d'eau lissent. Un soir sur deux, la météo du lendemain est annoncée : canicule, froid, grisaille, orage.
-- Les quartiers bien servis grandissent. Moteur : `core/Grid.kt` (débits calculés dix fois par seconde) ; dessin et gestes : `Mains.kt` ; maquette : `stage/Power.kt`. Équilibre : `GridTest.balance`.
-
 ## Parties
 
-- Seize villes et seize villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes, les villes d'eau et les réseaux.
+- Seize villes et seize villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
 - Trois étoiles par ville et par jeu (`goals`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite, sauvegardé par ville et par jeu.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 
 ## Maquette 3D
 
-- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les quatre jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
+- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les trois jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
 - Deux doigts : pincer pour zoomer, pivoter pour tourner, monter ou descendre ensemble pour incliner, quelle que soit la façon de poser les doigts, jusqu'à la vue rasante ; la caméra passe au-dessus des montagnes (`Camera.over`). Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
 - `stage/Relief` : le terrain. La carte au centre, le pays autour jusqu'à l'horizon (relief, plages, fleuves prolongés, champs, montagnes), calculé depuis le tirage de la partie. Tout ce qui est posé suit le sol (`Stage.lift`, `Camera.rise`).
 - La journée de jeu fait tourner le soleil : aube, midi, heure dorée, nuit. En thème sombre, la nuit reste. La ville pousse avec les voyageurs transportés.
@@ -75,6 +67,8 @@ Jeu Android de réseau de transport, en quatre jeux séparés : les **rails** (t
 ## Équilibre
 
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
+
+La pression monte lentement dans les premières villes et plus vite dans les dernières (`climb` et `bend`, selon le rang) ; sur les rails, une partie du joueur automatique dure environ trois fois plus longtemps à Paris qu'à Tokyo.
 
 Chaque ville d'eau est jouée de même (`Sim.CANAL_EASY`, `CANAL_HARD`, `TRIM`).
 

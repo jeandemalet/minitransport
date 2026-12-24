@@ -276,46 +276,6 @@ class GestureTest {
         }
     }
 
-    /** Reseaux : cables et tuyaux, ouvrages, coupe. */
-    @Test fun mains() = scene { act ->
-        ui(act) { a -> a.game.start(Sim.of(Game.GRID, "paris", 5).apply { grid!!.state.spans = 200; state.bridges = 9; grid!!.state.spare += listOf(Knot.WIND, Knot.PUMP); grid!!.state.twins = 1 }) }
-        Thread.sleep(5000)
-        ui(act) { a ->
-            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
-            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
-            fun free(k: Knot) = (0 until 1600).map { V2(it % 40 * 40f, it / 40 * 40f) }.filter { grid.fits(k, it) && at(it).let { (x, y) -> x > 150f && x < v.width - 150f && y > v.height * .25f && y < v.height * .72f } }.minByOrNull { it.dist(s.land.center) }!!
-            val source = st.nodes.first { it.kind == Knot.PLANT }; val homes = st.nodes.filter { it.kind.client }
-            val home = homes.first { grid.refusal(source, it, Flux.POWER, 9) == null }
-            // Un cable du doigt, puis au stylet jusqu'au voisin.
-            stroke(v, TOOL_TYPE_FINGER, listOf(at(source.pos), at(home.pos)))
-            assertNotNull("un cable se tire", grid.wire(source.id, home.id, Flux.POWER))
-            homes.firstOrNull { it !== home && grid.refusal(home, it, Flux.POWER, 9) == null }?.let { stroke(v, TOOL_TYPE_STYLUS, listOf(at(home.pos), at(it.pos))); assertNotNull(grid.wire(home.id, it.id, Flux.POWER)) }
-            // Une pompe sans courant en demande d'abord ; ensuite, elle donne l'eau.
-            val pump = st.nodes.first { it.kind == Knot.PUMP }; val near = homes.filter { grid.refusal(pump, it, Flux.WATER, 9) == null && it.id in grid.reached(Flux.POWER) }.minByOrNull { it.pos.dist(pump.pos) }
-            if (near != null) { if (pump.id !in grid.reached(Flux.POWER)) { stroke(v, TOOL_TYPE_FINGER, listOf(at(pump.pos), at(near.pos))); assertTrue("la pompe se branche au courant", pump.id in grid.reached(Flux.POWER)) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(pump.pos), at(near.pos))); assertTrue("l'eau part de la pompe", near.id in grid.reached(Flux.WATER)); assertEquals(Flux.WATER, v.mains.flux) }
-        }
-        Thread.sleep(700)
-        ui(act) { a ->
-            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val grid = s.grid!!; val st = grid.state
-            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
-            // Un ouvrage se tire de la barre ; l'icone flotte au-dessus du doigt.
-            val spot = (0 until 1600).map { V2(it % 40 * 40f, it / 40 * 40f) }.filter { grid.fits(Knot.WIND, it) && at(it).let { (x, y) -> x > 150f && x < v.width - 150f && y > v.height * .25f && y < v.height * .7f } }.minByOrNull { it.dist(s.land.center) }!!
-            val n = st.nodes.size; stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.EOLIENNE), at(spot).let { it.first to it.second + v.lift() }))
-            assertEquals("l'eolienne se pose", n + 1, st.nodes.size); assertFalse(Knot.WIND in st.spare)
-            // La seconde ligne se lache sur un cable.
-            val w = st.wires.first { it.flux == Flux.POWER }; val m = v.mains.way(s, w).track.let { it.at(it.length / 2) }
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.DOUBLE), at(m).let { it.first to it.second + v.lift() }))
-            assertTrue("la ligne double", w.twin)
-            // Une ligne sautee se rearme d'un toucher.
-            w.off = 9f; stroke(v, TOOL_TYPE_FINGER, listOf(at(m))); assertEquals("la ligne se rearme", 0f, w.off)
-            // Le bouton du stylet coupe ; la pastille active passe aussi en coupe.
-            val c = st.wires.size; stroke(v, TOOL_TYPE_STYLUS, listOf(at(m)), BUTTON_STYLUS_PRIMARY)
-            assertEquals("le stylet coupe", c - 1, st.wires.size)
-            val chip = v.items.first { it.kind == null && it.line == 900 + v.mains.flux.ordinal }; stroke(v, TOOL_TYPE_FINGER, listOf(chip.x to chip.y)); assertTrue(v.mains.cutting)
-            st.wires.firstOrNull()?.let { x -> val q = v.mains.way(s, x).track.let { it.at(it.length / 2) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(q))); assertFalse("le doigt coupe", x in st.wires) }
-        }
-    }
-
     /** Pastille d'une ligne dans la legende. */
     private fun dot(v: GameView, line: Int): Pair<Float, Float> {
         val list = GameView::class.java.getDeclaredField("items").apply { isAccessible = true }.get(v) as List<*>

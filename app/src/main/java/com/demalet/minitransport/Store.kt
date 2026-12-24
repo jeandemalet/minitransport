@@ -22,11 +22,11 @@ class Store(context: Context) {
 
     /** Dernier jeu ouvert a l'accueil. Chacun a ses records et sa partie en cours. */
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
-    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_"; Game.GRID -> "grid_" }
+    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_" }
     fun best(city: String, g: Game) = p.getInt("best_${key(g)}$city", 0)
     fun record(s: GameState) { if (!s.free && s.delivered > best(s.city, s.game)) p.edit().putInt("best_${key(s.game)}${s.city}", s.delivered).apply() }
-    /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. */
-    fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } }
+    /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux de l'eau et de l'electricite, retires en 6.1, comptent encore. */
+    fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
     fun opened(g: Game) = total() >= g.need || p.contains("${key(g)}game") || cities(g).any { best(it.id, g) > 0 }
     /** Dernier jeu dont l'ouverture a ete annoncee. */

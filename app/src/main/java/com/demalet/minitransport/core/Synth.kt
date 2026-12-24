@@ -245,14 +245,6 @@ class Conductor(private val synth: Synth) {
             is Event.Chime -> { val d = grid(GRID / 2); for (i in 0..1) sing(1, 402 + i, 4f, Timbre.VERRE, tone(6 - 2 * i), .035f, e.x, d + i * GRID); return d }
             is Event.Horn -> { val d = grid(); for (i in 0..1) sing(1, 404 + i, 6f, Timbre.FEUTRE, root - 5f + 12 * i - 7 * i, .09f, e.x, d + i * .06f); return d }
             // Ouvrage pose : accord grave pour le courant, goutte pour l'eau ; un abonne, deux notes de bois.
-            is Event.NewNode -> { val d = max(soon(GRID, 0f), nextStation - clock); nextStation = clock + d + GRID
-                val v = if (e.kind.client) Timbre.BOIS else if (e.kind.takes(Flux.WATER)) Timbre.VERRE else Timbre.CORDE
-                for (i in 0..1) synth.play(v, tone(3 + 3 * i), .09f, pan(e.x), d + i * GRID); return d }
-            is Event.Wired -> for (i in 0..2) synth.play(if (e.flux == Flux.POWER) Timbre.CORDE else Timbre.VERRE, tone(2 * i + 2), if (e.flux == Flux.POWER) .13f else .08f, pan(e.x), i * GRID / 2)
-            is Event.Unwired -> for (i in 0..1) synth.play(Timbre.CORDE, tone(3 - 3 * i), .12f, pan(e.x), i * GRID / 2)
-            is Event.Tripped -> { val d = grid(GRID / 2); for (i in 0..2) synth.play(Timbre.FEUTRE, tone(4 - 2 * i), .13f, pan(e.x), d + i * GRID / 2); return d }
-            is Event.Reset -> for (i in 0..2) synth.play(Timbre.CORDE, tone(2 + 2 * i), .13f, pan(e.x), i * GRID / 2)
-            is Event.Doubled -> for (i in 0..1) synth.play(Timbre.CORDE, tone(4 + 2 * i), .13f, pan(e.x), i * GRID / 2)
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(8 - 2 * i), .09f, pan(e.x), i * GRID)
             is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note + 3), .1f)
             is Event.Grab -> synth.play(Timbre.BOIS, tone(5), .05f, pan(e.x))
