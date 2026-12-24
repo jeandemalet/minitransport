@@ -83,7 +83,8 @@ def ensure_repo():
 
 def publish(name, code, notes):
     data = APK.read_bytes()
-    apk = f'MiniTransport-{name}.apk'
+    # Meme nom que sur le site : le jeu lit le manifeste du site et prend ce fichier ici.
+    apk = f'MiniTransport-{name}-{hashlib.sha256(data).hexdigest()[:12]}.apk'
     manifest = dict(version=name, versionCode=code, file=apk, sha256=hashlib.sha256(data).hexdigest(), size=len(data), notes=notes or None)
     # Brouillon tant que les deux fichiers ne sont pas en place : le jeu ne voit jamais une version incomplete.
     rel = api('POST', f'https://api.github.com/repos/{REPO}/releases', {'tag_name': 'v' + name, 'name': f'Mini Transport {name}', 'body': notes or name, 'draft': True})
