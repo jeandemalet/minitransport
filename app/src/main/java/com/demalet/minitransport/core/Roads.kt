@@ -18,9 +18,9 @@ object Cell {
     fun ends(k: Int) = k / 4096 to k % 4096
 }
 
-/** Maison : deux voitures de sa couleur, qui servent les batiments de la meme couleur. */
+/** Maison : deux voitures de sa couleur, qui servent les batiments de la meme couleur. pins : villes d'eau, passants devant la porte. */
 @Serializable
-class House(val id: Int, val color: Int, val cell: Int, val born: Float) { val pos get() = Cell.pos(cell) }
+class House(val id: Int, val color: Int, val cell: Int, val born: Float, var pins: Int = 0, var next: Float = 7f, var overload: Float = 0f) { val pos get() = Cell.pos(cell) }
 
 /** Batiment : on y entre par cell ; il s'etend dans la direction dir. pins : demandes en attente. */
 @Serializable
@@ -85,6 +85,10 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun open(c: Int) = basins != null && c in basins.cells
     fun natural(a: Int, b: Int) = basins != null && Cell.key(a, b) in basins.lanes
     /** Allure : un bateau va moins vite qu'une voiture. */
+    /** Courants : l'eau porte ou freine. */
+    var pull: Pull? = null
+    /** Les allures ont change : les trajets se recalculent. */
+    fun stir() = trees.clear()
     private val pace = if (basins == null) SPEED else BOAT
 
     init { refresh() }
@@ -145,6 +149,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     }
 
     private fun tree(from: Int) = trees.getOrPut(from) { grow(from) }
+    /** Distance de a jusqu'a b, contre-courants compris, lue depuis b : un seul calcul pour toutes les questions sur un meme lieu. */
+    fun rest(a: Int, b: Int): Float { pull?.ready(); return if (a == b) 0f else if (a !in rank.indices || rank[a] < 0) 1e9f else trees.getOrPut(-b - 1) { grow(b, true) }.far[rank[a]] }
     private fun back(t: Tree, b: Int): List<Int> { val out = ArrayList<Int>(); var c = b; while (c >= 0) { out += c; c = t.up[rank[c]] }; out.reverse(); return out }
     /** Tas binaire en tableaux : carreaux a visiter, le plus proche d'abord. */
     private var heapAt = FloatArray(256)
@@ -161,7 +167,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         while (true) { var k = 2 * i + 1; if (k >= heaped) break; if (k + 1 < heaped && heapAt[k + 1] < heapAt[k]) k++; if (heapAt[k] >= l) break; heapAt[i] = heapAt[k]; heapOf[i] = heapOf[k]; i = k }
         if (heaped > 0) { heapAt[i] = l; heapOf[i] = c }
     }
-    private fun grow(from: Int): Tree {
+    private fun grow(from: Int, back: Boolean = false): Tree {
         val t = Tree(FloatArray(linked.size) { 1e9f }, IntArray(linked.size) { -1 })
         if (from !in rank.indices || rank[from] < 0) return t
         t.far[rank[from]] = 0f; heaped = 0; push(from, 0f)
@@ -171,13 +177,14 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val to = near[c] ?: continue
             for (i in to.indices) {
                 val n = to[i]
-                val m = l + Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else 1f
+                val m = l + Cell.pos(c).dist(Cell.pos(n)) / if (fast(c, n)) FAST else pull?.let { if (back) it.at(n, c) else it.at(c, n) } ?: 1f
                 val r = rank[n]; if (m < t.far[r]) { t.far[r] = m; t.up[r] = c; push(n, m) }
             }
         }
         return t
     }
-    fun length(a: Int, b: Int): Float = if (a == b) 0f else if (b !in rank.indices || rank[b] < 0) 1e9f else tree(a).far[rank[b]]
+    fun length(a: Int, b: Int): Float = if (a == b) 0f else { pull?.ready(); far(a, b) }
+    private fun far(a: Int, b: Int): Float = if (a == b) 0f else if (b !in rank.indices || rank[b] < 0) 1e9f else tree(a).far[rank[b]]
     fun path(a: Int, b: Int): List<Int>? = if (a == b || length(a, b) >= 1e9f) null else back(tree(a), b)
 
     // ---------------------------------------------------------------- ronds-points
@@ -279,8 +286,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             }
             // Bouchon noue : au bout d'un moment quelqu'un force le passage.
             if (c.stuck > 7f) gap = 1e9f
-            val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace)
-            c.v = if (want < c.v) want else min(want, c.v + 120f * dt)
+            val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace * (pull?.at(c.way[c.i], c.way[c.i + 1]) ?: 1f))
+            c.v = if (want < c.v) (if (pull != null && gap > 2 * GAP) max(want, c.v - 150f * dt) else want) else min(want, c.v + 120f * dt)
             c.stuck = if (c.v < 4f || c.stuck > 7f) c.stuck + dt else 0f
             if (c.stuck > 8.5f) c.stuck = 0f
             val go = c.v * dt * (here?.second?.rate ?: 1f)

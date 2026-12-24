@@ -4,11 +4,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import com.demalet.minitransport.core.Gift
+import com.demalet.minitransport.core.Water
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -18,6 +19,7 @@ fun sign(g: Gift) = when (g) {
     Gift.TAXI -> Sign.TAXI; Gift.MONORAIL -> Sign.MONO; Gift.DIRIGEABLE -> Sign.BLIMP; Gift.MONTGOLFIERE -> Sign.BALLOON; Gift.CERFVOLANT -> Sign.KITE; Gift.TUKTUK -> Sign.TUK; Gift.PONTON -> Sign.PIER; Gift.VAPORETTO -> Sign.VAPO
 }
 
+fun sign(w: Water) = when (w) { Water.MAREE -> Sign.TIDE; Water.FLEUVE -> Sign.STREAM; Water.VENT -> Sign.WIND; Water.GEL -> Sign.FROST; Water.LOTUS -> Sign.LOTUS }
 /** Dans les villes d'eau, les memes ouvrages changent de nature. */
 fun sign(g: Gift, canal: Boolean) = if (!canal) sign(g) else when (g) { Gift.ROUTE -> Sign.CANAL; Gift.AUTOROUTE -> Sign.VAULT; else -> sign(g) }
 fun title(g: Gift, canal: Boolean) = if (!canal) g.title else when (g) { Gift.ROUTE -> "Canaux"; Gift.AUTOROUTE -> "Canal couvert"; Gift.ROND -> "Bassin"; else -> g.title }
@@ -126,6 +128,15 @@ object Picto {
             Sign.VAPO -> { p.moveTo(-12f, 1.4f); p.lineTo(12.4f, 1.4f); p.quadTo(11.4f, 7.2f, 7f, 7.2f); p.lineTo(-8.6f, 7.2f); p.quadTo(-11.6f, 6.6f, -12f, 1.4f); p.close(); box(-10f, -6f, 7.4f, .4f, 1f); for (i in 0..2) box(-8f + i * 4.8f, -4.2f, -4.8f + i * 4.8f, -1.2f, .4f); box(-11f, -8.4f, 8.6f, -6.8f, .6f); box(1.4f, -11.6f, 4.6f, -9f, .4f); wave(c, 10.6f) }
             // Canal couvert : une voute de pierre, l'eau qui y entre.
             Sign.VAULT -> { p.moveTo(-12f, 8f); p.lineTo(-12f, -2f); p.quadTo(-12f, -11f, 0f, -11f); p.quadTo(12f, -11f, 12f, -2f); p.lineTo(12f, 8f); p.lineTo(8f, 8f); p.lineTo(8f, -.6f); p.quadTo(8f, -6.6f, 0f, -6.6f); p.quadTo(-8f, -6.6f, -8f, -.6f); p.lineTo(-8f, 8f); p.close(); for (y in floatArrayOf(2f, 6.8f)) { c.drawArc(-5.4f, y - 1.8f, 0f, y + 1.8f, 180f, 180f, false, line); c.drawArc(0f, y - 1.8f, 5.4f, y + 1.8f, 0f, 180f, false, line) } }
+            // Maree : l'eau et la fleche qui la fait monter et descendre.
+            Sign.TIDE -> { c.drawLine(0f, -10.6f, 0f, 1.4f, line); c.drawLine(-3.6f, -7f, 0f, -10.6f, line); c.drawLine(3.6f, -7f, 0f, -10.6f, line); c.drawLine(-3.6f, -2.2f, 0f, 1.4f, line); c.drawLine(3.6f, -2.2f, 0f, 1.4f, line); wave(c, 5.4f); wave(c, 10.2f) }
+            // Fleuve : trois chevrons entre deux berges.
+            Sign.STREAM -> { box(-11f, -10f, 11f, -7.2f, .6f); box(-11f, 7.2f, 11f, 10f, .6f); for (x in floatArrayOf(-7.4f, -.6f, 6.2f)) { c.drawLine(x - 2f, -4f, x + 2f, 0f, line); c.drawLine(x - 2f, 4f, x + 2f, 0f, line) } }
+            // Vent : trois souffles, le plus long file vers la droite.
+            Sign.WIND -> { c.drawLine(-11f, 0f, 10.6f, 0f, line); c.drawLine(6.6f, -4f, 10.6f, 0f, line); c.drawLine(6.6f, 4f, 10.6f, 0f, line); c.drawLine(-8f, -6.4f, 2.4f, -6.4f, line); c.drawLine(-6f, 6.4f, 2.4f, 6.4f, line) }
+            Sign.FROST -> for (i in 0..5) { c.save(); c.rotate(i * 60f); c.drawLine(0f, 0f, 0f, -10.6f, line); c.drawLine(0f, -6.6f, -2.9f, -9.2f, line); c.drawLine(0f, -6.6f, 2.9f, -9.2f, line); c.restore() }
+            // Nenuphar : une feuille echancree et sa fleur.
+            Sign.LOTUS -> { p.arcTo(-11.4f, -5f, 7f, 10.4f, -20f, 310f, true); p.lineTo(-2.2f, 2.7f); p.close(); for (i in 0..4) { val a = i * 1.2566f - 1.57f; dot(7f + 2.9f * cos(a), -6.6f + 2.9f * sin(a), 1.7f) } }
             // Voiture de face.
             Sign.CAR -> { poly(-6.4f, -8f, 6.4f, -8f, 9f, -1.4f, -9f, -1.4f); poly(-4.6f, -5.8f, 4.6f, -5.8f, 5.9f, -2.2f, -5.9f, -2.2f); box(-10f, -1.4f, 10f, 6.4f, 2f); dot(-6.2f, 2.2f, 1.7f); dot(6.2f, 2.2f, 1.7f); box(-9f, 6.4f, -5f, 9.6f, 1f); box(5f, 6.4f, 9f, 9.6f, 1f) }
             Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }

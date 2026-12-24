@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et les **villes d'eau** (creuser des canaux pour que gondoles et vaporetti mènent les passants des palais aux lieux de la ville). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et les **villes d'eau** (creuser des canaux et y faire courir l'eau pour que gondoles et vaporetti passent prendre les habitants). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -43,9 +43,13 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Villes d'eau
 
-- Dix-neuf villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. On creuse des canaux depuis l'eau déjà là jusqu'aux palais et aux lieux de leur couleur ; les gondoles partent des palais, vont au lieu et rentrent (`core/Basins.kt`).
-- Pontons et vaporetti (`core/Lagoon.kt`) : un ponton se pose le long d'une rive et recueille les passants à distance de marche ; le vaporetto fait la ronde des pontons d'une même eau. Un ponton de plus chaque soir. Tirés dans la barre, ils reviennent en réserve.
-- Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Dessin : `Canals.kt` ; maquette : `stage/Venice.kt`.
+- Dix-neuf villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. Les passants attendent devant leur palais ; les bateaux partent du lieu de leur couleur, font leur tournée et ramènent tout le monde. Un point par passant déposé. Une maison qui déborde trop longtemps fait perdre (`Sim.gather`).
+- Un canal dessert toutes les portes qu'il longe (`Lagoon.gates`) : on creuse une rue d'eau, pas une entrée par maison.
+- Le courant (`core/Currents.kt`) : un canal ouvert aux deux bouts sur l'eau se met à courir dans le sens du tracé ; on y va plus vite dans son sens, lentement contre lui. Un toucher l'inverse. Une impasse dort.
+- L'eau de la ville (`WATERS`), dès le deuxième jour : marée (les impasses s'envasent), fleuve, vent qui tourne chaque soir, gel la nuit, nénuphars. L'eau qui court n'est jamais prise.
+- Bateaux (`core/Lagoon.kt`) : une gondole de quatre places par lieu, des vaporetti de huit places à poser sur le lieu de son choix. Un ponton recueille à pied ceux que l'eau ne touche pas. Tirés dans la barre, ils reviennent en réserve.
+- Lanternes : chaque bateau rentré plein éclaire la guirlande sous le compteur ; pleine, elle lance une fête et cinq canaux de plus. Il en faut un peu plus à chaque fois (`Lagoon.garland`).
+- Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Les parties d'avant la 8.0 sont converties à l'ouverture. Dessin : `Canals.kt` ; maquette : `Diorama.canals`, `stage/Venice.kt`.
 
 ## Parties
 
@@ -80,7 +84,7 @@ La demande suit les places qu'un réseau normal offre ce jour-là, multipliées 
 
 La pression monte lentement dans les premières villes et plus vite dans les dernières (`climb` et `bend`, selon le rang) ; sur les rails, une partie du joueur automatique dure environ trois fois plus longtemps à Paris qu'à Tokyo.
 
-Chaque ville d'eau est jouée de même (`Sim.CANAL_EASY`, `CANAL_HARD`, `TRIM`).
+Chaque ville d'eau est jouée de même (`Sim.CANAL_EASY`, `CANAL_HARD`, `TRIM`) ; `CoreTest.waterBalance` compare en une minute un joueur qui fait courir l'eau, un qui ne creuse que des impasses et un qui ne fait rien.
 
 ## Sources des cartes
 

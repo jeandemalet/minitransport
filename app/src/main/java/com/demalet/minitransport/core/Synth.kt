@@ -261,6 +261,12 @@ class Conductor(private val synth: Synth) {
             is Event.Moored -> { val d = grid(GRID / 2); sing(1, 600 + e.pier % 9, 1f, Timbre.FEUTRE, tone(e.pier % 4), .08f, e.x, d); return d }
             is Event.Aboard -> { val d = grid(GRID / 4); sing(0, 610 + e.pier % 9, .7f, Timbre.BOIS, tone(4 + e.color), .03f, e.x, d); return d }
             is Event.Ashore -> { val d = grid(GRID / 4); sing(2, 620 + e.color, .5f, Timbre.VERRE, tone(6 + e.color % 4), .05f, e.x, d); return d }
+            // Chaque lanterne monte d'un degre ; la fete repond par une volee et des fusees.
+            is Event.Full -> { val d = grid(GRID / 2); for (i in 0..1) synth.play(Timbre.VERRE, tone(2 + e.n % 5 + 2 * i), .06f, pan(e.x), d + i * GRID / 2); return d }
+            is Event.Feast -> { val d = grid() + GRID * 4; for (i in 0..6) synth.play(Timbre.VERRE, tone(i + 1), .08f, delay = d + i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .13f, delay = d + 7 * GRID); for (i in 0..5) synth.play(Timbre.SOUFFLE, tone(2 + i % 3 * 2), .05f, delay = d + i * GRID * 2); return d }
+            // L'eau qui se met a courir monte ; celle qu'on inverse redescend.
+            is Event.Stream -> { for (i in 0..3) synth.play(Timbre.VERRE, tone(if (e.new) 2 + i * 2 else 7 - i * 2), .06f, pan(e.x), i * GRID / 2); synth.play(Timbre.SOUFFLE, tone(4), .07f, pan(e.x)) }
+            is Event.Joined -> { synth.play(Timbre.VERRE, tone(4), .07f, pan(e.x)); synth.play(Timbre.VERRE, tone(6), .07f, pan(e.x), GRID / 2) }
             is Event.Refused -> {
                 synth.play(Timbre.BOIS, tone(1) - 12, .15f)
                 synth.play(Timbre.BOIS, tone(0) - 12, .15f, delay = .1f)

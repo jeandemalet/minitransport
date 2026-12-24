@@ -48,6 +48,16 @@ object Venice {
     /** Pieu d'amarrage raye. */
     val post: Mesh.() -> Unit = { for (i in 0..6) lathe(0f, 0f, listOf(1.5f to -9f + i * 3f, 1.5f to -6f + i * 3f), 9) { if (i % 2 == 0) PAPER else tone(1f) }; ball(0f, 12.6f, 0f, 1.9f, GOLD, 1f, 8) }
 
+    /** Quai d'un palais, au bord de l'eau, ou simple cour quand l'eau n'y vient pas encore. */
+    val quay: Mesh.() -> Unit = { box(-4f, 27f, -16.6f, 16.6f, -9f, 1.7f, .5f, STONE, own(0xEDE4D2)); box(25.4f, 27.6f, -16.8f, 16.8f, -9f, 2.1f, .3f, STONE, PAPER) }
+    val yard: Mesh.() -> Unit = { box(-4f, 21f, -16.6f, 16.6f, -3f, .9f, .4f, STONE, own(0xE2D8C4)) }
+    /** Fil de l'eau : un chevron pose dessus, un souffle de vent, la vase de deux berges, une feuille et sa fleur. */
+    val chevron: Mesh.() -> Unit = { for (s in intArrayOf(-1, 1)) beam(3.4f, 0f, 0f, -1.8f, 0f, s * 5f, .85f, tone(1f)) }
+    val gust: Mesh.() -> Unit = { beam(-13f, 0f, 0f, 13f, 0f, 0f, .7f, tone(1f)) }
+    val silt: Mesh.() -> Unit = { for (s in intArrayOf(-1, 1)) extrude(listOf(V2(-20.6f, s * 7f - 4.4f), V2(20.6f, s * 7f - 4.4f), V2(20.6f, s * 7f + 4.4f), V2(-20.6f, s * 7f + 4.4f)), -4f, 1f, 2.6f, tone(.86f), tone(1f)) }
+    val lily: Mesh.() -> Unit = { extrude(listOf(V2(0f, 0f)) + (0..14).map { val a = .35f + it / 14f * 5.6f; V2(4f * cos(a), 4f * sin(a)) }, -.4f, .5f, .15f, tone(.8f), tone(1f)) }
+    val bloom: Mesh.() -> Unit = { for (i in 0..5) { val a = i * 1.047f; ball(1.7f * cos(a), 1f, 1.7f * sin(a), 1.35f, own(0xE3A3B6), .8f, 7) }; ball(0f, 1.8f, 0f, 1.1f, GOLD, 1f, 7) }
+
     // ---------------------------------------------------------------- lieux
     val plaza: Mesh.() -> Unit = { box(24f, 98f, -50f, 50f, -9f, 1.9f, .4f, STONE, own(0xEDE4D2)); for (i in intArrayOf(-3, -1, 1, 3)) lathe(24.6f, i * 8.3f, listOf(1.2f to 1.6f, 1f to 4f, 1.7f to 4.6f, 0f to 5.6f), 8) { INK } }
     /** Marche : une halle de toile rayee sur ses poteaux, les etals dessous. */
@@ -101,7 +111,7 @@ object Venice {
     /** Vaporetto : coque sombre, pont de bois ouvert ou l'on voit les passants, passerelle vitree a l'avant. */
     val liner: Mesh.() -> Unit = {
         val o = listOf(V2(-25f, 5f), V2(-25f, -5f), V2(-22f, -7.8f)) + (0..8).map { val t = it / 8f * PI.toFloat() / 2; V2(8f + 19f * sin(t), -7.8f * cos(t).coerceAtLeast(0f).pow(.7f)) } + (7 downTo 0).map { val t = it / 8f * PI.toFloat() / 2; V2(8f + 19f * sin(t), 7.8f * cos(t).coerceAtLeast(0f).pow(.7f)) } + V2(-22f, 7.8f)
-        extrude(o, -3f, 2f, .4f, HULL, HULL, true); extrude(o.map { it * .985f }, 2f, 5f, .5f, PAPER, DECK, true)
+        extrude(o, -3f, 2f, .4f, HULL, HULL, true); extrude(o.map { it * .985f }, 2f, 5f, .5f, tone(1f), DECK, true)
         box(10.4f, 17f, -5.2f, 5.2f, 4.6f, 12.6f, .8f, PAPER); box(16.6f, 17.4f, -4.2f, 4.2f, 8.2f, 11.4f, 0f, WINDOW); for (s in intArrayOf(-1, 1)) box(11.6f, 15.6f, s * 5.2f - .3f, s * 5.2f + .3f, 8.2f, 11.4f, 0f, WINDOW); box(9.6f, 18f, -6f, 6f, 12.6f, 13.6f, .3f, GOLD)
         for (s in intArrayOf(-1, 1)) { beam(-22f, 8.6f, s * 7f, 10f, 8.6f, s * 7f, .7f, STONE); for (i in 0..4) beam(-22f + i * 8f, 5f, s * 7f, -22f + i * 8f, 8.6f, s * 7f, .6f, STONE) }
     }

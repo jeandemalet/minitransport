@@ -134,7 +134,7 @@ enum class Gift(val title: String) {
         POLE -> "Sur la station la plus pleine : 14 places au lieu de 6"
         FERRY -> "Suit l'eau, sans ligne ni pont"; METRO -> "Rapide, passe sous l'eau sans pont"
         CABLE -> "Survole tout, sans pont ; ses deux stations partagent leur foule"
-        SHINKANSEN -> "Le plus rapide, entre gares éloignées"; VAPORETTO -> "Emmène les passants, de ponton en ponton"
+        SHINKANSEN -> "Le plus rapide, entre gares éloignées"; VAPORETTO -> "Huit places, pour le lieu où tu le poses"
         TAXI -> "Voie express : de petites voitures sans attente, quatre arrêts"
         MONORAIL -> "Sur sa poutre, au-dessus de l'eau et des collines, six arrêts"
         DIRIGEABLE -> "Quinze places, tout droit, entre stations très éloignées"
@@ -182,6 +182,8 @@ class GameState(
     /** Villes d'eau : le moteur des routes, sur les canaux. Depuis la 6.0, pontons, vaporetti et passants a pied. */
     val canal: Boolean = false, val piers: MutableList<Pier> = mutableListOf(), var pierStock: Int = 0,
     val vapos: MutableList<Vapo> = mutableListOf(), var vapoStock: Int = 0, val walkers: MutableList<Walker> = mutableListOf(),
+    /** Villes d'eau depuis la 8.0 : les bateaux font la tournee des maisons. flows : troncons dont l'eau va du grand carreau au petit. */
+    var tours: Boolean = false, /** Bateaux rentres pleins depuis la derniere fete. */ var lanterns: Int = 0, var feasts: Int = 0, val flows: MutableSet<Int> = mutableSetOf(),
     /** Troncons redessines au doigt : couple d'arrets, et la forme choisie. */
     val bends: MutableMap<Int, Int> = mutableMapOf(),
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
@@ -222,6 +224,13 @@ sealed interface Event {
     data class Moored(val pier: Int, val x: Float, val crew: Int) : Event
     data class Aboard(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
     data class Ashore(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
+    /** Un canal ouvert aux deux bouts se met a couler (new), ou change de sens. */
+    data class Stream(val x: Float, val y: Float, val new: Boolean) : Event
+    /** Un bateau rentre plein, le n-ieme depuis la derniere fete ; quand la guirlande est pleine, la ville fait la fete et donne des canaux. */
+    data class Full(val boat: Int, val x: Float, val n: Int) : Event
+    data class Feast(val x: Float) : Event
+    /** Un canal vient de rejoindre la porte de cette maison. */
+    data class Joined(val house: Int, val x: Float) : Event
     data class Alarm(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event

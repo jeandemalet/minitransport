@@ -12,7 +12,7 @@ import com.demalet.minitransport.core.Camera
 import kotlin.math.*
 
 /** Dessin et gestes. Le doigt ou le S Pen trace, deux doigts zooment et deplacent la carte. */
-class GameView(context: Context, internal val store: Store, private val synth: Synth, /** Vitrine de l'accueil : la ville vit seule, sans tableau de bord ni geste. */ private val demo: Boolean = false) : View(context) {
+class GameView(context: Context, internal val store: Store, private val synth: Synth, /** Vitrine de l'accueil : la ville vit seule, sans tableau de bord ni geste. */ internal val demo: Boolean = false) : View(context) {
     internal val isDemo get() = demo
     var sim: Sim? = null; private set
     /** 0 pause, 1 normal, 2 rapide. */
@@ -236,7 +236,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         s.events.clear()
         s.state.run {
             for (x in stations) { while (x.waiting.size > 4) x.waiting.removeAt(0); x.overload = 0f }
-            for (x in shops) { x.pins = min(x.pins, 5); x.overload = 0f }
+            for (x in shops) { x.pins = min(x.pins, 5); x.overload = 0f }; for (x in houses) { x.pins = min(x.pins, 5); x.overload = 0f }
             time = Sim.DAY * 2.2f; nextStation = 99f; nextHouse = 99f
         }
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
@@ -297,11 +297,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             craft[k.id] = Gift.ROUTE
             val (at, d) = s.carPos(k)
             // A l'entree et a la sortie du parking, un court glissement.
-            val e = if (k.stopped || k.i == 0 && k.s < 30f) min(1f, frame * if (canal) 7f else 12f) else 1f
-            poses[k.id] = if (s.atHome(k) && !canal) at else (poses[k.id] ?: at).let { it + (at - it) * e }
+            val e = if (k.stopped || k.i == 0 && k.s < 30f) min(1f, frame * 12f) else 1f
+            poses[k.id] = if (s.atHome(k)) at else (poses[k.id] ?: at).let { it + (at - it) * e }
             val g = cam.turn(d).let { atan2(it.y, it.x) }
             val now = turns[k.id] ?: g
-            turns[k.id] = now + ((g - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()) * min(1f, frame * if (canal) (if (k.stopped) 4.5f else 12f) else 20f)
+            turns[k.id] = now + ((g - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()) * min(1f, frame * 20f)
         }
         for (v in s.state.vapos) { val k = v.boat; craft[k.id] = Gift.VAPORETTO
             val (at, d) = if (k.stopped || k.way.size < 2) s.lagoon!!.moor(v) else s.net.place(k)
@@ -402,7 +402,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.NewHouse -> births[e.id] = t
             is Event.NewShop -> { births[e.id] = t; buzzAt(t, HapticFeedbackConstants.CONFIRM); s.shop(e.id)?.let { rings += Ring(it.body, t + .05f, townColor(it.color), 70f); rings += Ring(it.body, t + Conductor.GRID, townColor(it.color), 110f) } }
             is Event.Moored -> hit(e.pier, t, .05f)
-            is Event.Aboard -> hit(e.pier, t, .03f)
+            is Event.Aboard -> { hit(e.pier, t, .03f); canals.aboard(s, e, t) }
+            is Event.Full -> canals.full(s, e, t)
+            is Event.Feast -> { canals.feast(s, t); buzzAt(t, HapticFeedbackConstants.LONG_PRESS); stockAt[Gift.ROUTE.ordinal] = t }
+            is Event.Joined -> { ring(e.house, now, townColor(s.house(e.house)?.color ?: 0), 52f); buzz(HapticFeedbackConstants.CLOCK_TICK) }
+            is Event.Stream -> { rings += Ring(V2(e.x, e.y), now, PAPER, 60f); buzzAt(t, HapticFeedbackConstants.CONFIRM); if (e.new) canals.tell(V2(e.x, e.y)) }
             is Event.Ashore -> { hit(e.pier, t, .06f); scored = t }
             is Event.Chime -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.MONORAIL) MONO else BULLET], 60f)
             is Event.Horn -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.DIRIGEABLE) BLIMP else SEA], 60f)
@@ -425,7 +429,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val haptics = Haptics(context, store)
     internal fun buzz(k: Int) { if (!demo) haptics.play(k) }
     /** La vibration tombe avec le son et l'animation. */
-    private fun buzzAt(t: Float, k: Int) { if (!demo) postDelayed({ haptics.play(k) }, ((t - clock) * 1000).toLong().coerceIn(0, 1500)) }
+    internal fun buzzAt(t: Float, k: Int) { if (!demo) postDelayed({ haptics.play(k) }, ((t - clock) * 1000).toLong().coerceIn(0, 1500)) }
 
     internal fun camera(s: Sim, dt: Float) {
         shownReveal += (s.scope() - shownReveal) * min(1f, dt * .8f)
@@ -534,7 +538,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .86f)), floatArrayOf(0f, high / height, low / height, 1f), Shader.TileMode.CLAMP) }
         glare2.shader = veil; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
         if (s.state.road) {
-            if (canal) { canals.way(c, s); canals.above(c, s) }
+            if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
             else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, Cell.pos(w.from), wayEnd(s, finger)?.let { Cell.pos(it) } ?: finger, 1f, .75f) }
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
@@ -632,7 +636,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         for (n in g.rounds) first(roundAt, n)
         for (n in g.lights) first(roundAt, -n)
         for (h in g.houses) { first(births, h.id); face(h) }
-        for (b in g.shops) { first(births, b.id); demand(b) }
+        for (b in g.shops) { first(births, b.id); demand(b.id, b.pins) }
+        if (canal) { canals.breathe(s); for (h in g.houses) demand(h.id, h.pins); canals.hops.removeAll { clock >= it.t1 } }
         if (g.highways.isNotEmpty() || wayAt.isNotEmpty()) { wayAt.keys.retainAll(g.highways.toSet()); for (k in g.highways) first(wayAt, k) }
         pinFlies.removeAll { clock >= it.t1 }
     }
@@ -974,23 +979,23 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Demandes en attente sur le toit, et l'alerte qui fait le tour du batiment. */
     internal class PinFly(val shop: Int, val car: Int, val t0: Float, val t1: Float)
     internal val pinFlies = ArrayList<PinFly>()
-    internal fun pinSpot(b: Shop, i: Int): V2 = if (canal) b.wait(i).let { V2(x(it), y(it)) } else V2(x(b.body) + (i % 4 - 1.5f) * 12.5f * cam.scale, y(b.body) + (-15f + (i / 4) * 12.5f) * cam.scale)
+    internal fun pinSpot(b: Shop, i: Int): V2 = V2(x(b.body) + (i % 4 - 1.5f) * 12.5f * cam.scale, y(b.body) + (-15f + (i / 4) * 12.5f) * cam.scale)
     /** Une demande de plus : elle apparait en rebondissant. */
-    private fun demand(b: Shop) {
-        if (b.pins > (pinSeen[b.id] ?: 0) && clock - opened > .1f) pinAt[b.id] = clock
-        pinSeen[b.id] = b.pins
+    internal fun demand(id: Int, n: Int) {
+        if (n > (pinSeen[id] ?: 0) && clock - opened > .1f) pinAt[id] = clock
+        pinSeen[id] = n
     }
     internal fun drawPins(c: Canvas, s: Sim) {
         val u = cam.scale
         for (b in s.state.shops) {
-            demand(b)
-            for (i in 0 until min(if (canal) 16 else 12, b.pins)) {
+            demand(b.id, b.pins)
+            for (i in 0 until min(12, b.pins)) {
                 val p = pinSpot(b, i)
                 val z = if (i == b.pins - 1) spring((clock - (pinAt[b.id] ?: -9f)) / .35f) else 1f
-                fill.color = if (canal) (if (i >= Sim.SHOP_ROOM) ink else canals.crowd(b.color)) else if (i >= Sim.SHOP_ROOM) INK else PAPER; c.drawCircle(p.x, p.y, (if (canal) 4.2f else 4.7f) * u * z, fill)
+                fill.color = if (i >= Sim.SHOP_ROOM) INK else PAPER; c.drawCircle(p.x, p.y, 4.7f * u * z, fill)
             }
             if (b.overload > 0f) {
-                val o = (if (canal) 62f else 47f) * u * (1f + .05f * conductor.beat()); val px = x(b.body); val py = y(b.body)
+                val o = 47f * u * (1f + .05f * conductor.beat()); val px = x(b.body); val py = y(b.body)
                 stroke.strokeWidth = 7f * u; stroke.color = alpha(ALERT, .22f); c.drawCircle(px, py, o, stroke)
                 stroke.color = ALERT; c.drawArc(px - o, py - o, px + o, py + o, -90f, 360f * b.overload.coerceIn(0f, 1f), false, stroke)
             }
@@ -1000,7 +1005,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val b = s.shop(f.shop) ?: continue; val q = poses[f.car] ?: continue
             val e = ((clock - f.t0) / (f.t1 - f.t0)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
             val a = pinSpot(b, b.pins)
-            fill.color = if (canal) canals.crowd(b.color) else PAPER; c.drawCircle(lerp(a.x, x(q), e), lerp(a.y, y(q), e) - 16f * u * sin(PI.toFloat() * e), 4.7f * u, fill)
+            fill.color = PAPER; c.drawCircle(lerp(a.x, x(q), e), lerp(a.y, y(q), e) - 16f * u * sin(PI.toFloat() * e), 4.7f * u, fill)
         }
     }
 
@@ -1047,7 +1052,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         (drag as? Drag.Way)?.let { d -> if (moved) deck(c, Cell.pos(d.from), wayEnd(s, finger)?.let { Cell.pos(it) } ?: finger, 1f, .75f) }
     }
     /** Bout d'autoroute sous le doigt : maison, batiment, route deja posee, sinon le carreau libre. */
-    internal fun wayEnd(s: Sim, p: V2): Int? = (s.state.shops.filter { it.body.dist(p) < 46f }.map { it.cell } + s.state.houses.filter { it.pos.dist(p) < reach() }.map { it.cell }).firstOrNull()
+    internal fun wayEnd(s: Sim, p: V2): Int? = (s.state.shops.filter { it.body.dist(p) < 46f }.map { it.cell } + s.state.houses.filter { it.pos.dist(p) < reach() }.mapNotNull { if (canal) s.lagoon!!.gates(it).firstOrNull() else it.cell }).firstOrNull()
         ?: s.net.nodes.filter { s.net.touches(it) && !s.net.open(it) }.minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < 28f }
         ?: Cell.of(p).takeIf { s.ramp(it) }
 
@@ -1716,6 +1721,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Le numero du jour, dans son cadran.
         text.textAlign = Paint.Align.CENTER; text.textSize = 14 * dp
         c.drawText("${g.day + 1}", cx, cy + 5 * dp, text)
+
+        if (canal) canals.drawWater(c, s)
 
         // Chemin vers le prochain avion : la barre se remplit avec les voyageurs.
         val gap = if (g.airports == 0) Sim.AIRPORT_AT else Sim.PLANE_EVERY
@@ -2448,6 +2455,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 Gift.PONTON, Gift.VAPORETTO -> if (py < height - dock && canals.up(s, g, p, false)) put(p) else Unit
                 else -> Unit
             }.also { if (!placed) { flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
+            is Drag.Road -> if (canal && !moved && g.way.size == 1) canals.tap(s, p)
             is Drag.Pier, is Drag.Vapo -> if (canals.up(s, g, p, py > height - dock)) { if (moved) put(p) } else s.events += Event.Back
             is Drag.Way -> wayEnd(s, cam.world(px, py))?.takeIf { moved && it != g.from }.let { to ->
                 if (g.old >= 0 && moved) s.dropHighway(g.old)
@@ -2510,6 +2518,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val goal = snap ?: Cell.of(p)
         while (g.way.last() != goal) {
             val a = g.way.last(); var b = Cell.toward(a, goal)
+            if (canal) {
+                fun home(c: Int) = s.state.houses.any { it.cell == c }
+                fun square(c: Int, d: Int) = abs(c - d).let { it == 1 || it == 64 }
+                // Parti d'une maison, le canal commence devant sa porte ; arrive a une autre, il s'arrete au quai et peut continuer.
+                if (home(a)) { if (!square(a, b)) b = s.corners(a, b).toList().filter { !s.shut(it) }.minByOrNull { Cell.pos(it).dist(p) } ?: return; if (s.shut(b)) return; g.way[g.way.size - 1] = b; continue }
+                if (home(b)) { if (square(a, b)) return; b = s.corners(a, b).toList().filter { !s.shut(it) && !s.crosses(a, it) }.minByOrNull { Cell.pos(it).dist(p) } ?: return }
+            }
             // Une diagonale deja la : on la rejoint par un coin.
             if (s.crosses(a, b)) b = s.corners(a, b).toList().firstOrNull { !s.shut(it) && it !in s.net.dead } ?: return
             // Au dernier carreau, on attend que le doigt y soit vraiment : pas de zigzag.
