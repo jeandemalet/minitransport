@@ -497,17 +497,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
 
     // ================================================================ routes
     /** Hauteur d'une autoroute : elle monte, court, redescend ; chaque etage passe au-dessus des autres. */
-    private fun rise(m: Float, l: Float, tier: Int = 0) = (min(34f, 10f + g.slant(l) * .22f) + 17f * tier) * g.high(m, l)
-    private fun curves(s: Sim): List<List<V2>> {
-        val ways = ArrayList<List<V2>>()
-        for (c in s.net.nodes) {
-            val p = Cell.pos(c); val near = s.net.around(c).filter { !s.net.fast(c, it) || slopes(p) < .05f }
-            fun mid(m: Int) = g.stub(s, c, m)
-            if (near.size == 1 || near.size > 2) for (m in near) ways += listOf(p, mid(m))
-            for (i in near.indices) for (j in i + 1 until near.size) { val a = mid(near[i]); val b = mid(near[j]); ways += (0..8).map { val t = it / 8f; a * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + b * (t * t) } }
-        }
-        return ways
-    }
+    private fun rise(m: Float, l: Float, tier: Int = 0) = (min(34f, 16f + g.slant(l) * .2f) + 17f * tier) * g.high(m, l)
+    /** Le meme dessin que sur le plan. */
+    private fun streets(s: Sim): Streets { val v = s.net.version; val h = s.state.houses.size + 1000 * s.state.shops.size
+        plan?.let { if (planOf == v && planFor == h && planAt == made) return it }
+        fun low(c: Int) = slopes(Cell.pos(c)) < .05f
+        planOf = v; planFor = h; planAt = made
+        return Streets(s.state.roads.map { val (a, b) = Cell.ends(it); Streets.Edge(a, b) } + s.state.highways.map { val (a, b) = Cell.ends(it); Streets.Edge(a, b, fast = true, ends = (if (low(a)) 1 else 0) + (if (low(b)) 2 else 0)) },
+            s.net.homes, s.state.shops.associate { it.cell to it.way }, s.net::lead).also { plan = it } }
+    private var plan: Streets? = null; private var planOf = -1; private var planFor = -1; private var planAt = -1
     private var hills: Slopes? = null; private var hillOf = -1; private var hillFor = -1
     /** Bouches des tunnels du moment ; le terrain se creuse avec elles. */
     private var gates = emptyList<com.demalet.minitransport.stage.Relief.Mouth>(); private var gatesOf = -1; private var gatesFor = -1
@@ -546,11 +544,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             m.ribbon(p, wide, thick, col, side, ends = false) { val f = (it / step).coerceIn(0f, p.size - 1f); val i = min(f.toInt(), p.size - 2); y + lerp(h[i], h[i + 1], f - i) }
             for (o in listOf(w.first(), w.last())) if (level(s, up, o)) m.disc(o, wide / 2, y + up.y(o), thick, col, side)
         }
-        fix("kerb", v, edge) { for (w in curves(s)) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f) }
-        fix("road", v, asphalt, .9f) { for (w in curves(s)) lay(this, w, 23f, 1f, Kit.tone(1f), Kit.tone(1f), 1.9f) }
-        fix("piers", v, rough = .8f) {
+        val plan = streets(s); val key = listOf(v, planFor)
+        // Conges : a plat ils se posent d'un bloc, dans une vraie pente l'angle reste vif.
+        fun gores(m: Mesh, e: Float, y: Float, thick: Float) { for (q in plan.gores) { val z = q.at(e).take(3).map { up.y(it) }; if (z.max() - z.min() < .5f) q.shape(e)?.let { m.extrude(it, y + z.max() - thick, y + z.max(), 0f, Kit.tone(1f)) } } }
+        fix("kerb", key, edge) { for (w in plan.lines) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f); for (w in plan.drives) lay(this, w, 20f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.48f); gores(this, 2.5f, 1.49f, 3f) }
+        fix("road", key, asphalt, .9f) { for (w in plan.lines) lay(this, w, 23f, 1f, Kit.tone(1f), Kit.tone(1f), 1.9f); for (w in plan.drives) lay(this, w, 15f, 1f, Kit.tone(1f), Kit.tone(1f), 1.89f); gores(this, 0f, 1.88f, .8f) }
+        fix("chalk", key, g.mix(0xFFFDFBF6.toInt(), 0xFFB9BBC2.toInt(), n), .8f, cast = false) { for (w in plan.dashes) ribbon(w, 1.5f, .3f, Kit.tone(1f), ends = false) { m -> 2.1f + if (up.pieces.isEmpty()) 0f else up.y(w.first() + (w.last() - w.first()) * (m / w.first().dist(w.last())).coerceIn(0f, 1f)) } }
+        fix("piers", key, rough = .8f) {
             if (up.pieces.isEmpty()) return@fix
-            val ways = curves(s); val lines = ways.map { Track(it) }
+            val ways = plan.lines + plan.drives; val lines = ways.map { Track(it) }
             for ((k, t) in lines.withIndex()) {
                 val p = t.samples(4f).toMutableList(); if (p.size < 2) continue; val h = p.map { up.y(it) }
                 // Les morceaux se chevauchent d'un rien : aucun jour a leur jonction.
@@ -576,6 +578,11 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if ((g.drag as? GameView.Drag.Way)?.old == k && g.moved) continue
             val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k)
             if (z > 0f) fix("way$k", listOf((z * 40).toInt(), t.pts, tier, v), LINE_COLORS[2], .6f, make = highway(s, t, z, tier))
+            // La rue prend peu a peu la couleur de l'autoroute.
+            if (z > 0f) for (e in 0..1) if (slopes(if (e == 0) t.pts.first() else t.pts.last()) < .05f) for (i in 0..5)
+                fix("melt$k-$e-$i", listOf((z * 40).toInt(), t.pts, tier, v, (n * 20).toInt()), g.mix(asphalt, LINE_COLORS[2], (i + .5f) / 6f), .75f) {
+                    val l = t.length; val o = GameView.SEAM - .5f + i * MELT / 6f; val p = (0..2).map { t.at((o + it * 2.8f).let { m -> if (e == 0) m else l - m }) }.let { if (e == 0) it else it.reversed() }; val m0 = if (e == 0) o else l - o - 5.6f
+                    ribbon(p, 25f + i * .5f, 4f, Kit.tone(1f), Kit.tone(.8f), ends = false) { 2.1f + rise(m0 + it, l, tier) * z + .2f + i * .05f } }
         }
         for (c in q.rounds) Cell.pos(c).let { stage.put("island", it.x, it.y, .4f + slopes(it), 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), 0xFF7FA06B.toInt(), make = Kit.island) }
         for (c in q.lights) {
@@ -721,7 +728,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val l = t.length; val a = t.pts.first(); val b = t.pts.last(); val from = if (slopes(a) < .05f) GameView.SEAM else 3f; val to = l - if (slopes(b) < .05f) GameView.SEAM else 3f
         fun y(x: Float) = 2.1f + rise(x, l, tier) * z + sill(a, b, x, l)
         fun part(u: Float, v: Float) = max(4, ((v - u) / 6f).toInt()).let { n -> (0..n).map { t.at(lerp(u, v, it / n.toFloat())) } }
-        val p = part(from, to); ribbon(p, 29f, 4f, Kit.tone(.8f), ends = false) { y(from + it) }; ribbon(p, 24f, 1f, Kit.tone(1f), ends = false) { y(from + it) + .5f }
+        // Les bouts poses au sol sont faits a part, de la couleur de la rue a celle de l'autoroute.
+        val f0 = from + if (slopes(a) < .05f) MELT - .6f else 0f; val f1 = to - if (slopes(b) < .05f) MELT - .6f else 0f
+        val p = part(f0, f1); ribbon(p, 29f, 4f, Kit.tone(.8f), ends = false) { y(f0 + it) }; ribbon(p, 24f, 1f, Kit.tone(1f), ends = false) { y(f0 + it) + .5f }
         val rail = part(from + 8f, to - 8f); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(from + 8f + m) + .6f + 2.6f * min(1f, min(m, to - from - 16f - m) / 26f) }
         var x = from + 9f; while (x < to - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }
         // Piles : jamais sur une rue, une maison ou un batiment.
@@ -730,18 +739,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (at != null && y(at) > 11f) t.at(at).let { c -> lathe(c.x, c.y, listOf(5f to -20f, 4f to y(at) - 3f, 9f to y(at) - 1.4f), 12) { Kit.STONE } }; x += 66f }
     }
     private fun shop(s: Sim, b: Shop, z: Float, asphalt: Int, n: Float) {
-        val m = b.pos + b.way * 13f; val w = b.way.perp()
-        fix("rim${b.id}", 0, g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)) { ribbon(listOf(b.pos + b.way * -6f, b.pos + b.way * 30f), 51f, 9f, Kit.tone(1f), ends = false) { 1.7f } }
-        fix("park${b.id}", 0, asphalt, .9f) {
-            ribbon(listOf(b.pos + b.way * -3.4f, b.pos + b.way * 30f), 47.6f, 2.4f, Kit.tone(1f), ends = false) { 2f }
-            for (i in -1..1) { val o = m + w * (i * 12.4f); ribbon(listOf(o + b.way * 1f, o + b.way * 12f), 1.2f, .4f, Kit.PAPER, ends = false) { 2.3f } }
-        }
-        // Relie : la route entre franchement, un seuil a la couleur du magasin. Sinon le trottoir reste ferme.
-        val to = s.net.around(b.cell).firstOrNull()?.let { (Cell.pos(it) - b.pos).unit() }
-        if (to != null) {
-            fix("mouth${b.id}", to, asphalt, .9f) { ribbon(listOf(b.pos + b.way * 4f, b.pos, b.pos + to * 27f), 23f, 1f, Kit.tone(1f), ends = false) { 2.05f } }
-            fix("sill${b.id}", to, g.townColor(b.color), .6f, .15f + n) { val c = b.pos + to * 25f; for (i in 0..1) { val o = c - to * (i * 8f); ribbon(listOf(o + to.perp() * 7f, o - to * 5f, o - to.perp() * 7f), 3f, .6f, Kit.tone(1f), ends = false) { 2.5f } } }
-        }
+        val w = b.way.perp()
+        // Parking devant la facade, de la largeur du batiment ; la rue s'y raccorde en courbe.
+        fun pad(e: Float): List<V2> { val a = b.pos - b.way * (Streets.WIDE + e) - w * (Streets.LOT + e); val c = b.pos + b.way * 31f + w * (Streets.LOT + e); return com.demalet.minitransport.stage.Mesh.round(min(a.x, c.x), max(a.x, c.x), min(a.y, c.y), max(a.y, c.y), Streets.ROUND + e) }
+        fix("rim${b.id}", 0, g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)) { extrude(pad(2.5f), -3f, 1.52f, 0f, Kit.tone(1f)) }
+        fix("park${b.id}", 0, asphalt, .9f) { extrude(pad(0f), 1f, 1.93f, 0f, Kit.tone(1f)) }
+        fix("bays${b.id}", 0, g.mix(0xFFFDFBF6.toInt(), 0xFFB9BBC2.toInt(), n), .8f, cast = false) { for (i in -1..1) { val o = b.pos + w * (i * 12.4f); ribbon(listOf(o + b.way * 5f, o + b.way * 24f), 1.4f, .3f, Kit.tone(1f), ends = false) { 2.15f } } }
         works(s, b, z, n)
     }
     /** Le batiment et ses demandes. */
@@ -757,6 +760,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun pin(b: Shop, i: Int): V2 { val a = (i % 4 - 1.5f) * 12.5f; val c = -14f + (i / 4) * 12.5f; return b.body + if (g.cam.upright) V2(c, -a) else V2(a, c) }
 
     companion object {
+        /** Longueur du raccord entre une rue et son autoroute. */ private const val MELT = 33f
         const val X0 = -260f; const val X1 = 1860f; const val Z0 = -220f; const val Z1 = 1120f
         private const val CELL = 10f; private const val MW = 213; private const val MH = 135
         private const val LINE = 11f

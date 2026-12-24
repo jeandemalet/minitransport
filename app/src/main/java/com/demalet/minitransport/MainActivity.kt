@@ -427,9 +427,8 @@ class MainActivity : ComponentActivity() {
             if (game != Game.PORT) line(listOf(V2(x, m), V2(x, size.height + 2f)), Ink, 12f)
             if (game != Game.RAIL) line(listOf(V2(x, -2f), V2(x, (if (upright) 76.dp else 46.dp).toPx())), Ink, 12f)
             if (road) {
-                val edge = if (night) Color(0xFF14161A) else Color(0xFF9A968F)
-                line(way.pts, edge, 34f); line(way.pts, if (night) Color(0xFF565B66) else Color.White, 29f)
-                line(way.pts, edge, 2.4f, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(11 * u, 11 * u)))
+                line(way.pts, if (night) Color(0xFF7E828C) else Color(0xFFFDFBF6), 37f); line(way.pts, Color(if (night) Pavement.NIGHT else Pavement.DAY), 32f)
+                line(way.pts, Color(0xFFFDFBF6).copy(alpha = if (night) .5f else .8f), 2.2f, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(11 * u, 11 * u)))
             } else if (game == Game.PORT) {
                 // Chenal : eau entre deux quais, clapot qui file.
                 val sea = lerp(hue(SEA), if (night) Color.Black else Cream, if (night) .35f else .3f)

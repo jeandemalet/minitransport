@@ -143,7 +143,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         sim = s
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
         picked = -1
-        fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
+        fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
         births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
@@ -550,7 +550,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         glare2.shader = veil; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
         if (s.state.road) {
             if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
-            else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .75f) }
+            else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .75f, bad = barred) }
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
             for (b in s.state.shops) if (b.overload > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()); val px = x(b.body); val py = y(b.body)
@@ -655,12 +655,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var laidAt = -1
     internal fun drawTown(c: Canvas, s: Sim) {
         drawGrove(c, s)
-        drawPaving(c, s)
+        streets.draw(c, s)
         drawHills(c, s)
         drawHomes(c, s)
         fun up(k: Car) = !k.stopped && k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1])
+        streets.lights(c, s)
         for (k in s.state.cars) if (!s.atHome(k) && !up(k)) drawAuto(c, s, k)
-        drawLights(c, s)
+        // Une voiture rentre sous son toit.
+        for (h in s.state.houses) drawHouse(c, h)
         drawHighways(c, s)
         // La maison au bout d'une bretelle reste visible.
         for (h in s.state.houses) if (s.state.highways.any { k -> Cell.ends(k).toList().contains(h.cell) }) drawHouse(c, h)
@@ -772,67 +774,30 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         frameOf.setValues(if (cam.upright) floatArrayOf(0f, -k, ox + cam.cy * k, k, 0f, oy - cam.cx * k, 0f, 0f, 1f) else floatArrayOf(k, 0f, ox - cam.cx * k, 0f, k, oy - cam.cy * k, 0f, 0f, 1f))
         c.save(); c.concat(frameOf); draw(); c.restore()
     }
-    internal val roadFill get() = if (canal) canals.sea else mix(0xFFFFFFFF.toInt(), 0xFF565B66.toInt(), night)
-    internal val roadEdge get() = if (canal) canals.stone else mix(mix(ground, INK, .42f), 0xFF14161A.toInt(), night)
+    internal val roadFill get() = if (canal) canals.sea else streets.tar
+    internal val roadEdge get() = if (canal) canals.stone else streets.curb
 
     internal fun grain() {
         gridK += ((if (drag is Drag.Road || drag is Drag.Way || drag == Drag.Dig) 1f else 0f) - gridK) * min(1f, frame * 10f)
         if (!mute || gridK > .02f) for (i in 0 until DOTS.size / 2) { val p = V2(DOTS[2 * i], DOTS[2 * i + 1]); dots2[2 * i] = x(p); dots2[2 * i + 1] = y(p) }
     }
+    /** Trame discrete, plus marquee pendant qu'on trace. */
+    internal fun trame(c: Canvas) {
+        if (demo) return
+        grain(); stroke.color = alpha(ink, .07f + .2f * gridK); stroke.strokeWidth = (3f + gridK) * cam.scale; stroke.strokeCap = Paint.Cap.ROUND
+        c.drawPoints(dots2, stroke)
+    }
+    internal val streets = Pavement(this)
     /** Trame, troncons retires, et troncons qui viennent d'etre poses. */
     internal fun paving(c: Canvas, s: Sim): List<Int> {
         val g = s.state
-        if (!demo) {
-            // Trame discrete, plus marquee pendant qu'on trace.
-            grain()
-            stroke.color = alpha(ink, .07f + .2f * gridK); stroke.strokeWidth = (3f + gridK) * cam.scale
-            c.drawPoints(dots2, stroke)
-        }
+        trame(c)
         // Troncons retires : ils retrecissent et disparaissent.
         val now = g.roads.toHashSet()
         for (k in laid.keys.filter { it !in now }) { laid.remove(k); val (a, b) = Cell.ends(k); scraps += Scrap(Cell.pos(a), Cell.pos(b), clock) }
         scraps.removeAll { clock - it.t0 > .25f }
         for (e in scraps) { val z = 1f - (clock - e.t0) / .25f; stroke.color = roadEdge; band(c, listOf(e.a, e.b), 28f * z); stroke.color = roadFill; band(c, listOf(e.a, e.b), 23f * z) }
         return g.roads.filter { clock - laid.getOrPut(it) { if (clock - opened < .1f) -9f else clock } < .26f }
-    }
-    internal fun drawPaving(c: Canvas, s: Sim) {
-        val g = s.state; val fresh = paving(c, s); val now = g.roads.toHashSet()
-        if (g.roads.isEmpty() && g.highways.isEmpty()) return
-        val key = s.net.version * 1000L + fresh.size
-        if (key != asphaltKey) {
-            asphaltKey = key; asphalt.rewind()
-            val skip = fresh.toHashSet()
-            for (n in s.net.nodes) {
-                val p = Cell.pos(n)
-                val near = s.net.around(n).filter { val e = Cell.key(n, it); e in now && e !in skip || s.net.fast(n, it) }
-                fun mid(m: Int) = stub(s, n, m)
-                if (near.size == 1 || near.size > 2) for (m in near) mid(m).let { asphalt.moveTo(p.x, p.y); asphalt.lineTo(it.x, it.y) }
-                // Chaque paire de branches se rejoint en courbe : virages et carrefours arrondis.
-                for (i in near.indices) for (j in i + 1 until near.size) { val a = mid(near[i]); val b = mid(near[j]); asphalt.moveTo(a.x, a.y); asphalt.quadTo(p.x, p.y, b.x, b.y) }
-            }
-        }
-        // Ponts : ombre sur l'eau, piles et tablier, sous la chaussee.
-        stroke.strokeCap = Paint.Cap.BUTT
-        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
-            c.save(); c.translate(5f * cam.scale, 11f * cam.scale); stroke.color = alpha(INK, .2f); band(c, listOf(a - n * 3f, b + n * 3f), 32f); c.restore()
-            stroke.color = mix(ground, INK, .3f); band(c, listOf(a - n * 5f, b + n * 5f), 40f)
-            val m = (a + b) * .5f; stroke.color = mix(ground, INK, .55f); band(c, listOf(m - n.perp() * 24f, m + n.perp() * 24f), 7f) }
-        stroke.strokeCap = Paint.Cap.ROUND
-        fun layer(w: Float, col: Int, dy: Float = 0f) {
-            stroke.color = col; stroke.strokeWidth = w
-            world(c, dy) { c.drawPath(asphalt, stroke) }
-            for (k in fresh) {
-                val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val x = (clock - laid.getValue(k)) / .26f
-                val m = (a + b) * .5f; val h = (b - a) * (.5f * min(1f, x * 2f))
-                band(c, listOf(m - h, m + h), w * spring(x))
-            }
-        }
-        layer(28f, alpha(INK, .12f), 4f * cam.scale)
-        layer(28f, roadEdge); layer(23f, roadFill)
-        // Parapets : une route sur l'eau est un pont.
-        for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit().perp() * 15.5f
-            stroke.color = mix(ground, ink, .85f); for (q in listOf(n, n * -1f)) band(c, listOf(a + q, b + q), 3.4f) }
-        basinsOf(c, s)
     }
     internal fun basinsOf(c: Canvas, s: Sim) {
         val g = s.state
@@ -913,19 +878,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
     }
 
-    /** Un feu par branche, du cote droit de celui qui arrive. */
-    internal fun drawLights(c: Canvas, s: Sim) {
-        val u = cam.scale
-        for (n in s.state.lights) {
-            val p = Cell.pos(n); val z = spring((clock - roundAt.getOrPut(-n) { if (clock - opened < .1f) -9f else clock }) / .4f) * u
-            for (m in s.net.around(n)) {
-                val d = s.net.lead(n, m); val q = p + d * 21f - d.perp() * 17f
-                fill.color = INK; c.drawCircle(x(q), y(q), 6.4f * z, fill)
-                fill.color = if (s.net.green(n, m)) 0xFF6FB08C.toInt() else 0xFFD9604C.toInt(); c.drawCircle(x(q), y(q), 4.2f * z, fill)
-            }
-        }
-    }
-
     // ---------------------------------------------------------------- quartiers
     internal fun townColor(k: Int) = mix(LINE_COLORS[Sim.TOWN[k]], PAPER, .12f * night)
     internal val pinAt = HashMap<Int, Float>()
@@ -933,7 +885,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun block(c: Canvas, px: Float, py: Float, h: Float, r: Float, col: Int) { fill.color = col; c.drawRoundRect(px - h, py - h, px + h, py + h, r, r, fill) }
 
     internal fun drawHomes(c: Canvas, s: Sim) {
-        for (h in s.state.houses) drawHouse(c, h)
         drawShops(c, s)
     }
     internal val facing = HashMap<Int, Float>()
@@ -975,20 +926,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val born = births.getOrPut(b.id) { if (clock - opened < .1f) -9f else clock }
             if (clock < born) continue
             var z = spring((clock - born) / .55f) * u; for (e in hits) if (e.station == b.id) z *= 1f + e.amp * bounce(clock - e.t0)
-            // Parking devant l'entree, ferme par son trottoir.
-            val w = b.way.perp(); stroke.strokeCap = Paint.Cap.BUTT
-            stroke.color = roadEdge; band(c, listOf(b.pos - b.way * 6f, b.pos + b.way * 30f), 51f)
-            stroke.color = roadFill; band(c, listOf(b.pos - b.way * 3.5f, b.pos + b.way * 30f), 46f)
-            stroke.color = alpha(roadEdge, .5f)
-            for (i in -1..1) { val q = b.pos + b.way * 13f + w * (i * 12.4f); band(c, listOf(q + b.way * 2f, q + b.way * 12f), 1.4f) }
-            // Relie : la route entre franchement, avec deux chevrons a la couleur du magasin. Sinon rien ne s'ouvre.
-            val to = s.net.around(b.cell).firstOrNull()?.let { (Cell.pos(it) - b.pos).unit() }
-            if (to != null) {
-                stroke.color = roadFill; band(c, listOf(b.pos + b.way * 4f, b.pos, b.pos + to * 28f), 23f)
-                stroke.color = townColor(b.color)
-                for (i in 0..1) { val o = b.pos + to * (28f - i * 8f); band(c, listOf(o + to.perp() * 6.5f, o - to * 5f, o - to.perp() * 6.5f), 3f) }
-            }
-            stroke.strokeCap = Paint.Cap.ROUND
             val px = x(b.body); val py = y(b.body); val col = townColor(b.color)
             block(c, px + 6f * z, py + 8f * z, 32f * z, 8f * z, alpha(INK, .16f))
             block(c, px, py, 35f * z, 10f * z, ground)
@@ -1036,7 +973,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val p = poses[k.id] ?: return
         // Sous la colline, on ne la voit plus.
         if (s.land.hill(p) && !(k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1]))) return
-        val u = 1.12f * cam.scale * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)) * (1f + .1f * aloft(s, k))
+        val u = 1.02f * cam.scale * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)) * (1f + .1f * aloft(s, k))
         val col = townColor(s.house(k.home)?.color ?: return)
         c.save(); c.translate(x(p), y(p)); c.rotate(Math.toDegrees((turns[k.id] ?: 0f).toDouble()).toFloat())
         if (night > .5f && !k.stopped) {
@@ -1055,11 +992,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     // ---------------------------------------------------------------- autoroutes
     internal val wayAt = HashMap<Int, Float>()
     /** Rampe d'une autoroute longue de l : elle monte sur cette distance, puis court a plat. */
-    internal fun slant(l: Float) = min(130f, (l - 2 * SEAM) * .42f)
+    internal fun slant(l: Float) = Flyover.slant(l)
     /** Hauteur a la distance m de son depart, de 0 au sol a 1 tout en haut. */
-    internal fun high(m: Float, l: Float) = ease(SEAM, SEAM + slant(l), min(m, l - m))
+    internal fun high(m: Float, l: Float) = Flyover.high(m, l)
     /** Autoroute vue d'en haut : la rue devient bretelle, s'elargit en montant, et son ombre s'ecarte avec elle. */
-    internal fun deck(c: Canvas, t: Track, k: Float, ghost: Float = 1f, tier: Int = 0) {
+    internal fun deck(c: Canvas, t: Track, k: Float, ghost: Float = 1f, tier: Int = 0, bad: Boolean = false) {
         if (mute) return
         val u = cam.scale; val l = t.length; val end = lerp(SEAM, l - SEAM, k); if (end - SEAM < 4f) return
         val n = max(2, ((end - SEAM) / 6f).toInt()); val at = Array(n + 1) { t.at(lerp(SEAM, end, it / n.toFloat())) }; val h = FloatArray(n + 1) { high(lerp(SEAM, end, it / n.toFloat()), l) }
@@ -1069,11 +1006,26 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             for (e in 0..1) for (j in 0..n) { val i = if (e == 0) j else n - j; val p = at[i] + out[i] * (lerp(low, top, h[i]) * (1 - 2 * e)); val a = x(p) + dx * h[i] * u; val b = y(p) + dy * h[i] * u; if (e == 0 && j == 0) path.moveTo(a, b) else path.lineTo(a, b) }
             path.close(); fill.color = col; c.drawPath(path, fill)
         }
-        val base = LINE_COLORS[2]; val rim = mix(base, INK, .35f)
+        val base = if (bad) ALERT else LINE_COLORS[2]; val rim = mix(base, INK, .35f)
         side(13f, 15f, 7f + 4f * tier, 17f + 9f * tier, alpha(INK, .17f * ghost))
         stroke.strokeCap = Paint.Cap.BUTT; stroke.color = alpha(mix(base, INK, .55f), ghost)
         var m = SEAM + 40f; while (m < end - 30f) { if (high(m, l) > .75f) { val q = t.at(m); val d = t.dir(m).perp() * 19f; band(c, listOf(q - d, q + d), 7f) }; m += 78f }
-        side(14f, 16.5f, 0f, 0f, alpha(rim, ghost)); side(11.5f, 13f, 0f, 0f, alpha(base, ghost))
+        // A chaque bout, la rue prend peu a peu la couleur de l'autoroute.
+        val nf = if (canal) 0 else min(n / 3, (34f / ((end - SEAM) / n)).roundToInt()); val tail = if (k >= 1f) nf else 0
+        fun strip(i0: Int, i1: Int, low: Float, top: Float, more: Float) {
+            path.rewind()
+            for (e in 0..1) for (j in i0..i1) { val i = if (e == 0) j else i0 + i1 - j; val slip = if (i == i0 && i0 == 0 || i == i0 && i0 == n - tail) -more else if (i == i1 && (i1 == n || i1 == nf)) more else 0f
+                val p = at[i] + out[i] * (lerp(low, top, h[i]) * (1 - 2 * e)) + out[i].perp() * -slip; if (e == 0 && j == i0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
+            path.close(); c.drawPath(path, fill)
+        }
+        fun coat(low: Float, top: Float, col: Int, road: Int, more: Float) {
+            fill.color = alpha(col, ghost); strip(nf, n - tail, low, top, 0f)
+            for (e in 0..1) { if (e == 0 && nf == 0 || e == 1 && tail == 0) continue
+                val i = if (e == 0) 0 else n; val j = if (e == 0) nf else n - tail
+                fill.color = alpha(INK, ghost); fill.shader = LinearGradient(x(at[i]), y(at[i]), x(at[j]), y(at[j]), road, col, Shader.TileMode.CLAMP)
+                if (e == 0) strip(0, nf, low, top, more) else strip(n - tail, n, low, top, more); fill.shader = null }
+        }
+        coat(13.6f, 16.5f, rim, roadEdge, .6f); coat(11.5f, 13f, base, roadFill, 2f)
         stroke.color = alpha(PAPER, ghost); m = SEAM + 9f
         while (m < end - 10f) { band(c, listOf(t.at(m), t.at(m + 5f), t.at(min(end, m + 10f))), 2.2f); m += 22f }
         stroke.strokeCap = Paint.Cap.ROUND
@@ -1089,14 +1041,27 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun flown(s: Sim, k: Int): Track { val (a, b) = Cell.ends(k); val t = s.net.fly(a, b); val was = sweeps[k]
         if (was == null || was.to !== t) sweeps[k] = if (was != null && was.to.pts == t.pts) Sweep(t, was.from, was.t0) else Sweep(t, was?.let(::swept), clock)
         return swept(sweeps.getValue(k)) }
+    /** Forme montree sous le doigt : quand le trace change d'avis, la courbe y va en souplesse. */
+    private var loose: Array<V2>? = null; private var looseAt = -9f
+    private fun settle(t: Track): Track {
+        val a = t.pts.first(); val b = t.pts.last(); val n = 40; val was = loose.takeIf { clock - looseAt < .1f }; val k = min(1f, frame * 13f)
+        if (clock != looseAt || was == null) { loose = Array(n + 1) { i -> val e = t.at(t.length * i / n) - (a + (b - a) * (i / n.toFloat())); was?.let { o -> o[i] + (e - o[i]) * k } ?: e }; looseAt = clock }
+        return Track((0..n).map { a + (b - a) * (it / n.toFloat()) + loose!![it] })
+    }
     /** Autoroute encore au bout du doigt. */
-    internal fun held(s: Sim, d: Drag.Way): Track { val to = wayEnd(s, finger)?.takeIf { it != d.from }; return s.net.fly(d.from, to?.let(Cell::pos) ?: finger, to) }
+    internal fun held(s: Sim, d: Drag.Way): Track {
+        val to = wayEnd(s, finger)?.takeIf { it != d.from }?.let { s.door(it) ?: it }; val a = s.door(d.from) ?: d.from; val key = listOf(a, to, s.net.version, if (to == null) (finger.x / 3).toInt() * 4096 + (finger.y / 3).toInt() else 0)
+        if (key != heldKey) { heldKey = key; heldTo = s.net.fly(a, to?.let(Cell::pos) ?: finger, to, d.old); barred = to != null && s.net.walled(a, to, heldTo!!) }
+        return settle(heldTo!!) }
+    private var heldKey: Any? = null; private var heldTo: Track? = null
+    /** Aucun passage jusqu'au bout vise : le trace le montre en rouge. */
+    internal var barred = false
     internal fun wayGrown(k: Int) = ease(0f, .45f, clock - wayAt.getOrPut(k) { if (clock - opened < .1f) -9f else clock })
     internal fun drawHighways(c: Canvas, s: Sim) {
         wayAt.keys.retainAll(s.state.highways.toSet()); sweeps.keys.retainAll(wayAt.keys)
         gripK += ((if (tool == 3) 1f else 0f) - gripK) * min(1f, frame * 10f)
         for (k in s.state.highways) if ((drag as? Drag.Way)?.old != k || !moved) deck(c, flown(s, k), wayGrown(k), 1f, s.net.tier(k))
-        (drag as? Drag.Way)?.let { d -> if (moved) deck(c, held(s, d), 1f, .75f) }
+        (drag as? Drag.Way)?.let { d -> if (moved) deck(c, held(s, d), 1f, .75f, bad = barred) }
     }
     /** Bout d'autoroute sous le doigt : maison, batiment, route deja posee, sinon le carreau libre. */
     internal fun wayEnd(s: Sim, p: V2): Int? = (s.state.shops.filter { it.body.dist(p) < 46f }.map { it.cell } + s.state.houses.filter { it.pos.dist(p) < reach() }.mapNotNull { if (canal) s.lagoon!!.gates(it).firstOrNull() else it.cell }).firstOrNull()
@@ -1231,7 +1196,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (hauls(line)) {
             // Route : bitume borde de la teinte de la ligne, axe en tirets.
             val fine = if (line == TUK) .78f else 1f; val col = stroke.color; band(c, pts, w * 2f * fine)
-            stroke.color = mix(roadEdge, 0xFF6E7076.toInt(), .6f).let { if (Color.alpha(col) < 255) alpha(it, Color.alpha(col) / 255f) else it }; band(c, pts, w * 1.45f * fine)
+            stroke.color = streets.tar.let { if (Color.alpha(col) < 255) alpha(it, Color.alpha(col) / 255f) else it }; band(c, pts, w * 1.45f * fine)
             stroke.color = alpha(PAPER, .8f); stroke.strokeWidth = 1.6f * cam.scale; trace(pts, false)
             if (dashOf != cam.scale) dashes = null
             stroke.pathEffect = dashes ?: DashPathEffect(floatArrayOf(7f * cam.scale, 8f * cam.scale), 0f).also { dashes = it; dashOf = cam.scale }
@@ -2515,7 +2480,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (g.old >= 0 && moved) s.dropHighway(g.old)
                 // Rate : l'ancienne revient en place.
                 if (to != null && s.addHighway(g.from, to)) { put(p); if (s.highwaysFree() <= 0) tool = 1 }
-                else if (g.old >= 0 && moved) { if (py > height - dock) { s.events += Event.Back; tool = 1 } else Cell.ends(g.old).let { (a, b) -> s.addHighway(a, b); wayAt[g.old] = -9f } }
+                else if (g.old >= 0 && moved) { if (py > height - dock) { s.events += Event.Back; tool = 1 } else Cell.ends(g.old).let { (a, b) -> s.addHighway(a, b, true); wayAt[g.old] = -9f } }
             }
             is Drag.Hold -> if (s.line(g.line) != null) { axe = g.line; axeAt = clock; buzz(HapticFeedbackConstants.CLOCK_TICK) } else { picked = if (picked == g.line) -1 else g.line; buzz(HapticFeedbackConstants.CLOCK_TICK) }
             // Toucher une ligne sans tram lui en envoie un.
@@ -2665,7 +2630,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     companion object {
         /** Une bretelle quitte la chaussee a cette distance du carrefour. */
-        const val SEAM = 21f
+        const val SEAM = Flyover.SEAM
         const val STEP = 1 / 60f
         /** Lecon de l'inclinaison a deux doigts apprise. */
         const val TILTED = 131072

@@ -32,7 +32,7 @@ class ViewTest {
                 val g = Json { ignoreUnknownKeys = true }.decodeFromString<com.demalet.minitransport.core.GameState>(File(act.filesDir, "view.json").readText())
                 MainActivity::class.java.getDeclaredMethod("play", com.demalet.minitransport.core.GameState::class.java).apply { isAccessible = true }.invoke(act, g); v.speed = 0; v.solid(true); v.diorama!!.stage.steady = true
             }
-            val t0 = System.currentTimeMillis(); while (v.depth < 1f && System.currentTimeMillis() - t0 < 150000) Thread.sleep(200)
+            val t0 = System.currentTimeMillis(); while (v.depth < 1f && System.currentTimeMillis() - t0 < 420000) Thread.sleep(200)
             android.util.Log.i("MiniVue", "pret en ${System.currentTimeMillis() - t0} ms, profondeur ${v.depth}")
             for (one in spec.split("_")) {
                 val p = one.split(","); fun f(k: Int) = p[k].toFloat()

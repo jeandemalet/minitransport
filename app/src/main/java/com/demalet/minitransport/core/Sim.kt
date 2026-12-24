@@ -373,7 +373,7 @@ class Sim(val state: GameState) {
     fun highwaysFree() = state.highwayStock - state.highways.size
     fun roundsFree() = state.roundStock - state.rounds.size
     /** Entre deux carreaux quelconques, tout droit, par-dessus l'eau et le reste. */
-    fun addHighway(from: Int, to: Int): Boolean {
+    fun addHighway(from: Int, to: Int, back: Boolean = false): Boolean {
         if (from == to || net.fast(from, to)) return false
         if (highwaysFree() > 0 && Cell.pos(from).dist(Cell.pos(to)) >= HIGHWAY_MIN) { val a = foot(from, to); val b = foot(to, from); if (a != from || b != to) return a != null && b != null && addHighway(a, b) }
         val a = from; val b = to
@@ -381,6 +381,7 @@ class Sim(val state: GameState) {
         if (!ramp(a) || !ramp(b)) { refuse(if (state.canal) "Canal couvert : pas de place ici" else "Autoroute : pas de place ici"); return false }
         if (Cell.pos(a).dist(Cell.pos(b)) < HIGHWAY_MIN) { refuse(if (state.canal) "Canal couvert trop court" else "Autoroute trop courte"); return false }
         if (state.canal && !vault(a, b)) { refuse("Canal couvert : seulement sous la terre"); return false }
+        if (!back && net.walled(a, b)) { refuse("Autoroute : une maison barre le passage"); return false }
         net.addFast(a, b)
         return true
     }
@@ -423,6 +424,8 @@ class Sim(val state: GameState) {
     fun shut(c: Int) = c in blocked
     private fun mapTown() {
         blocked = state.shops.flatMapTo(HashSet()) { it.covers }.also { if (state.canal) { it += land.lights.map(Cell::of); for (h in state.houses) it += h.cell } }
+        net.homes = if (state.canal) emptySet() else state.houses.mapTo(HashSet()) { it.cell }
+        net.bodies = if (state.canal) emptyList() else state.shops.map { it.body }
         net.dead = if (state.canal) emptySet() else (state.houses.map { it.cell } + state.shops.map { it.cell }).toHashSet()
     }
     /** Endroit ou la partie s'est perdue. */
@@ -445,7 +448,7 @@ class Sim(val state: GameState) {
     }
     private fun vacant(c: Int): Boolean {
         val q = Cell.pos(c)
-        return open(q, if (state.canal) BANK else 22f) && c !in blocked && !net.touches(c) && c !in net.dead
+        return open(q, if (state.canal) BANK else 22f) && c !in blocked && !net.touches(c) && c !in net.dead && !net.under(q, 40f)
     }
     private fun crossed(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> land.water(q) || land.hill(q) } }
 

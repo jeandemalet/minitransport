@@ -509,6 +509,32 @@ class CoreTest {
             assertTrue(car.stopped) }
     }
 
+    /** Une autoroute contourne maisons et batiments, ne frole pas une rue tant qu'elle est basse, et rien ne se construit dessous. */
+    @Test fun flyoversKeepClear() {
+        val rng = kotlin.random.Random(5); var ways = 0; var hit = 0; var low = 0; var worst = 0L; var sum = 0L; var calls = 0; var raw = 0
+        repeat(60) { n ->
+            val s = Sim(CITIES[n % CITIES.size].id, n.toLong(), road = true); val o = s.land.center; val g = s.state
+            g.shops.clear(); g.houses.clear(); g.cars.clear(); g.nextHouse = 1e9f; g.roadStock = 900; g.highwayStock = 9; g.bridges = 99; g.tunnels = 99; g.time = 1f
+            val all = (0 until 900).map { Cell.of(o + V2((rng.nextInt(25) - 12) * 40f, (rng.nextInt(15) - 7) * 40f)) }
+            val busy = HashSet<Int>(); for (c in all) { if (g.houses.size > 26 || !s.ramp(c) || c in busy) continue; busy += c; g.houses += House(1000 + g.houses.size, 0, c, 0f) }
+            for (c in all) { if (g.shops.size > 3) break; val b = Shop(2000 + g.shops.size, 0, c, rng.nextInt(4), 0f); if (c !in busy && s.ramp(c) && b.covers.all { it !in busy && s.ramp(it) }) { busy += c; busy += b.covers; g.shops += b } }
+            val u = Sim(g); var k = 0
+            for (i in 0 until 60) { var c = all[rng.nextInt(all.size)]; if (c in busy) continue; repeat(6) { val d = all[rng.nextInt(all.size)]; val to = Cell.toward(c, d); if (to !in busy && u.addRoad(c, to)) c = to } }
+            while (k++ < 40 && u.state.highways.size < 3) { val a = all[rng.nextInt(all.size)]; val b = all[rng.nextInt(all.size)]; if (a in busy || b in busy || a == b || Cell.pos(a).dist(Cell.pos(b)) < 200f) continue
+                val t0 = System.nanoTime(); u.addHighway(a, b); for (h in u.state.highways) Cell.ends(h).let { (x, y) -> u.net.fly(x, y) }; if (n > 5) worst = max(worst, System.nanoTime() - t0); sum += System.nanoTime() - t0; calls++ }
+            for (h in u.state.highways) { val (a, b) = Cell.ends(h); val t = u.net.fly(a, b); ways++; val l = t.length
+                fun over(q: V2) = u.state.houses.any { it.pos.dist(q) < 25f } || u.state.shops.any { max(abs(it.body.x - q.x), abs(it.body.y - q.y)) < 44f }
+                if (Flyover { null }.trace(Cell.pos(a), a, emptyList(), Cell.pos(b), b, emptyList(), emptyList()).samples(5f).any(::over)) raw++
+                val pts = t.samples(5f); if (pts.any(::over)) { hit++; println("SUR $n l=${l.toInt()} corde ${Cell.pos(a).dist(Cell.pos(b)).toInt()} m=${pts.indices.filter { over(pts[it]) }.map { it * 5 }} voisins ${u.net.around(a).size}/${u.net.around(b).size} autres ${u.state.highways.indexOf(h)}") }
+                if ((8 until (l / 5).toInt() - 8).any { i -> val m = i * 5f; val q = t.at(m); Flyover.rise(m, l) < 9f && u.state.roads.any { r -> val (x, y) = Cell.ends(r); x != a && y != a && x != b && y != b && distToSegment(q, Cell.pos(x), Cell.pos(y)) < 14f } }) low++ }
+            // Rien ne nait dessous.
+            u.state.nextHouse = 0f; val old = u.state.houses.map { it.id }.toSet() + u.state.shops.map { it.id }; repeat(60 * 90) { u.step(1 / 60f) }
+            for (h in u.state.houses) if (h.id !in old) assertTrue("maison sous l'autoroute", u.state.highways.none { k2 -> val (a, b) = Cell.ends(k2); u.net.fly(a, b).dist(h.pos) < 25f })
+        }
+        println("AUTOROUTES $ways, sur une maison $hit (tout droit $raw), sur une rue basse $low, pire calcul ${worst / 1000} us, moyen ${sum / 1000 / calls} us")
+        assertTrue("$hit sur $ways", hit * 60 < ways)
+    }
+
     /** Une route ne relie jamais deux maisons entre elles, mais une rue peut en desservir plusieurs. */
     @Test fun homesNeedAShop() {
         val s = village(); val o = Cell.of(V2(640f, 200f)); s.state.houses += House(901, 0, o, 0f); s.state.houses += House(902, 0, o + 4, 0f)
