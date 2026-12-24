@@ -303,7 +303,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (key != lanesOf) { lanesOf = key; lanes = boats.map { Lane(it.way, it.half) } + sea.map { Lane(it, 14f) } }
         return lanes
     }
-    private fun breadth(l: Line) = if (hauls(l.id)) LINE * 2f + 8f else LINE + 10f
+    private fun breadth(l: Line) = if (l.id == TUK) LINE * 1.6f + 8f else if (hauls(l.id)) LINE * 2f + 8f else LINE + 10f
     private var decks: Decks? = null; private var decksOf: Any? = null
     /** Tous les ouvrages ensemble : ceux qui se croisent partagent un palier. */
     private fun decks(s: Sim) {
@@ -379,7 +379,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (q in at) { val a = t.at(q); val z = up(q); val foot = e?.hill(a) ?: 0f; stamp(py, a.x, z, a.y, 1.18f, t.dir(q).yaw()); if (z > foot + 1f) beam(a.x, foot - 3f, a.y, a.x, z + 1f, a.y, 4.2f, Kit.STEEL)
                 if (land!!.water(a, 6f)) lathe(a.x, a.y, listOf(6f to -27f, 6f to .2f, 0f to .2f), 14) { Kit.STONE } }
         } else if (hauls(id)) {
-            ribbon(pts, w * 2f, 9f, Kit.tone(1f), Kit.tone(.8f)) { y(it) - 1f }; ribbon(pts, w * 1.55f, 1f, Kit.own(0x6E7076)) { y(it) - .5f }
+            val fine = if (id == TUK) .78f else 1f; ribbon(pts, w * 2f * fine, 9f, Kit.tone(1f), Kit.tone(.8f)) { y(it) - 1f }; ribbon(pts, w * 1.55f * fine, 1f, Kit.own(0x6E7076)) { y(it) - .5f }
             var m = 8f
             while (m < t.length - 7f) { val m0 = m; ribbon(listOf(t.at(m), t.at(m + 3.5f), t.at(m + 7f)), 1.5f, .4f, Kit.PAPER, ends = false) { y(m0 + it) - .3f }; m += 15f }
         } else {

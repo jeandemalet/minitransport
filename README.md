@@ -27,6 +27,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
   - tuk-tuks (Bangkok) : quatre tuk-tuks à deux places, six arrêts ;
   - métro (Londres, Budapest, Montréal), ferry (Bordeaux, Genève, Saint-Pétersbourg, Istanbul), téléphérique (Lyon, San Francisco, Hong Kong), shinkansen (Osaka, Tokyo).
 - Relief : une voie qui traverse une colline prend un tunnel, compté comme un pont (`Sim.burrow`). Métro et monorail n'en demandent pas. Aucune station sur une colline. Les parties commencées avant la 7.0 gardent leur carte (`GameState.crests`).
+  Taxis, tuk-tuks et cerfs-volants d'une même ligne gardent un intervalle au départ (`Sim.headway`).
 - Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 - La piste prend la place la plus dégagée autour de sa station et tourne si une voie vient la gêner (`Sim.orient`, seize poses). Le port est toujours sur la berge, à 280 unités au plus ; loin de l'eau, un chemin y mène (`Sea.shore`).
 - Deux lignes qui suivent le même couloir roulent côte à côte, jamais l'une sur l'autre (`Lanes`).
@@ -90,6 +91,10 @@ Rives relevées sur ESA WorldCover 2021 : © ESA WorldCover project 2021 / Conta
 La musique naît du réseau, mais reste calme quelle que soit sa taille : une gamme de cinq sons qui s'accordent tous, une basse et une nappe qui tournent lentement, une tonalité qui glisse d'une note à la fois. `Conductor.sing` limite la densité (environ deux notes par seconde au plus fort) : chaque ligne attend son tour et joue d'autant plus doucement que la ville est grande ; les détails se taisent d'abord.
 
 Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qui rend le délai avant sa note. L'animation part à cet instant, plus le retard mesuré de la sortie audio (`Synth.latency`) : arrêt, voyageur qui monte ou arrive, nouvelle station et alerte se voient et s'entendent ensemble.
+
+## Vibrations
+
+`Haptics` s'adresse au vibreur, pas au « retour tactile » du système que les Galaxy coupent souvent. Réglage dans le jeu ; Android garde la main par ses vibrations multimédia.
 
 ## Code
 

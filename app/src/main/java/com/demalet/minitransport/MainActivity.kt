@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var back = Panel.HOME
     private var look by mutableIntStateOf(0)
 
+    private lateinit var haptic: Haptics
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
         hertz(quick)
         synth.volume = store.volume * 1.6f
         look = store.theme
+        haptic = Haptics(this, store)
         game = GameView(this, store, synth)
         game.covered = true; game.hidden = true
         // La maquette vit sous la vue de jeu ; elle n'est creee que si on la demande.
@@ -254,7 +256,7 @@ class MainActivity : ComponentActivity() {
         val spot = here.current
         Box(Modifier.size(size).onGloballyPositioned { c -> if (port && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[spot.first to s] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }
             .graphicsLayer { scaleX = k; scaleY = k }.clip(CircleShape).background(ring ?: fill).padding(if (ring != null) size * .085f else 0.dp).clip(CircleShape).background(fill)
-            .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go() }.semantics { contentDescription = name; role = Role.Button }, Alignment.Center) { Icon(s, size * .46f, tint) }
+            .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = Role.Button }, Alignment.Center) { Icon(s, size * .46f, tint) }
     }
 
     /** Ligne pleine largeur sur laquelle sont poses les arrets ; une rame y passe. */
@@ -604,7 +606,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) Text(title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else "", Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (if (g.title.length > 11) (if (wide) 13 else 17) else 20).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (g in s.state.gifts) { val name = title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else ""
+                Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = (165f / name.length).coerceIn(if (wide) 12f else 14f, 20f).sp, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) } }
         }
     }
 

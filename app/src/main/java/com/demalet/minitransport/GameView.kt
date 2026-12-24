@@ -385,7 +385,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Spawn -> spawns[e.station] = t
             is Event.NewStation -> {
                 births[e.id] = t
-                ring(e.id, t + .05f, 0, 60f); ring(e.id, t + Conductor.GRID, 0, 90f)
+                ring(e.id, t + .05f, 0, 60f); ring(e.id, t + Conductor.GRID, 0, 90f); buzzAt(t, HapticFeedbackConstants.CONFIRM)
             }
             is Event.Linked -> {
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
@@ -400,7 +400,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Pin -> Unit
             is Event.Picked -> { pinFlies += PinFly(e.shop, e.car, clock, max(t, clock + .22f)); scored = t; hit(e.shop, t, .06f) }
             is Event.NewHouse -> births[e.id] = t
-            is Event.NewShop -> { births[e.id] = t; s.shop(e.id)?.let { rings += Ring(it.body, t + .05f, townColor(it.color), 70f); rings += Ring(it.body, t + Conductor.GRID, townColor(it.color), 110f) } }
+            is Event.NewShop -> { births[e.id] = t; buzzAt(t, HapticFeedbackConstants.CONFIRM); s.shop(e.id)?.let { rings += Ring(it.body, t + .05f, townColor(it.color), 70f); rings += Ring(it.body, t + Conductor.GRID, townColor(it.color), 110f) } }
             is Event.Moored -> hit(e.pier, t, .05f)
             is Event.Aboard -> hit(e.pier, t, .03f)
             is Event.Ashore -> { hit(e.pier, t, .06f); scored = t }
@@ -415,13 +415,17 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 buzz(HapticFeedbackConstants.LONG_PRESS)
                 for (i in 0..2) { hit(e.station, t + i * Conductor.GRID, .24f); ring(e.station, t + i * Conductor.GRID, ALERT, 70f) }
             }
-            Event.DayEnd -> { dusk = now; burst(width / 2f, height * .3f, 70) }
-            Event.GiftTaken -> gifted = now
-            Event.Over -> for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) }
-            Event.Unlinked, is Event.Tap, is Event.Grab, is Event.Placed, Event.Back -> Unit
+            Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); burst(width / 2f, height * .3f, 70) }
+            Event.GiftTaken -> { gifted = now; buzz(HapticFeedbackConstants.CONFIRM) }
+            Event.Over -> { buzz(Haptics.FALL); for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }
+            Event.Unlinked, is Event.Tap, is Event.Grab, Event.Back -> buzz(HapticFeedbackConstants.CLOCK_TICK)
+            is Event.Placed -> buzz(HapticFeedbackConstants.CONFIRM)
         }
     }
-    internal fun buzz(k: Int) { if (store.haptics) performHapticFeedback(k) }
+    private val haptics = Haptics(context, store)
+    internal fun buzz(k: Int) { if (!demo) haptics.play(k) }
+    /** La vibration tombe avec le son et l'animation. */
+    private fun buzzAt(t: Float, k: Int) { if (!demo) postDelayed({ haptics.play(k) }, ((t - clock) * 1000).toLong().coerceIn(0, 1500)) }
 
     internal fun camera(s: Sim, dt: Float) {
         shownReveal += (s.scope() - shownReveal) * min(1f, dt * .8f)
@@ -1174,8 +1178,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (line == SEA) return
         if (hauls(line)) {
             // Route : bitume borde de la teinte de la ligne, axe en tirets.
-            val col = stroke.color; band(c, pts, w * 2f)
-            stroke.color = mix(roadEdge, 0xFF6E7076.toInt(), .6f).let { if (Color.alpha(col) < 255) alpha(it, Color.alpha(col) / 255f) else it }; band(c, pts, w * 1.45f)
+            val fine = if (line == TUK) .78f else 1f; val col = stroke.color; band(c, pts, w * 2f * fine)
+            stroke.color = mix(roadEdge, 0xFF6E7076.toInt(), .6f).let { if (Color.alpha(col) < 255) alpha(it, Color.alpha(col) / 255f) else it }; band(c, pts, w * 1.45f * fine)
             stroke.color = alpha(PAPER, .8f); stroke.strokeWidth = 1.6f * cam.scale; trace(pts, false)
             if (dashOf != cam.scale) dashes = null
             stroke.pathEffect = dashes ?: DashPathEffect(floatArrayOf(7f * cam.scale, 8f * cam.scale), 0f).also { dashes = it; dashOf = cam.scale }

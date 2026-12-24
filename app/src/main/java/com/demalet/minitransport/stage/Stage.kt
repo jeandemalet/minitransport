@@ -45,6 +45,8 @@ class Stage(context: Context) : SurfaceView(context) {
     private val models = HashMap<Any, Model>()
     private val pools = HashMap<Any, Pool>()
     private val fixed = HashMap<String, Pair<Node, Any>>()
+    /** Pieces construites mais vides (une ville sans fleuve n'a pas d'eau autour d'elle) : pretes quand meme. */
+    private val blank = HashMap<String, Any>()
     private val sun = engine.entityManager.create()
     private var sky: IndirectLight? = null
     private var skyOf = -1
@@ -136,6 +138,7 @@ class Stage(context: Context) : SurfaceView(context) {
         for (p in pools.values) p.used = 0; for (p in shines.values) p.used = 0
         while (true) { val d = done.poll() ?: break; if (wanted[d.name] != d.key) continue
             fixed.remove(d.name)?.let { free(it.first); drop(it.first.model!!) }
+            if (d.mesh.size == 0) blank[d.name] = d.key else blank.remove(d.name)
             if (d.mesh.size > 0) fixed[d.name] = node(upload(d.mesh), if (d.kind == 1) soil else if (d.kind == 2) wave else solid, d.cast) to d.key }
     }
     // Les grands decors se construisent a cote, pour que l'image ne s'arrete jamais ; l'ancien reste en place d'ici la.
@@ -149,8 +152,8 @@ class Stage(context: Context) : SurfaceView(context) {
         if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
         fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough) }
     }
-    fun has(name: String, key: Any) = fixed[name]?.second == key
-    fun has(name: String, test: (Any) -> Boolean) = fixed[name]?.second?.let(test) == true
+    fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
+    fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
     private var fence: Fence? = null
     private var warm = false
     /** Une image complete est sortie de la carte graphique. */

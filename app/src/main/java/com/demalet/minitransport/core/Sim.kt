@@ -882,6 +882,11 @@ class Sim(val state: GameState) {
         return null
     }
 
+    /** Dernier depart de chaque arret, par sens, pour les vehicules qui se suivent. */
+    private val gone = HashMap<Triple<Int, Int, Int>, Float>()
+    /** Intervalle entre deux departs : un peu moins que le tour partage entre les vehicules, donc jamais un frein. */
+    private fun headway(l: Line): Float { val round = (0 until l.segments).sumOf { hop(l, l.stops[it], l.stops[(it + 1) % l.stops.size]).toDouble() }.toFloat() * if (l.loop) 1f else 2f
+        return (.55f * round / max(1, state.fleet.count { it.line == l.id })).coerceIn(.4f, 3f) }
     private fun restorePath(t: Tram) {
         val l = line(t.line) ?: return
         t.path = trackBetween(l, t.from, t.to) ?: Track(listOf(station(t.from).pos, station(t.to).pos + V2(.1f, 0f)))
@@ -905,6 +910,8 @@ class Sim(val state: GameState) {
             if (exchange(t, l, s, n)) { t.timer = if (s.hub) Conductor.GRID / 2 else Conductor.GRID; return }
             // Bateau et avion ne partent pas a vide tout de suite : ils laissent une chance a qui arrive.
             if (t.idle < l.mode.pause * (if (t.riders.isEmpty() && (l.mode == Mode.AVION || l.mode == Mode.FERRY || drifts(l.id))) 2.4f else 1f)) return
+            // Petits vehicules en file : chacun laisse filer celui d'avant, sinon ils finissent les uns dans les autres.
+            if (hauls(l.id) || l.id == KITE) { val way = Triple(l.id, s.id, n); if (state.time - (gone[way] ?: -99f) in 0f..headway(l)) return; gone[way] = state.time }
             if (l.mode == Mode.AVION) events += Event.TakeOff(s.id, s.x)
             if (l.mode == Mode.FERRY || l.mode == Mode.DIRIGEABLE) events += Event.Horn(s.id, s.x)
             if (l.mode == Mode.SHINKANSEN || l.mode == Mode.MONORAIL) events += Event.Chime(s.id, s.x)
@@ -1067,7 +1074,7 @@ class Sim(val state: GameState) {
     private fun bend(from: Int, out: Int) = if (from < 0) 0f else TURN[((out - from + 8) % 8).let { min(it, 8 - it) }]
 
     /** Place d'une ligne dans un faisceau : une route est deux fois plus large qu'une voie. */
-    private fun width(line: Int): Double = if (hauls(line)) LANE * 2.15 else LANE.toDouble()
+    private fun width(line: Int): Double = if (line == TUK) LANE * 1.7 else if (hauls(line)) LANE * 2.15 else LANE.toDouble()
 
     /** Le shinkansen ne prend que des courbes amples. */
     private fun radius(line: Int) = if (line == BULLET) 110f else RADIUS
@@ -1447,7 +1454,7 @@ class Sim(val state: GameState) {
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
         /** Villes ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
-        private val RAILS = mapOf("sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
+        private val RAILS = mapOf("paris" to .9f, "londres" to 1.05f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
         private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .94f, "hongkong" to .8f,
             "v_venise" to 1.04f, "v_sete" to .96f, "v_stockholm" to 1.08f, "v_lauderdale" to .93f)
         /** Villes d'eau : marge au bord des rives, pression au premier matin, aller-retour d'un bateau. */

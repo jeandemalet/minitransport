@@ -191,6 +191,18 @@ class CoreTest {
         for (i in 0 until 2400) { b.state.stations.forEach { it.nextSpawn = 9f }; b.step(1 / 60f) }; assertTrue("livre ${b.state.delivered - n}", b.state.delivered - n >= 5)
     }
 
+    /** Taxis, tuk-tuks et cerfs-volants d'une ligne se suivent sans jamais rester colles. */
+    @Test fun smallOnesKeepApart() {
+        for ((gift, id) in listOf(Gift.TAXI to TAXI, Gift.TUKTUK to TUK, Gift.CERFVOLANT to KITE)) {
+            val s = pair(gift, 200f, 560f); s.state.stations += Station(902, Place.CROIX, 900f, 300f, 0f); val l = s.open(900, 901, id)!!; assertTrue(s.extend(l, true, 902))
+            repeat(60 * 25) { s.step(dt) }; var close = 0; var seen = 0
+            repeat(60 * 60) { s.step(dt); val run = s.state.fleet.filter { !it.stopped }
+                for (a in run) for (b in run) if (a.id < b.id && a.from == b.from && a.to == b.to) { seen++; if (abs(a.s - b.s) < 34f) close++ } }
+            println("FILE $gift paires $seen collees $close"); assertTrue("$gift : $close sur $seen", close == 0)
+            val turns = s.state.fleet.size; assertTrue(turns >= 3)
+        }
+    }
+
     /** Le vent pousse la montgolfiere : l'aller et le retour n'ont pas la meme duree, et il tourne chaque soir. */
     @Test fun windAndString() {
         val s = pair(Gift.MONTGOLFIERE, 200f, 1200f); val w = s.wind(); assertTrue(s.gust(w) > 1.6f); assertTrue(s.gust(w * -1f) < .55f); s.state.day++; assertTrue(s.wind().dist(w) > .5f)

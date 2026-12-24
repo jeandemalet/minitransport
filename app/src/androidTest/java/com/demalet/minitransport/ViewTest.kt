@@ -36,7 +36,7 @@ class ViewTest {
             android.util.Log.i("MiniVue", "pret en ${System.currentTimeMillis() - t0} ms, profondeur ${v.depth}")
             for (one in spec.split("_")) {
                 val p = one.split(","); fun f(k: Int) = p[k].toFloat()
-                ui { v.covered = false; v.yaw = f(1); v.pitch = f(2); v.zoom = f(3); v.panX = f(4); v.panY = f(5); v.sim!!.state.run { time = (kotlin.math.floor(time / com.demalet.minitransport.core.Sim.DAY) + f(6)) * com.demalet.minitransport.core.Sim.DAY } }
+                ui { v.covered = false; v.yaw = f(1); v.pitch = f(2); v.zoom = f(3); v.panX = f(4); v.panY = f(5); if (f(4) > 300f) { v.panX -= v.sim!!.land.center.x; v.panY -= v.sim!!.land.center.y }; v.sim!!.state.run { time = (kotlin.math.floor(time / com.demalet.minitransport.core.Sim.DAY) + f(6)) * com.demalet.minitransport.core.Sim.DAY } }
                 Thread.sleep(3200)
                 val shot = i.uiAutomation.takeScreenshot(); File(act.filesDir, "v_${p[0]}.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
