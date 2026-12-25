@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
     private var deal = fresh()
 
     /** Hauteur de la ligne dans chaque ville, en part d'ecran : elle monte et descend d'une ville a l'autre. */
-    private fun level(i: Int, upright: Boolean) = if (upright) floatArrayOf(.80f, .735f, .825f, .75f, .81f, .73f)[i.mod(6)] else floatArrayOf(.72f, .62f, .74f, .64f, .73f, .60f)[i.mod(6)]
+    private fun level(i: Int, upright: Boolean) = if (upright) floatArrayOf(.80f, .735f, .825f, .75f, .81f, .73f)[i.mod(6)] else floatArrayOf(.735f, .685f, .745f, .695f, .74f, .68f)[i.mod(6)]
 
     @Composable private fun Home() {
         val scope = rememberCoroutineScope()
