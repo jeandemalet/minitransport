@@ -230,7 +230,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             stage.put("bird", q.x, q.y, 95f + 4f * sin(now + i), v.yaw(), 1.1f * (1f - n), 0xFF4A4C55.toInt(), rough = .9f, ky = .15f + 1.1f * abs(sin(now * 5f + i * .7f)), make = Kit.bird)
         }
         // Feu d'artifice a chaque etoile.
-        for (i in 0..2) if (risen[i] >= 0f && now - risen[i] < 4.2f) for (w in 0..4) {
+        for (i in 0..2) if (now - risen[i] < 4.2f) for (w in 0..4) {
             val age = now - risen[i] - w * .55f; if (age < 0f || age > 1.7f) continue
             val o = V2(800f + (w * 7 % 5 - 2) * 230f, 450f + (w * 3 % 5 - 2) * 110f); val col = LINE_COLORS[(w * 2 + i) % 5]; val f = 1f - age / 1.7f
             for (j in 0 until 34) { val y = 1f - 2f * (j + .5f) / 34; val r = sqrt(1 - y * y); val h = j * 2.4f; val u = 105f * (1f - exp(-age * 3.2f)); stage.put("spark", o.x + cos(h) * r * u, o.y + sin(h) * r * u, 190f + y * u - 34f * age * age, 0f, 1.5f * f, col, 5f, make = Kit.spark) }
@@ -238,14 +238,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
 
     /** Chaque etoile gagnee lache une montgolfiere au-dessus de la ville, jusqu'a la fin de la partie. */
-    private val risen = FloatArray(3)
+    private val risen = FloatArray(3) { Float.NaN }
     private var risenOf: Sim? = null
     private fun balloons(s: Sim, n: Float) {
         val won = if (s.state.free) 0 else stars(s.state.game, s.state.city, s.state.delivered, s.state.twist); val now = g.clock
-        if (risenOf !== s) { risenOf = s; posts.fill(null); spots.fill(null); look.fill(0f); for (i in 0..2) risen[i] = if (i < won) now - 60f else -1f }
+        if (risenOf !== s) { risenOf = s; posts.fill(null); spots.fill(null); look.fill(0f); for (i in 0..2) risen[i] = if (i < won) now - 60f else Float.NaN }
         val a = g.cam.angle; val drift = V2(-sin(a), cos(a)) * (175f * tan(g.cam.tilt))
         for (i in 0 until min(3, won)) {
-            if (risen[i] < 0f) risen[i] = now
+            if (risen[i].isNaN()) risen[i] = now
             // Elle se poste au-dessus d'un coin vide, vu de la camera, et s'ecarte si la ville y pousse.
             val post = posts[i]
             if (post == null || now > look[i]) { look[i] = now + 3f + i; if (post == null || room(s, post, i) < 75f) posts[i] = (0 until 135).map { V2(100f + it % 15 * 100f, 60f + it / 15 * 97f) }.maxByOrNull { min(room(s, it, i), 140f) - it.dist(V2(800f, 450f)) * .04f } }
