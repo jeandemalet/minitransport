@@ -467,7 +467,10 @@ class MainActivity : ComponentActivity() {
         val side = if (!upright) 0 else i % 3
         Column(Modifier.fillMaxWidth().height(y - big / 2).graphicsLayer { translationX = drift() * size.width * .35f }.padding(horizontal = 22.dp).padding(bottom = if (upright) 6.dp else 0.dp),
             Arrangement.Bottom, if (side == 0) Alignment.Start else if (side == 1) Alignment.End else Alignment.CenterHorizontally) {
-            Text(c.name, fontSize = (if (!upright) 44 else if (c.name.length > 14) 38 else if (c.name.length > 10) 46 else 52).sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
+            // Le nom tient toujours sur sa ligne, quelle que soit la taille de texte du telephone.
+            val ruler = androidx.compose.ui.text.rememberTextMeasurer(); val room = with(androidx.compose.ui.platform.LocalDensity.current) { (LocalConfiguration.current.screenWidthDp.dp * (if (upright) 1f else .5f) - 48.dp).toPx() }; val plate = LocalTextStyle.current; val full = if (upright) 52f else 44f
+            val fit = remember(c.name, room) { full * minOf(1f, room / ruler.measure(c.name, plate.merge(TextStyle(fontSize = full.sp, fontFamily = Heavy)), softWrap = false, maxLines = 1).size.width) }
+            Text(c.name, fontSize = fit.sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
             // Toucher le record rejoue la partie qui l'a fait.
             Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }

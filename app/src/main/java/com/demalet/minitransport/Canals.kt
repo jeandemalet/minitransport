@@ -50,7 +50,7 @@ internal class Canals(private val g: GameView) {
     // ================================================================ la ville, de l'eau vers le ciel
     fun world(c: Canvas, s: Sim) {
         breathe(s); waters(c, s, true)
-        g.drawGrove(c, s)
+        g.drawSight(c, s); g.drawGrove(c, s)
         val fresh = g.paving(c, s)
         for (k in s.state.highways) if ((g.drag as? GameView.Drag.Way)?.old != k || !g.moved) Cell.ends(k).let { (a, b) -> vault(c, Cell.pos(a), Cell.pos(b), g.wayGrown(k)) }
         canals(c, s, fresh); ripple(c, s); held(c, s); stream(c, s); g.basinsOf(c, s)
