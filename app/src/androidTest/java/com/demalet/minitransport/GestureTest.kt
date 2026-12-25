@@ -295,7 +295,7 @@ class GestureTest {
         ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; assertEquals("tout se voit", null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
         Thread.sleep(1500); photo("phare_0.png")
         ui(act) { a -> val v = a.game; val m = v.beacon.spot(902); assertNotNull("repere", m); stroke(v, TOOL_TYPE_FINGER, listOf(m!!)); assertTrue("rien trace", v.sim!!.state.network.isEmpty()) }
-        Thread.sleep(2200); photo("phare_1.png")
+        Thread.sleep(3200); photo("phare_1.png")
         ui(act) { a -> val v = a.game; val p = V2(860f, 600f); assertTrue("la carte y va", v.cam.sx(p) in 0f..v.width.toFloat() && v.cam.sy(p) in v.top..v.height - v.dock); assertEquals(null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
         Thread.sleep(1200); var x0 = 0f; var y0 = 0f; lateinit var f: P
         ui(act) { a -> val v = a.game; x0 = v.panX; y0 = v.panY; val p = V2(560f, 340f); f = P(0, TOOL_TYPE_FINGER, v.cam.sx(p), v.cam.sy(p)); send(v, ACTION_DOWN, listOf(f))

@@ -63,9 +63,9 @@ internal class Beacon(private val g: GameView) {
         var x = cam.sx(p); var y = cam.sy(p)
         if (!cam.ahead(p)) { val t = cam.turn(p - V2(cam.cx, cam.cy)); val l = hypot(t.x, t.y).coerceAtLeast(1f); x = w / 2 + t.x / l * 9 * w; y = (high + low) / 2 + t.y / l * 9 * w }
         val out = 7 * d; if (x > -out && x < w + out && y > high - out && y < low + out) return false
-        val ox = w / 2; val oy = (max(high, 60 * d) + 56 * d + low - 30 * d) / 2; val hx = w / 2 - 31 * d; val hy = low - 30 * d - oy
+        val ox = w / 2; val oy = ((if (g.upright) high + 56 * d else 36 * d) + low - 30 * d) / 2; val hx = w / 2 - 31 * d; val hy = low - 30 * d - oy
         val dx = x - ox; val dy = y - oy; val t = min(1f, min(hx / abs(dx).coerceAtLeast(.01f), hy / abs(dy).coerceAtLeast(.01f)))
-        px = ox + dx * t; py = oy + dy * t; pa = atan2(y - py, x - px); return true
+        px = ox + dx * t; py = oy + dy * t; if (!g.upright && py < 116 * d && (px < 200 * d || px > g.button(0) - 40 * d)) py = 116 * d; pa = atan2(y - py, x - px); return true
     }
     private fun one(c: Canvas, m: Mark) {
         val d = g.dp; val r = 17 * d * m.k * (1f + if (m.alarm > 0f) .07f * g.beat() else 0f); val hot = m.alarm > .02f
