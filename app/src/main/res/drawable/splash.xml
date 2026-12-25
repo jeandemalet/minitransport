@@ -1,0 +1,25 @@
+<!-- Ouverture : la station se pose, puis ses deux lignes en partent. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:name="red" android:pathData="M25.5,69 L34.5,69 Q38.5,69 41.5,66.5 L66.5,41.5 Q69.5,39 73.5,39 L82.5,39" android:strokeColor="#C4452F" android:strokeWidth="6.6" android:strokeLineCap="round" android:trimPathStart="0.5" android:trimPathEnd="0.5" />
+            <path android:name="yellow" android:pathData="M22,54 L86,54" android:strokeColor="#E2AB3C" android:strokeWidth="6.6" android:strokeLineCap="round" android:trimPathStart="0.5" android:trimPathEnd="0.5" />
+            <group android:name="stop" android:pivotX="54" android:pivotY="54" android:scaleX="0" android:scaleY="0">
+                <path android:pathData="M54,38 A16,16 0 1 1 53.9,38 Z" android:fillColor="?attr/station" />
+                <path android:pathData="M54,42.2 A11.8,11.8 0 1 1 53.9,42.2 Z" android:fillColor="?attr/heart" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="stop"><aapt:attr name="android:animation"><set>
+        <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="300" android:interpolator="@android:interpolator/overshoot" />
+        <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="300" android:interpolator="@android:interpolator/overshoot" />
+    </set></aapt:attr></target>
+    <target android:name="yellow"><aapt:attr name="android:animation"><set>
+        <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0.5" android:valueTo="0" android:startOffset="180" android:duration="340" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0.5" android:valueTo="1" android:startOffset="180" android:duration="340" android:interpolator="@android:interpolator/fast_out_slow_in" />
+    </set></aapt:attr></target>
+    <target android:name="red"><aapt:attr name="android:animation"><set>
+        <objectAnimator android:propertyName="trimPathStart" android:valueFrom="0.5" android:valueTo="0" android:startOffset="290" android:duration="360" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0.5" android:valueTo="1" android:startOffset="290" android:duration="360" android:interpolator="@android:interpolator/fast_out_slow_in" />
+    </set></aapt:attr></target>
+</animated-vector>

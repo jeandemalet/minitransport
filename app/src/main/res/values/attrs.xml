@@ -1,0 +1,4 @@
+<resources>
+    <attr name="station" format="color" />
+    <attr name="heart" format="color" />
+</resources>

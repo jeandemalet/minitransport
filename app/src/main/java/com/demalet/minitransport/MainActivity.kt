@@ -92,11 +92,27 @@ class MainActivity : ComponentActivity() {
     private val floor3 by lazy { android.widget.FrameLayout(this) }
     private var panel by mutableStateOf(Panel.HOME)
     private var back = Panel.HOME
+    /** La ville de l'accueil est construite : l'ouverture peut s'effacer. */
+    private var landed = false
     private var look by mutableIntStateOf(0)
 
     private lateinit var haptic: Haptics
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // L'ouverture se referme sur sa station : l'accueil apparait par les bords, puis la station s'efface.
+        splashScreen.setOnExitAnimationListener { v ->
+            val r = kotlin.math.hypot(v.width / 2f, v.height / 2f); val icon = v.iconView; val stop = (icon?.width ?: 0) * 16f / 108
+            fun gone() { runCatching { v.remove() } }
+            fun shut() { if (!v.isAttachedToWindow || r <= 0f) gone() else android.view.ViewAnimationUtils.createCircularReveal(v, v.width / 2, v.height / 2, r, stop).apply {
+                duration = 420; interpolator = android.view.animation.PathInterpolator(.5f, 0f, .2f, 1f)
+                addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) {
+                    v.animate().scaleX(0f).scaleY(0f).setDuration(160).setInterpolator(android.view.animation.AnticipateInterpolator()).withEndAction { gone() } } })
+            }.start() }
+            // La premiere ville est prete ; ou bien elle tarde, et l'on n'attend pas plus d'une seconde.
+            val since = android.os.SystemClock.uptimeMillis()
+            fun wait() { if (landed || android.os.SystemClock.uptimeMillis() - since > 1000) v.postDelayed(::shut, 60) else v.postOnAnimation(::wait) }
+            wait()
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // 120 images par seconde quand l'ecran le permet.
@@ -131,6 +147,8 @@ class MainActivity : ComponentActivity() {
             val night = if (look == 0) isSystemInDarkTheme() else look == 2
             if (dark != night) dark = night
             SideEffect { game.dark = night }
+            // La prochaine ouverture prend le theme choisi, meme s'il n'est pas celui du telephone.
+            LaunchedEffect(look) { splashScreen.setSplashScreenTheme(when (look) { 1 -> R.style.Theme_Mini_Sun; 2 -> R.style.Theme_Mini_Moon; else -> R.style.Theme_Mini }) }
             MaterialTheme(colorScheme = if (night) darkColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)
                 else lightColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)) {
                 ProvideTextStyle(TextStyle(fontFamily = Lexend, color = Ink, fontSize = 15.sp)) {
@@ -321,7 +339,7 @@ class MainActivity : ComponentActivity() {
         fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
         // Celle qu'on regarde d'abord, seule ; puis les voisines, a cote, au-dessus et au-dessous.
         LaunchedEffect(Unit) { snapshotFlow { pager.targetPage to kotlin.math.round(mode.targetValue).toInt().coerceIn(0, Game.entries.lastIndex) }.collectLatest { (i, k) ->
-            town(Game.entries[k], i, draw).join()
+            town(Game.entries[k], i, draw).join(); landed = true
             for (j in listOf(i + 1, i - 1)) if (j in CITIES.indices) town(Game.entries[k], j, draw).join()
             for (g in Game.entries) town(g, i, draw).join()
         } }

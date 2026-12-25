@@ -1,6 +1,20 @@
-<resources>
-    <style name="Theme.Mini" parent="android:Theme.Material.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Mini" parent="Theme.Mini.Sun" />
+    <!-- Les deux ouvertures, pour suivre aussi le theme choisi dans les reglages. -->
+    <style name="Theme.Mini.Sun" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#F3EFE5</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowSplashScreenBackground">#F3EFE5</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash</item>
+        <item name="android:windowSplashScreenAnimationDuration">650</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
+        <item name="station">#2B2B30</item>
+        <item name="heart">#F8F4EA</item>
+    </style>
+    <style name="Theme.Mini.Moon" parent="Theme.Mini.Sun">
+        <item name="android:windowBackground">#23262D</item>
+        <item name="android:windowSplashScreenBackground">#23262D</item>
+        <item name="station">#F8F4EA</item>
+        <item name="heart">#23262D</item>
     </style>
 </resources>

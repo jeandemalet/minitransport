@@ -1,6 +1,3 @@
 <resources>
-    <style name="Theme.Mini" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#23262D</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
-    </style>
+    <style name="Theme.Mini" parent="Theme.Mini.Moon" />
 </resources>
