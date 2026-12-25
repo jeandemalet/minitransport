@@ -69,6 +69,12 @@ val LINE_COLORS = intArrayOf(
     0xFFB5654A.toInt(), 0xFF5B7F95.toInt(), 0xFF9B5A63.toInt(), 0xFF6F7F4A.toInt(), 0xFF7A6C8F.toInt(),
     0xFF5A5FA0.toInt(), 0xFFA8527A.toInt(), 0xFFC77F3A.toInt(),
     0xFF4F5B66.toInt(), 0xFFA8457A.toInt(), 0xFF8F4A3A.toInt(), 0xFFC4552F.toInt(), 0xFFB23A6B.toInt(), 0xFF2F7F6B.toInt())
+private val POSTER = LINE_COLORS.copyOf(7)
+/** Les sept teintes de tous les jours, ecartees en clarte : elles restent distinctes pour un oeil daltonien, de quelque sorte que ce soit. */
+private val APART = intArrayOf(0xFF8E3031.toInt(), 0xFF4176A4.toInt(), 0xFFEBCA46.toInt(), 0xFF63285F.toInt(), 0xFF6ACBC9.toInt(), 0xFFB78C7D.toInt(), 0xFF837E1F.toInt())
+/** Feuillages et collines gardent leur vert dans les deux palettes. */
+val LEAF = POSTER[4]; val MOSS = POSTER[6]
+fun paint(apart: Boolean) { (if (apart) APART else POSTER).copyInto(LINE_COLORS) }
 
 @Serializable
 class Station(

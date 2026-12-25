@@ -80,7 +80,9 @@ private fun lexend(w: Int) = FontFamily(Font(R.font.lexend, FontWeight(w), varia
 private val Lexend = lexend(600)
 private val Heavy = lexend(850)
 /** Couleurs des menus : celles des lignes, en aplat. */
-private fun hue(i: Int) = Color(LINE_COLORS[i])
+private fun hue(i: Int) = apart.let { Color(LINE_COLORS[i]) }
+/** Teintes ecartees : lu par chaque aplat, pour que tout se repeigne d'un coup. */
+private var apart by mutableStateOf(false)
 
 private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER, DAILY }
 
@@ -125,7 +127,7 @@ class MainActivity : ComponentActivity() {
         fun hertz(k: Float) { if (window.attributes.preferredRefreshRate != k) window.attributes = window.attributes.apply { preferredRefreshRate = k } }
         hertz(quick)
         synth.volume = store.volume * 1.6f
-        look = store.theme
+        look = store.theme; apart = store.apart; paint(apart)
         haptic = Haptics(this, store)
         game = GameView(this, store, synth)
         game.covered = true; game.hidden = true
@@ -496,20 +498,20 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f), won: Color = hue(2)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) won else off) }
 
     /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
-    @Composable private fun UpdateButton(always: Boolean = false) {
+    @Composable private fun UpdateButton(always: Boolean = false, size: Dp = 56.dp) {
         val (a, b) = if (always) Cream to hue(3) else hue(0) to Cream
         val u = updater.state.collectAsState().value
         when (u) {
-            is Update.Available -> Stop(Sign.UPDATE, "Installer la version ${u.m.version}", 56.dp, a, b) { save(); updater.install() }
+            is Update.Available -> Stop(Sign.UPDATE, "Installer la version ${u.m.version}", size, a, b) { save(); updater.install() }
             is Update.Downloading -> Box(Modifier.semantics { contentDescription = "Téléchargement" }, Alignment.Center) {
-                CircularProgressIndicator({ u.part }, Modifier.size(56.dp), color = a, strokeWidth = 7.dp, trackColor = a.copy(alpha = .3f))
+                CircularProgressIndicator({ u.part }, Modifier.size(size), color = a, strokeWidth = 7.dp, trackColor = a.copy(alpha = .3f))
                 Text("${(u.part * 100).toInt()}", fontSize = 16.sp, fontFamily = Heavy, color = if (always) Cream else Ink)
             }
-            Update.Installing -> CircularProgressIndicator(Modifier.size(56.dp), color = a, strokeWidth = 7.dp)
-            Update.Checking -> if (always) CircularProgressIndicator(Modifier.size(56.dp), color = a, strokeWidth = 7.dp)
-            Update.UpToDate -> if (always) Stop(Sign.CHECK, "À jour, vérifier encore", 56.dp, a, b) { updater.check(true) }
-            is Update.Failed -> if (always || u.m != null) Stop(Sign.AGAIN, "Réessayer la mise à jour", 56.dp, a, b) { save(); updater.install() }
-            else -> if (always) Stop(Sign.AGAIN, "Chercher une mise à jour", 56.dp, a, b) { updater.check(true) }
+            Update.Installing -> CircularProgressIndicator(Modifier.size(size), color = a, strokeWidth = 7.dp)
+            Update.Checking -> if (always) CircularProgressIndicator(Modifier.size(size), color = a, strokeWidth = 7.dp)
+            Update.UpToDate -> if (always) Stop(Sign.CHECK, "À jour, vérifier encore", size, a, b) { updater.check(true) }
+            is Update.Failed -> if (always || u.m != null) Stop(Sign.AGAIN, "Réessayer la mise à jour", size, a, b) { save(); updater.install() }
+            else -> if (always) Stop(Sign.AGAIN, "Chercher une mise à jour", size, a, b) { updater.check(true) }
         }
     }
 
@@ -541,7 +543,7 @@ class MainActivity : ComponentActivity() {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         val dot = if (wide) 46.dp else 56.dp
         @Composable fun Onoff(s: Sign, name: String, on: Boolean, note: Int, go: () -> Unit) = Stop(s, name, dot, if (on) Cream else bg, if (on) bg else Cream, Cream, note, go = go)
-        Box(Modifier.widthIn(max = 400.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
+        Box(Modifier.widthIn(max = if (wide) 470.dp else 400.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
             Canvas(Modifier.matchParentSize()) { val x = dot.toPx() / 2; drawLine(Cream, Offset(x, 28.dp.toPx()), Offset(x, size.height - 28.dp.toPx()), 12.dp.toPx()) }
             Column(verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 18.dp)) {
                 val line = Modifier.fillMaxWidth()
@@ -568,10 +570,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }) { for (i in 0 until 10) { val x = size.width * (i + .5f) / 10; val h = size.height * (.22f + .05f * i) / 2 * 1.5f; drawLine(Cream.copy(alpha = if (volume * 10 > i + .01f) 1f else .3f), Offset(x, size.height / 2 - h), Offset(x, size.height / 2 + h), 8.dp.toPx(), StrokeCap.Round) } }
                 }
-                Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Onoff(Sign.BUZZ, "Vibrations", haptics, 67) { haptics = !haptics; store.haptics = haptics }; Text("Vibrations", fontSize = 19.sp, color = Cream) }
-                Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Onoff(Sign.PEN, "S Pen seul", penOnly, 69) { penOnly = !penOnly; store.penOnly = penOnly }; Text("S Pen seul", fontSize = 19.sp, color = Cream) }
+                @Composable fun buzz() { Onoff(Sign.BUZZ, "Vibrations", haptics, 67) { haptics = !haptics; store.haptics = haptics }; Text("Vibrations", fontSize = 19.sp, color = Cream) }
+                @Composable fun pen() { Onoff(Sign.PEN, "S Pen seul", penOnly, 69) { penOnly = !penOnly; store.penOnly = penOnly }; Text("S Pen seul", fontSize = 19.sp, color = Cream, maxLines = 1) }
+                // Telephone couche : les deux tiennent sur un rang.
+                if (wide) Row(line, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { buzz(); Spacer(Modifier.width(6.dp)); pen() }
+                else { Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { buzz() }; Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { pen() } }
+                Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Onoff(Sign.EYE, "Teintes contrastées", apart, 71) { store.apart = !apart; paint(!apart); apart = !apart }; Text("Teintes contrastées", fontSize = 19.sp, color = Cream) }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
-                    UpdateButton(true)
+                    UpdateButton(true, dot)
                     val u by updater.state.collectAsState()
                     Text((u as? Update.Failed)?.why ?: BuildConfig.VERSION_NAME, fontSize = 19.sp, color = Cream)
                 }
@@ -732,7 +738,7 @@ class MainActivity : ComponentActivity() {
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
             // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.
             val expert = remember { (fresh == null && !s.state.free && !s.state.hard && s.state.daily == 0 && !store.expertSeen && store.expert(s.state.game, s.state.city)).also { if (it) store.expertSeen = true } }
-            @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
+            @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().padding(bottom = if (wide) 4.dp else 14.dp).background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
             if (fresh != null) band(face(fresh), if (fresh == Game.ROAD) "Routes" else "Canaux") else if (expert) band(Sign.FLAME, "Expert")
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }

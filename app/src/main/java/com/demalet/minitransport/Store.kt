@@ -15,6 +15,8 @@ class Store(context: Context) {
     var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) = p.edit().putBoolean("haptics", v).apply()
     /** Le doigt deplace la carte, seul le S Pen trace. */
     var penOnly: Boolean get() = p.getBoolean("penOnly", false); set(v) = p.edit().putBoolean("penOnly", v).apply()
+    /** Teintes ecartees, pour les yeux daltoniens. */
+    var apart: Boolean get() = p.getBoolean("apart", false); set(v) = p.edit().putBoolean("apart", v).apply()
     var lessons: Int get() = p.getInt("lessons", 0); set(v) = p.edit().putInt("lessons", v).apply()
 
     /** Moyens de transport deja apprivoises, un bit chacun. */

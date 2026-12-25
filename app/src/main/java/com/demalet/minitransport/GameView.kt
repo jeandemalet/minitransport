@@ -840,7 +840,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             for ((i, t) in grove.withIndex()) { val p = t.first
                 rooted[i] = !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
         }
-        val leaf = mix(ground, LINE_COLORS[4], .42f); val u = cam.scale; val film = poster
+        val leaf = mix(ground, LEAF, .42f); val u = cam.scale; val film = poster
         for ((i, t) in grove.withIndex()) { val (p, r) = t; val a = x(p); val b = y(p); val m = r * u
             // Rien ne pousse sous le nom, le compte et les boutons.
             val bare = if (film != null) film.bare(b, m) else if (demo) if (upright) b > cam.h * .53f else a < cam.w * .42f
@@ -855,7 +855,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Collines : la chaussee passe dessous, entre deux voutes. */
     internal fun drawHills(c: Canvas, s: Sim) {
         if (s.land.hills.isEmpty()) return
-        val body = mix(ground, LINE_COLORS[6], .5f)
+        val body = mix(ground, MOSS, .5f)
         for (h in s.land.hills) {
             val m = V2(h.map { it.x }.average().toFloat(), h.map { it.y }.average().toFloat())
             c.save(); c.translate(5f * cam.scale, 7f * cam.scale); fill.color = alpha(INK, .14f); c.drawPath(trace(h, true), fill); c.restore()

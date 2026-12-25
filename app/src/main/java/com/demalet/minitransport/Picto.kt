@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -179,6 +179,8 @@ object Picto {
             // Reglages et etats.
             Sign.SOUND -> { poly(-10f, -3.5f, -6f, -3.5f, 0f, -8.5f, 0f, 8.5f, -6f, 3.5f, -10f, 3.5f); c.drawArc(-4f, -4.5f, 5f, 4.5f, -45f, 90f, false, line); c.drawArc(-7f, -9f, 10f, 9f, -45f, 90f, false, line) }
             Sign.BUZZ -> { box(-4.5f, -9f, 4.5f, 9f, 2f); box(-2.3f, -6.4f, 2.3f, 4.4f, .6f); for (k in intArrayOf(-1, 1)) { c.drawLine(k * 7.6f, -4f, k * 7.6f, 4f, line); c.drawLine(k * 10.8f, -2f, k * 10.8f, 2f, line) } }
+            // Oeil : une amande, l'iris, un reflet.
+            Sign.EYE -> { p.moveTo(-12f, 0f); p.quadTo(-6f, -8.4f, 0f, -8.4f); p.quadTo(6f, -8.4f, 12f, 0f); p.quadTo(6f, 8.4f, 0f, 8.4f); p.quadTo(-6f, 8.4f, -12f, 0f); p.close(); dot(0f, 0f, 5.4f); dot(0f, 0f, 2.6f) }
             Sign.PEN -> { c.rotate(45f); poly(-2.6f, -10f, 2.6f, -10f, 2.6f, 4f, 0f, 10f, -2.6f, 4f); box(-2.6f, -7.4f, 2.6f, -5.8f, 0f) }
             Sign.AUTO -> { c.drawCircle(0f, 0f, 8.6f, line); p.addArc(-8.6f, -8.6f, 8.6f, 8.6f, 90f, 180f) }
             Sign.SUN -> { dot(0f, 0f, 4.6f); for (i in 0..7) { val a = i * PI.toFloat() / 4; c.drawLine(cos(a) * 7.8f, sin(a) * 7.8f, cos(a) * 10.2f, sin(a) * 10.2f, line) } }
