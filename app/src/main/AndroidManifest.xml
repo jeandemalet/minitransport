@@ -5,7 +5,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/sauvegarde"
         android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
         android:label="Mini Transport"

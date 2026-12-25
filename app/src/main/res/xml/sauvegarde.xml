@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Records, reglages et parties suivent le joueur d'un telephone a l'autre ; rien d'autre ne part. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="mini.xml" />
+        <include domain="file" path="parties/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="mini.xml" />
+        <include domain="file" path="parties/" />
+    </device-transfer>
+</data-extraction-rules>

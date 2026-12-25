@@ -190,7 +190,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         updater.check(false)
+        if (b == null) from(intent)
     }
+    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); from(i) }
+    /** Raccourci de l'icone : droit a la partie laissee, ou au defi du jour. */
+    private fun from(i: android.content.Intent?) { when (i?.getStringExtra(Shortcuts.GO)) {
+        Shortcuts.DAILY -> { save(); show(Panel.DAILY) }
+        Shortcuts.RESUME -> { save(); val g = store.game; store.last(g)?.let { store.load(g, it, store.hard(g, it)) }?.let(::play) } } }
 
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
@@ -209,7 +215,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         updater.paused()
         sound.stop()
-        save()
+        save(); Shortcuts.refresh(this, store)
         if (panel == Panel.NONE) show(Panel.PAUSE)
     }
     private fun save() { game.sim?.state?.takeIf { it.phase != Phase.OVER }?.let { store.save(it); store.record(it) } }
