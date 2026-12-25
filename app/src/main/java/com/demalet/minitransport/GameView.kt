@@ -590,7 +590,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         for (r in s.land.rivers) { stroke.color = water; band(c, r.open, r.width) }
         if (s.state.road) { drawTown(c, s); return }
         // Ponts : l'eau s'ecarte de part et d'autre de la voie.
-        drawSight(c, s)
         stroke.strokeCap = Paint.Cap.BUTT
         stroke.color = ground
         drawWater(c, s)
@@ -670,7 +669,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     private var laidAt = -1
     internal fun drawTown(c: Canvas, s: Sim) {
-        drawSight(c, s); drawGrove(c, s)
+        drawGrove(c, s)
         blush.halo(c, s); c.save(); habits.open(c, s); streets.draw(c, s); c.restore(); habits.over(c, s); blush.ground(c)
         drawHills(c, s); habits.climb(c, s)
         drawHomes(c, s)
@@ -841,49 +840,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var groveOf = -1L
     private val rooted = BooleanArray(150)
     private val leafy = FloatArray(150)
-    /** Le monument de la ville, pale comme sur les plans des visiteurs : pose sur le sol, sous le reseau, et plus pale encore si une station s'y installe. */
-    private var sight: V2? = null; private var sightOf = 0L; private var sightKey = -1; private var sightIn = 0f; private var sightTo = 1f; private var sightBig = 1f
-    private var gilt = 0f; private var gilded = false; private var giltAt = 0f
-    private val stamp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); private val spot = RectF()
-    internal fun drawSight(c: Canvas, s: Sim) {
-        if (mute) return
-        val m = Shade.of(s.city.id, poster != null) ?: return; val film = poster
-        // En vitrine et sur l'affiche, le cadre est fixe : le monument se range dedans. En partie, il attend au bord, la ou la ville n'arrive que tard.
-        val of = s.state.layout * 31 + s.city.id.hashCode() + if (upright) 1 else 2
-        if (sightOf != of) { sightOf = of; sightKey = -1; groveKey = -1; sightIn = 0f; giltAt = 0f; sight = settleSight(s, m) }
-        val p = sight ?: return; val n = s.state.stations.size + s.state.houses.size + s.state.shops.size
-        if (n != sightKey) { sightKey = n; sightTo = if (nodes(s).any { crowds(it, p, m, sightBig, 10f) }) .4f else 1f }
-        sightIn = if (film != null) sightTo else sightIn + (sightTo - sightIn) * min(1f, frame * 3f); if (sightIn < .01f) return
-        val u = cam.scale * sightBig * (if (film == null && !demo) (.9f + .1f * min(1f, sightIn / sightTo)) * (if (rank == 3) 1f + .3f * bounce(clock - medal - 2.2f) else 1f) else 1f); val a = x(p); val b = y(p)
-        spot.set(a - m.w * u / 2, b - m.h * u / 2, a + m.w * u / 2, b + m.h * u / 2)
-        if (spot.right < 0 || spot.left > cam.w || spot.bottom < 0 || spot.top > cam.h) return
-        // La troisieme etoile dore le monument : dans la partie, sur l'affiche, puis a l'accueil, tant que le record tient.
-        if (film != null || clock >= giltAt) { giltAt = clock + .5f; val t = s.state.twist; val top = goals(s.state.game, s.state.city, t).last()
-            gilded = if (film != null) film.replay.score >= top else if (demo) store.best(s.state.city, s.state.game) >= top else !s.state.free && s.state.delivered >= top && (rank < 3 || clock - medal > 2.2f) }
-        val goal = if (gilded) 1f else 0f; gilt = if (film != null || clock - opened < .1f) goal else gilt + (goal - gilt) * min(1f, frame * 2.5f)
-        stamp.color = alpha(mix(ink, LINE_COLORS[2], gilt), lerp(if (demo) .15f else .11f, if (demo) .85f else .5f, gilt) * sightIn); c.drawBitmap(m.pic, null, spot, stamp)
-    }
-    private fun nodes(s: Sim) = s.state.stations.map { it.pos } + s.state.houses.map { it.pos } + s.state.shops.map { it.body }
-    /** Ce point mord-il sur l'image, telephone debout ou couche ? */
-    private fun crowds(q: V2, p: V2, m: Shade, k: Float, more: Float): Boolean { val d = q - p; val (across, along) = if (upright) d.y to d.x else d.x to d.y; return abs(across) < m.w * k / 2 + more && abs(along) < m.h * k / 2 + more }
-    private fun settleSight(s: Sim, m: Shade): V2? {
-        val all = if (demo) nodes(s) + s.state.network.flatMap { l -> l.tracks.flatMap { it.samples(18f) } } + s.state.roads.flatMap { val (a, b) = Cell.ends(it); listOf(Cell.pos(a), Cell.pos(b)) } else emptyList(); val film = poster; val wet = com.demalet.minitransport.stage.Landmarks.wet(s.city.id); val steps = listOf(-1f, -.5f, 0f, .5f, 1f)
-        for (k in if (demo) floatArrayOf(2f, 1.7f, 1.45f, 1.2f, 1f, .8f) else floatArrayOf(1.25f, 1f, .75f)) {
-            var best: V2? = null; var least = 1e9f; val w = m.w * k / 2; val h = m.h * k / 2
-            fun at(p: V2, i: Float, j: Float) = if (upright) p + V2(j * h, -i * w) else p + V2(i * w, j * h)
-            for (gx in 2..62) for (gy in 2..34) { val p = V2(gx * 25f, gy * 25f)
-                if (all.any { crowds(it, p, m, k, 22f) }) continue
-                if (steps.any { i -> steps.any { j -> at(p, i, j).let { q -> q.x !in 6f..WORLD_W - 6f || q.y !in 6f..WORLD_H - 6f || (if (wet) !s.land.water(q, 0f) else s.land.water(q, 6f)) || s.land.hill(q, 8f) } } }) continue
-                if (demo) { val a = x(p); val b = y(p); val r = h * cam.scale; val e = w * cam.scale
-                    if (a - e < 8 * dp || a + e > cam.w - 8 * dp || b - r < (if (film != null) 0f else 128 * dp) || film?.bare(b, r) == true || film == null && (if (upright) b + r > cam.h * .56f else a - e < cam.w * .42f || b + r > cam.h * .56f)) continue }
-                // Loin du trace en vitrine ; en partie, sur un cote de l'ecran, a mi-hauteur : ni sous le compte, ni sous la reserve.
-                val near = all.minOfOrNull { it.dist(p) } ?: 200f; val u = abs(p.x - 800f) / 800f; val v = abs(p.y - 450f) / 450f; val side = if (upright) v else u; val rise = if (upright) u else v
-                val z = if (demo) abs(near - 150f) else abs(side - .7f) * 400f + max(0f, rise - .35f) * 600f + rise * 40f
-                if (z < least) { least = z; best = p } }
-            if (best != null) { sightBig = k; return best }
-        }
-        return null
-    }
     internal fun drawGrove(c: Canvas, s: Sim) {
         val fresh = groveOf != s.state.layout
         if (fresh) { groveOf = s.state.layout; groveKey = -1; val r = kotlin.random.Random(s.state.layout); grove = List(150) { V2(r.nextFloat() * WORLD_W, r.nextFloat() * WORLD_H) to 7f + r.nextFloat() * 8f } }
@@ -891,7 +847,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (key != groveKey) {
             groveKey = key
             for ((i, t) in grove.withIndex()) { val p = t.first
-                rooted[i] = !(sight?.let { o -> Shade.of(s.city.id)?.let { crowds(p, o, it, sightBig, 9f) } } ?: false) && !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
+                rooted[i] = !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
         }
         val leaf = mix(ground, LEAF, .42f); val u = cam.scale; val film = poster
         for ((i, t) in grove.withIndex()) { val (p, r) = t; val a = x(p); val b = y(p); val m = r * u
