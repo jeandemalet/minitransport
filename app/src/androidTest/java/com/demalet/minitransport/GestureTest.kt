@@ -347,6 +347,41 @@ class GestureTest {
     }
     private fun it(l: List<Int>, ok: (Int) -> Boolean) = l.all(ok)
 
+    /** Partie libre : la palette s'ouvre, on glisse, on pose a la chaine, on gomme ; refermee, les gestes d'avant reviennent. */
+    @Test fun atelier() = scene { act ->
+        for (game in listOf(Game.RAIL, Game.ROAD, Game.PORT)) {
+            ui(act) { a -> a.game.start(Sim.of(game, if (game == Game.PORT) "v_venise" else "paris", 5, free = true).apply { state.nextStation = 1e9f; state.nextHouse = 1e9f }) }
+            Thread.sleep(4000)
+            fun knob(v: GameView) = v.button(4) to 92 * v.dp
+            ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; stroke(v, TOOL_TYPE_FINGER, listOf(knob(v))); assertTrue("ouverte", v.atelier.open) }
+            Thread.sleep(7000)
+            ui(act) { a ->
+                val v = a.game; val s = v.sim!!; val g = s.state; val m = s.mason; val dp = v.dp; val k = knob(v); val rail = game == Game.RAIL; val cols = if (rail) 4 else 5
+                fun spot(i: Int) = k.first - 44 * dp * (cols - i % cols) to k.second + 44 * dp * (i / cols)
+                val rubber = k.first - 44 * dp * (cols + 1) to k.second + 22 * dp
+                fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+                fun low(p: V2) = at(p).let { it.first to it.second + 30 * dp }
+                fun seen(p: V2) = at(p).let { (x, y) -> x in 40 * dp..v.width - 40 * dp && y > 90 * dp && y < v.height - v.dock - 40 * dp && (x < v.width - 350 * dp || y > 200 * dp) }
+                fun place(ok: (V2) -> Boolean) = (0 until 4000).map { V2(100f + it % 80 * 18f, 90f + it / 80 * 16f) }.filter { seen(it) }.sortedBy { it.dist(s.land.center) }.first { p -> ok(p) && ok(p + V2(9f, 9f)) && ok(p - V2(9f, 9f)) }
+                fun count() = g.stations.size + g.houses.size + g.shops.size
+                if (rail) {
+                    val p = place { m.plot(it) != null }; var n = count(); stroke(v, TOOL_TYPE_FINGER, listOf(spot(1), low(p))); assertEquals("glissee", n + 1, count()); assertEquals(Place.CARRE, g.stations.last().kind); assertTrue(g.stations.last().pos.dist(p) < 90f); assertTrue("la ville attend", g.craft)
+                    stroke(v, TOOL_TYPE_FINGER, listOf(spot(5))); assertEquals("choisie", Place.ETOILE, v.atelier.armed?.place); val q = place { m.plot(it) != null }; n = count(); stroke(v, TOOL_TYPE_FINGER, listOf(at(q))); assertEquals("a la chaine", n + 1, count())
+                    val star = g.stations.last(); assertEquals(Place.ETOILE, star.kind); val (a0, b0) = g.stations; s.open(a0.id, star.id)!!.let { l -> assertTrue(s.extend(l, true, b0.id)) }
+                    stroke(v, TOOL_TYPE_STYLUS, listOf(rubber, at(star.pos))); assertTrue("gommee", star !in g.stations); assertEquals("la ligne se referme", listOf(a0.id, b0.id), g.network.single().stops); assertTrue(g.fleet.all { it.from != star.id && it.to != star.id })
+                } else {
+                    val p = place { m.lot(1, it) != null }; var n = g.shops.size; stroke(v, TOOL_TYPE_FINGER, listOf(spot(1), low(p))); assertEquals("immeuble", n + 1, g.shops.size); val b = g.shops.last(); assertEquals(1, b.color)
+                    stroke(v, TOOL_TYPE_FINGER, listOf(spot(6))); n = g.houses.size; repeat(2) { val q = place { m.yard(it) != null }; stroke(v, TOOL_TYPE_FINGER, listOf(at(q))) }; assertEquals("deux maisons", n + 2, g.houses.size); val h = g.houses.last()
+                    stroke(v, TOOL_TYPE_FINGER, listOf(rubber)); assertTrue(v.atelier.armed!!.erase); stroke(v, TOOL_TYPE_FINGER, listOf(at(b.body))); assertTrue("immeuble gomme", b !in g.shops); stroke(v, TOOL_TYPE_FINGER, listOf(at(h.pos))); assertTrue("maison gommee", h !in g.houses); assertTrue(g.cars.none { it.home == h.id })
+                }
+                stroke(v, TOOL_TYPE_FINGER, listOf(k)); assertFalse("refermee", v.atelier.open); assertNull(v.atelier.armed); val n = count(); s.events.clear()
+                if (rail) { val (x, y) = g.stations.filter { z -> seen(z.pos) && g.network.none { z.id in it.stops } }.let { it[0] to (it.getOrNull(1) ?: g.stations[0]) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(x.pos), at(y.pos))); assertEquals("une ligne de plus", 2, g.network.size) }
+                assertEquals(n, count()); repeat(1200) { s.step(1 / 60f) }; assertEquals("rien ne pousse", n, count()); v.speed = 1
+            }
+            Thread.sleep(500)
+        }
+    }
+
     /** Telepherique : la croix de la legende, le cable lache dans le vide, le cable repose ailleurs. */
     @Test fun cable() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.day = 9; state.time = Sim.DAY * 9.2f }) }
