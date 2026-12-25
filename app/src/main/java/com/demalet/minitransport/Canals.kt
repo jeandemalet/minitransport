@@ -23,7 +23,7 @@ internal class Canals(private val g: GameView) {
     fun crowd(k: Int) = g.mix(g.townColor(k), INK, .2f * (1f - g.night))
 
     val shore = Shore()
-    fun start() { shore.reset(); look = -1; hops.clear(); glows.clear(); shells.clear(); joined.clear(); met = null; told = -9f; ice.fill(0f); mud = 0f; moodOf = -1; ripples = emptyList(); rippleOf = null; born.clear(); zone = 0f; zoneOf = -1; bestKey = -1 }
+    fun start() { shore.reset(); look = -1; hops.clear(); glows.clear(); shells.clear(); joined.clear(); met = null; told = -9f; ice.fill(0f); mud = 0f; moodOf = -1; beds = emptyList(); dry.rewind(); ripples = emptyList(); rippleOf = null; born.clear(); zone = 0f; zoneOf = -1; bestKey = -1 }
     private val born = HashMap<Int, Float>()
     fun pop(id: Int, t: Float): Float {
         val b = g.births[id] ?: born.getOrPut(id) { if (g.clock - g.opened < .1f) -9f else g.clock }
@@ -149,7 +149,13 @@ internal class Canals(private val g: GameView) {
     }
     /** Avance du gel ou des nenuphars en chaque carreau, et de la vase partout a la fois. */
     val ice = FloatArray(4096); var mud = 0f; private set
-    private var moodOf = -1; private val dry = Path()
+    private var moodOf = -1; private val dry = Path(); private var beds = emptyList<Pair<V2, V2>>()
+    /** Bancs de vase de la maree en cours, gardes tant que ni les canaux ni la maree ne changent. */
+    fun bank(s: Sim): List<Pair<V2, V2>> {
+        val key = s.net.version * 31 + s.currents!!.mood
+        if (key != moodOf && s.currents!!.low) { moodOf = key; beds = s.state.roads.mapNotNull { k -> val (a, b) = Cell.ends(k); silt(s, a, b) }; dry.rewind(); for ((x, y) in beds) { dry.moveTo(x.x, x.y); dry.lineTo(y.x, y.y) } }
+        return beds
+    }
     /** Maisons que l'eau longe deja : la suivante sursaute quand un canal la rejoint. */
     private val joined = HashSet<Int>()
     fun breathe(s: Sim) {
@@ -168,7 +174,7 @@ internal class Canals(private val g: GameView) {
             o }
     }
     /** Part d'un troncon mort que la vase prend : ni le bras d'eau ou il debouche, ni le canal qui court. */
-    fun silt(s: Sim, a: Int, b: Int): Pair<V2, V2>? {
+    private fun silt(s: Sim, a: Int, b: Int): Pair<V2, V2>? {
         if (s.currents!!.runs(a, b) != 0) return null
         val p = Cell.pos(a); val q = Cell.pos(b); val x = s.currents!!.still(a); val y = s.currents!!.still(b)
         val l = (0..12).map { it / 12f }.filter { t -> val m = p + (q - p) * t; !s.land.water(m, 9f) && (x || m.dist(p) > 20f) && (y || m.dist(q) > 20f) }
@@ -179,8 +185,7 @@ internal class Canals(private val g: GameView) {
         val q = s.currents!!
         when (q.kind) {
             Water.MAREE -> if (mud > .01f) {
-                val key = s.net.version * 31 + q.mood
-                if (key != moodOf && q.low) { moodOf = key; dry.rewind(); for (k in s.state.roads) { val (a, b) = Cell.ends(k); silt(s, a, b)?.let { (x, y) -> dry.moveTo(x.x, x.y); dry.lineTo(y.x, y.y) } } }
+                bank(s)
                 stroke.strokeCap = Paint.Cap.ROUND; stroke.color = g.alpha(mudColor(), min(1f, mud * 3f)); stroke.strokeWidth = 23f; g.world(c) { c.drawPath(dry, stroke) }
                 stroke.color = sea; stroke.strokeWidth = lerp(23f, 6f, mud); g.world(c) { c.drawPath(dry, stroke) }
             }
