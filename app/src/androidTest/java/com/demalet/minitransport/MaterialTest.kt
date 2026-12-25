@@ -69,8 +69,15 @@ class MaterialTest {
                 float steep = 1.0 - getWorldGeometricNormalVector().y;
                 // Au desert, la roche est de gres rouge, en bancs superposes.
                 vec3 stone = mix(vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), t * vec3(1.02, 0.7, 0.52) * (0.9 + 0.14 * smoothstep(-0.4, 0.4, sin(p.y * 26.0 + 2.0 * wide))), arid);
-                c = mix(c, stone, smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * (0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0))));
-                c = mix(c, vec3(2.0, 2.05, 2.15) * lum, (1.0 - arid) * smoothstep(2.2, 2.9, p.y + 0.5 * wide - steep));
+                // Montagne : la roche se ravine et se strate, la neige tient sur les replats et laisse nus les a-pics.
+                float peak = smoothstep(0.9, 1.9, p.y); float near3 = 1.0 - smoothstep(0.03, 0.12, px);
+                float crag = noise(p.xz * 1.6 + p.y * 0.7) * 0.5 + noise(p.xz * 3.9 - p.y * 1.7) * 0.32 + mix(0.5, noise(p.xz * 11.0 + p.y * 4.0), near3) * 0.18;
+                float gully = abs(2.0 * noise(p.xz * 2.6 + vec2(0.0, p.y * 0.35)) - 1.0);
+                stone *= mix(1.0, (0.56 + 0.62 * crag) * (0.8 + 0.2 * smoothstep(0.0, 0.3, gully)) * (0.94 + 0.08 * sin(p.y * 7.5 + 5.0 * crag)), peak);
+                c = mix(c, stone, max(smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * mix(0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0)), 1.0, peak), (1.0 - arid) * smoothstep(1.5, 2.1, p.y + 0.8 * (crag - 0.5))));
+                float hold = 1.0 - smoothstep(0.27, 0.37, steep + 0.42 * (crag - 0.5) - 0.035 * (p.y - 2.6));
+                vec3 snow = vec3(2.0, 2.05, 2.15) * lum * mix(vec3(0.84, 0.9, 0.98), vec3(1.0), smoothstep(0.05, 0.4, gully) * 0.6 + 0.4 * smoothstep(0.35, 0.6, crag));
+                c = mix(c, snow, (1.0 - arid) * smoothstep(2.0, 2.8, p.y + 0.9 * (crag - 0.4) - steep) * hold);
                 material.baseColor = vec4(c * shade(p.xz), 1.0); material.roughness = materialParams.rough; material.metallic = 0.0; material.reflectance = 0.35;
             }""")
         }

@@ -208,8 +208,10 @@ class MainActivity : ComponentActivity() {
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
 
+    private var rival by mutableStateOf<Rival?>(null)
     private fun play(state: GameState) {
-        game.start(Sim(state)); deal = fresh()
+        val s = Sim(state); game.start(s); deal = fresh(); rival = null
+        studio.launch { val r = store.rival(state); runOnUiThread { if (game.sim === s) { s.rival = r; rival = s.rival } } }
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
     }
 
@@ -628,7 +630,11 @@ class MainActivity : ComponentActivity() {
         val big = if (wide) 100.dp else 136.dp
         // Aplat vert ; les choix sont deux grands arrets.
         Stage {
-            Huge("Jour ${s.state.day + 1}", if (wide) 40 else 54)
+            // Face au record, soir contre soir.
+            @Composable fun race() { rival?.takeIf { s.state.day > 0 }?.let { r -> val d = s.state.delivered - r.at(s.state.day); val c = if (d >= 0) hue(2) else Cream
+                Row(Modifier.enter(entrance(synth.latency)), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Icon(Sign.CROWN, if (wide) 24.dp else 28.dp, c)
+                    Text(if (s.crowned) "Record battu" else if (d > 0) "$d d'avance" else if (d < 0) "${-d} de retard" else "À égalité", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = c) } } }
+            if (wide) Row(verticalAlignment = Alignment.CenterVertically) { Huge("Jour ${s.state.day + 1}", 40); race() } else { Huge("Jour ${s.state.day + 1}", 54); race() }
             Spacer(Modifier.height(if (wide) 4.dp else 14.dp))
             val new = s.state.novelty; val water = s.currents?.kind?.takeIf { s.state.day == 1 }?.let { Triple(sign(it), it.title, it.boon) } ?: s.manners?.kind?.takeIf { s.state.day == 1 }?.let { Triple(sign(it), it.title, it.boon) }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -668,7 +674,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             // Les deux noms ont la meme taille : celle que permet le plus long.
-            val names = s.state.gifts.map { g -> title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else "" }; val fit = (165f / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).sp
+            val names = s.state.gifts.map { g -> title(g) + if (g == Gift.ROUTE) " +${if (s.state.canal) Sim.CANALS else Sim.ROADS}" else if (g == Gift.PONTON) " ×2" else if (g == Gift.FEU) "x ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).sp
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (name in names)
                 Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
@@ -846,7 +852,7 @@ class MainActivity : ComponentActivity() {
             // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.
             val expert = remember { (fresh == null && !s.state.free && !s.state.hard && s.state.daily == 0 && !store.expertSeen && store.expert(s.state.game, s.state.city)).also { if (it) store.expertSeen = true } }
             @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().padding(bottom = if (wide) 4.dp else 14.dp).background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
-            if (fresh != null) band(face(fresh), if (fresh == Game.ROAD) "Routes" else "Canaux") else if (expert) band(Sign.FLAME, "Expert")
+            if (fresh != null) band(face(fresh), if (fresh == Game.ROAD) "Routes" else "Canaux") else if (expert) band(Sign.FLAME, "Expert") else if (s.crowned) band(Sign.CROWN, "Record")
             // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
             val past = remember { store.past(s.state) }
             @Composable fun chance() { if (past != null) {

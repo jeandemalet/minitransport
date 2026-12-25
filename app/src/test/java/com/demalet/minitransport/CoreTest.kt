@@ -166,6 +166,17 @@ class CoreTest {
         }
     }
 
+    /** Le record : son allure soir apres soir, et la couronne quand il tombe, une seule fois. */
+    @Test fun recordFalls() {
+        val old = play("paris", 3, true); val r = Rival(old.state)
+        assertEquals(old.state.delivered, r.total); assertEquals(0, r.at(0)); assertEquals(r.total, r.at(old.state.day + 5))
+        for (d in 1..old.state.day) assertTrue("jour $d", r.at(d) >= r.at(d - 1))
+        val s = Sim("paris", 4); s.rival = r; s.state.delivered = r.total - 1; s.events.clear()
+        s.arrived(); assertFalse(s.crowned); s.arrived(); s.arrived()
+        assertTrue(s.crowned); assertEquals(1, s.events.count { it is Event.Record })
+        // Une partie reprise au-dela du record ne le refete pas.
+        val again = Sim(s.state); again.rival = r; assertTrue(again.crowned); again.events.clear(); again.arrived(); assertEquals(0, again.events.count { it is Event.Record })
+    }
     /** En pause, la carte ne rougit que la ou ca coince : jamais partout, et presque toujours quand la partie se perd. */
     @Test fun strainShowsTheBottleneck() {
         for (g in Game.entries) {

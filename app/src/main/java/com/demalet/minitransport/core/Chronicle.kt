@@ -14,6 +14,15 @@ class Page(
     val fly: List<Int> = emptyList(), val fell: List<Int> = emptyList(),
 )
 
+/** Compte de voyageurs a un instant de la partie, lu dans son carnet. */
+fun GameState.tally(t: Float): Int { val a = book.lastOrNull { it.t <= t }; val b = book.firstOrNull { it.t > t }
+    val (t0, n0) = a?.let { it.t to it.n } ?: (0f to 0); val (t1, n1) = b?.let { it.t to it.n } ?: (time to delivered)
+    return if (t >= time) delivered else n0 + ((n1 - n0) * ((t - t0) / (t1 - t0).coerceAtLeast(.1f)).coerceIn(0f, 1f)).toInt() }
+/** La meilleure partie finie de cette ville : l'allure a battre, soir apres soir. */
+class Rival(top: GameState) { val total = top.delivered; private val days = IntArray(top.day + 2) { top.tally(it * Sim.DAY) }
+    /** Son compte au soir du jour d. */
+    fun at(d: Int) = days.getOrElse(d) { total } }
+
 /** Le carnet d'une partie : assez pour revoir la ville pousser, pas davantage. */
 class Chronicle(private val g: GameState) {
     private var net: List<List<Int>> = emptyList(); private val works = HashSet<Int>(); private val ways = HashSet<Int>()
@@ -48,9 +57,7 @@ class Replay(private val end: GameState) {
     val sim: Sim
     /** Instant montre de la partie, et compte de voyageurs a cet instant. */
     var time = 0f; private set
-    val score: Int get() { val a = book.lastOrNull { it.t <= time }; val b = book.firstOrNull { it.t > time }
-        val (t0, n0) = a?.let { it.t to it.n } ?: (0f to 0); val (t1, n1) = b?.let { it.t to it.n } ?: (end.time to end.delivered)
-        return if (time >= end.time) end.delivered else n0 + ((n1 - n0) * ((time - t0) / (t1 - t0).coerceAtLeast(.1f)).coerceIn(0f, 1f)).toInt() }
+    val score get() = end.tally(time)
     val day get() = (time / Sim.DAY).toInt().coerceAtMost(end.day)
     val done get() = time >= end.time
     private val book = end.book.sortedBy { it.t }

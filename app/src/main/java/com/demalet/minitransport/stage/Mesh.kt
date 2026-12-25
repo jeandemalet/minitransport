@@ -29,6 +29,13 @@ class Mesh {
         idx[size++] = a; if (s >= 0) { idx[size++] = b; idx[size++] = d } else { idx[size++] = d; idx[size++] = b }
     }
     fun quad(a: Int, b: Int, d: Int, e: Int) { tri(a, b, d); tri(a, d, e) }
+    /** Face d'un sol : tournee vers le ciel, meme dans une paroi ou les normales des sommets s'y trompent. */
+    private fun turf(a: Int, b: Int, d: Int) {
+        val ny = (v[b * 3 + 2] - v[a * 3 + 2]) * (v[d * 3] - v[a * 3]) - (v[b * 3] - v[a * 3]) * (v[d * 3 + 2] - v[a * 3 + 2])
+        if (size + 3 > idx.size) idx = idx.copyOf(idx.size * 2)
+        idx[size++] = a; if (ny >= 0) { idx[size++] = b; idx[size++] = d } else { idx[size++] = d; idx[size++] = b }
+    }
+    fun ground(a: Int, b: Int, d: Int, e: Int) { turf(a, b, d); turf(a, d, e) }
 
     /** Facette plane : ses normales sont les siennes. */
     fun face(col: Int, vararg p: Float) {

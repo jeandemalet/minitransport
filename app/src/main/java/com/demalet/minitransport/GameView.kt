@@ -437,6 +437,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
             is Event.Medal -> { medal = now; rank = e.rank; burst(width / 2f, height * .3f, 90); buzz(HapticFeedbackConstants.LONG_PRESS) }
             is Event.Feat -> if (e.won) { honor = now; if (!demo) store.honor(s.state.game, s.state.city); burst(width / 2f, height * .3f, 110); buzz(HapticFeedbackConstants.LONG_PRESS) } else { flunk = now; buzz(HapticFeedbackConstants.REJECT) }
+            is Event.Record -> { crown = now; burst(width / 2f, height * .3f, 100); buzz(HapticFeedbackConstants.LONG_PRESS) }
             is Event.Milestone -> { burst(side + 80 * dp, 44 * dp, 46); party = now; buzz(HapticFeedbackConstants.CONFIRM) }
             is Event.Bell -> Unit
             is Event.Pin -> Unit
@@ -1821,6 +1822,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             Picto.badge(c, f, x0, py, z, if (won) LINE_COLORS[2] else mix(ground, if (slip) ALERT else ink, if (slip) 1f else .2f - .1f * dull), if (won) INK else if (slip) PAPER else mix(ground, ink, 1f - .75f * dull))
             if (!won && dull < 1f) { stroke.color = alpha(ink, 1f - dull); stroke.strokeWidth = 1.6f * dp; c.drawArc(x0 - z * .59f, py - z * .59f, x0 + z * .59f, py + z * .59f, -90f, 360f * (shownScore / s.featGoal.toFloat()).coerceIn(0f, 1f), false, stroke) }
         }
+        // Le record approche : sa couronne se remplit au bout de la rangee, et passe au jaune quand il tombe.
+        s.rival?.let { v -> val near = shownScore / v.total.toFloat(); if (near < .75f) return@let; val (px, py) = starAt(crownSlot(s)); val x0 = px + 3 * dp; val won = s.crowned; val r = 15 * dp * (1f + if (won && crown > 0f) .5f * bounce(clock - crown - 2.2f) else 0f)
+            val k = if (won && clock - crown < 2.2f) 0f else if (won) 1f else ((near - .75f) / .25f).coerceIn(0f, 1f)
+            Picto.draw(c, Sign.CROWN, x0, py, r, alpha(ink, .17f * ease(.75f, .77f, near)))
+            if (k > 0f) { c.save(); c.clipRect(x0 - r, py + r * .4f - r * .85f * k, x0 + r, py + r); Picto.draw(c, Sign.CROWN, x0, py, r, if (won) LINE_COLORS[2] else ink); c.restore() } }
         // Trois etoiles a gagner ; la prochaine se remplit.
         if (!g.free) goals(g.game, g.city, g.twist).forEachIndexed { i, goal ->
             val (px, py) = starAt(i); val was = if (i == 0) 0 else goals(g.game, g.city, g.twist)[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
@@ -2030,15 +2036,19 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val r = lerp(136 * dp * spring(t / .5f), 19 * dp, go); fill.color = ground; c.drawCircle(p.x, p.y, r * .56f, fill); Picto.badge(c, f, p.x, p.y, r, LINE_COLORS[2], INK)
         val e = ease(.3f, .6f, t) - ease(1.4f, 1.7f, t); if (e > 0f) { text.typeface = heavy; text.textAlign = Paint.Align.CENTER; text.textSize = 24 * dp; text.color = alpha(ink, e); c.drawText(f.title, a.x, a.y + 104 * dp + 12 * dp * (1f - e), text) }
     }
-    /** Etoile gagnee : elle surgit au milieu de l'ecran, tourne, puis file se ranger sous le compteur. */
-    internal fun drawMedal(c: Canvas) {
-        val t = clock - medal; if (t !in 0f..2.4f) return
-        val go = ease(1.5f, 2.2f, t); val a = V2(width / 2f, height * .3f); val (bx, by) = starAt(rank - 1)
-        val p = a + (V2(bx, by) - a) * go; val r = lerp(150 * dp * spring(t / .5f), 15 * dp, go)
+    /** Instant ou le record est tombe. */
+    private var crown = -9f
+    private fun crownSlot(s: Sim) = 3 + (if (s.state.hard) 1 else 0) + (if (s.feat != null && s.featOpen) 1 else 0)
+    /** Etoile gagnee : elle surgit au milieu de l'ecran, tourne, puis file se ranger sous le compteur. Une couronne pour le record. */
+    internal fun drawMedal(c: Canvas) { prize(c, Sign.STAR, clock - medal, rank - 1, 0f); sim?.let { prize(c, Sign.CROWN, clock - crown, crownSlot(it), 3 * dp) } }
+    private fun prize(c: Canvas, sign: Sign, t: Float, slot: Int, dx: Float) {
+        if (t !in 0f..2.4f) return
+        val go = ease(1.5f, 2.2f, t); val a = V2(width / 2f, height * .3f); val (bx, by) = starAt(slot)
+        val p = a + (V2(bx + dx, by) - a) * go; val r = lerp((if (sign == Sign.STAR) 150 else 112) * dp * spring(t / .5f), 15 * dp, go)
         val halo = ((t - .1f) / .7f).coerceIn(0f, 1f)
         if (halo < 1f) { stroke.color = alpha(LINE_COLORS[2], 1f - halo); stroke.strokeWidth = 10 * dp * (1f - halo); c.drawCircle(a.x, a.y, (60 + 120 * halo) * dp, stroke) }
         c.save(); c.translate(p.x, p.y); c.rotate(-40f * (1f - ease(0f, .6f, t)) + 360f * go)
-        Picto.draw(c, Sign.STAR, 0f, 0f, r * 1.18f, ground); Picto.draw(c, Sign.STAR, 0f, 0f, r, LINE_COLORS[2]); c.restore()
+        Picto.draw(c, sign, 0f, 0f, r * 1.18f, ground); Picto.draw(c, sign, 0f, 0f, r, LINE_COLORS[2]); c.restore()
     }
     internal fun starAt(i: Int) = side + (57 + 19 * i) * dp to (if (sim!!.state.let { it.game == Game.RAIL && it.planes < FLIGHTS.size }) 86 else 69) * dp
     internal fun burst(x: Float, y: Float, n: Int) {

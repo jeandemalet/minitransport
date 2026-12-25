@@ -265,6 +265,8 @@ class Conductor(private val synth: Synth) {
             is Event.Unlocked -> for (i in 0..5) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID)
             // Etoile : arpege qui monte d'autant plus haut que le rang, puis l'accord tenu.
             is Event.Medal -> { for (i in 0..3 + e.rank) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .14f, delay = (4 + e.rank) * GRID) }
+            // Record : le verre monte a deux voix, puis l'accord s'ouvre.
+            is Event.Record -> { for (i in 0..5) { synth.play(Timbre.VERRE, tone(i + 3), .08f, delay = i * GRID); if (i % 2 == 0) synth.play(Timbre.CORDE, tone(i), .1f, delay = i * GRID) }; for (i in 0..3) synth.play(Timbre.CORDE, tone(1 + 2 * i), .12f, delay = 6 * GRID) }
             // Exploit : les cordes montent par quintes, puis le verre repond. Perdu : deux notes qui descendent.
             is Event.Feat -> if (e.won) { for (i in 0..4) synth.play(Timbre.CORDE, tone(3 * i), .16f, delay = i * GRID); for (i in 0..3) synth.play(Timbre.VERRE, tone(8 + 2 * i), .085f, delay = (5 + i) * GRID) } else for (i in 0..1) synth.play(Timbre.CORDE, tone(1 - i), .09f, delay = i * GRID)
             is Event.Milestone -> for (i in 0..3) synth.play(Timbre.CORDE, tone(2 * i), .1f, delay = i * GRID)

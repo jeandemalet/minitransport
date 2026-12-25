@@ -34,7 +34,9 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
     fun shore(at: V2, range: Float = 140f): Float {
         val o = outside(at); val p = warp(at)
         // Au loin, un fleuve s'elargit : la grille y est grossiere, et un filet d'eau s'y briserait en flaques.
-        val d = main(p, range, 62f * smooth((o - 260f) / 900f)); return if (d < -50f && o > 130f) max(d, islet(p)) else d
+        // La ou les meandres resserrent le pays, il s'elargit d'autant.
+        val far = smooth((o - 260f) / 900f); val tight = if (far == 0f) 1f else { val a = warp(at + V2(12f, 0f)) - p; val b = warp(at + V2(0f, 12f)) - p; max(1f, max(a.len, b.len) / 12f) }
+        val d = main(p, range, 62f * far * tight); return if (d < -50f && o > 130f) max(d, islet(p)) else d
     }
     private fun main(p: V2, range: Float, wide: Float): Float {
         var d = 1e9f
@@ -108,7 +110,17 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
     }
     private fun bank(d: Float, w: Float) = if (d <= EDGE) -26f * smooth((9f - d) / 22f) else if (d >= w) 0f else SEA * (1f - (d - EDGE) / (w - EDGE)).pow(1.7f)
     /** Sol nu en un point quelconque : couteux, pour les constructions lointaines. */
-    fun height(p: V2): Float { val d = shore(p, 290f); return roll(p, d) + hill(p) + peak(p, d) + bank(d, beach(p, d)) }
+    fun height(p: V2): Float { val d = shore(p, 290f); return seam(p, d) { roll(p, d) + hill(p) + peak(p, d) + bank(d, beach(p, d)) } }
+    /** Grille de l'horizon, une maille tous les cent metres, calculee une fois : la nappe lointaine, et ce qu'on y pose. */
+    private val broad by lazy { val a = FloatArray(BX * BZ); rows(BZ) { j -> for (i in 0 until BX) { val p = V2(-5300f + i * 100f, -5250f + j * 100f); if (inner(p) < 320f) { val d = shore(p, 290f); a[j * BX + i] = roll(p, d) + hill(p) + peak(p, d) + bank(d, beach(p, d)) } } }; a }
+    private fun wide(p: V2): Float { val u = ((p.x + 5300f) / 100f).coerceIn(0f, BX - 1.001f); val v = ((p.y + 5250f) / 100f).coerceIn(0f, BZ - 1.001f); val i = u.toInt(); val j = v.toInt(); val k = j * BX + i
+        return lerp(lerp(broad[k], broad[k + 1], u - i), lerp(broad[k + BX], broad[k + BX + 1], u - i), v - j) }
+    /** Distance au bord de la nappe moyenne, positive dedans. */
+    private fun inner(p: V2) = minOf(p.x + 1300f, 2900f - p.x, p.y + 1250f, 2150f - p.y)
+    /** Pres de son bord, la nappe moyenne epouse la nappe lointaine, bien plus grossiere : sans cela, un jour s'ouvre entre les deux dans les montagnes. */
+    private inline fun seam(p: V2, d: Float, own: () -> Float): Float { val e = 1f - smooth(inner(p) / 220f); if (e <= 0f) return own()
+        // Les rives gardent leur dessin tant que l'ecart tient sous la jupe des nappes.
+        val b = wide(p); if (e >= 1f && d >= 120f) return b; val a = own(); return lerp(a, b, e * max(smooth((d - 30f) / 90f), smooth((abs(a - b) - 14f) / 20f) * smooth((d - 4f) / 22f))) }
 
     // ---------------------------------------------------------------- grille du centre, calculee une fois
     private val nx = ((X1 - X0) / G).toInt(); private val nz = ((Z1 - Z0) / G).toInt()
@@ -134,10 +146,10 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
             val same = g == G && x0 == X0 && z0 == Z0; val still = BooleanArray(total) { true }
             rows(h + 1) { j -> for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue; px[k] = x0 + i * g; pz[k] = z0 + j * g; d[k] = if (same) near[k] else shore(V2(px[k], pz[k]), 290f) } }
             // Les sommets proches de la rive se posent dessus : le bord de l'eau est une courbe nette, pas un escalier.
-            for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f || (g > 50f && d[k] < EDGE - g * .1f)) continue
+            for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f || (g > 50f && d[k] < EDGE - g * .1f) || gap(i - 1, j - 1) || gap(i, j - 1) || gap(i - 1, j) || gap(i, j)) continue
                 val gx = d[k + 1] - d[k - 1]; val gz = d[k + w + 1] - d[k - w - 1]; val l = hypot(gx, gz); if (l < g * .6f) continue
                 val m = (EDGE - d[k]).coerceIn(-g * .48f, g * .48f); px[k] += gx / l * m; pz[k] += gz / l * m; still[k] = false }
-            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (ramps.isEmpty() || it == 0f) it else terrace(it, p, ramps) }.let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } }
+            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (ramps.isEmpty() || it == 0f) it else terrace(it, p, ramps) }.let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = if (same) roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) else seam(p, d[k]) { roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } } }
         }
         val land: Mesh.() -> Unit get() = shape(y)
         /** Le meme terrain, creuse le long des canaux ; les sommets voisins se rangent sous le quai, et l'herbe le longe d'un trait net. */
@@ -162,7 +174,7 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
                 at[k] = vertex(px[k], y[k], pz[k], ax * 1.7f, 1f, az * 1.7f, (q(v) shl 16) or (q(wood) shl 8) or q(beach)) }
             for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val k = j * (w + 1) + i
                 // Diagonale choisie le long de la rive.
-                if (abs(d[k] - d[k + w + 2]) < abs(d[k + 1] - d[k + w + 1])) quad(at[k], at[k + 1], at[k + w + 2], at[k + w + 1]) else quad(at[k + 1], at[k + w + 2], at[k + w + 1], at[k]) }
+                if (abs(d[k] - d[k + w + 2]) < abs(d[k + 1] - d[k + w + 1])) ground(at[k], at[k + 1], at[k + w + 2], at[k + w + 1]) else ground(at[k + 1], at[k + w + 2], at[k + w + 1], at[k]) }
             // Jupe : aucun jour entre deux nappes.
             fun skirt(k: Int, m: Int) { val c = 0x808000; quad(vertex(px[k], y[k], pz[k], 0f, 1f, 0f, c), vertex(px[m], y[m], pz[m], 0f, 1f, 0f, c), vertex(px[m], y[m] - 40f, pz[m], 0f, 1f, 0f, c), vertex(px[k], y[k] - 40f, pz[k], 0f, 1f, 0f, c)) }
             for (i in 0 until w) for (j in intArrayOf(0, h)) skirt(j * (w + 1) + i, j * (w + 1) + i + 1)
@@ -183,6 +195,7 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
 
     companion object {
         const val X0 = -500f; const val X1 = 2100f; const val Z0 = -450f; const val Z1 = 1350f; const val G = 10f
+        private const val BX = 123; private const val BZ = 115
         /** Niveau de l'eau, et distance ou le sol le croise. */
         const val SEA = -6.5f; const val EDGE = 1.83f
         fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3 - 2 * t) }

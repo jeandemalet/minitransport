@@ -105,6 +105,8 @@ class Store(context: Context) {
     fun has(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard)).exists()
     fun top(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard) + TOP))
     fun hasTop(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard) + TOP).exists()
+    /** La partie a battre : la meilleure deja finie dans cette ville, ou ce jour de defi. */
+    fun rival(s: GameState) = if (s.free) null else (if (s.daily > 0) top(Daily.of(s.daily)) else top(s.game, s.city, s.hard))?.let(::Rival)
     /** Derniere ville jouee de ce jeu. */
     fun last(g: Game): String? = p.getString("last_${g.name}", null)
 

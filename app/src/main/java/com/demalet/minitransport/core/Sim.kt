@@ -64,6 +64,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (f.broken(this)) { state.blot += dt; if (featLost && featOpen) events += Event.Feat(false) }
         else if (state.delivered >= featGoal) { state.feat = true; events += Event.Feat(true) }
     }
+    /** La partie a battre, s'il y en a une, et si c'est deja fait. */
+    var rival: Rival? = null; set(v) { field = v?.takeIf { it.total >= 40 && !state.free }; crowned = field != null && state.delivered > field!!.total }
+    var crowned = false; private set
     /** Ce que la carte montre en pause : ou ca coince. */
     val strain = Strain(this)
     internal fun dice() = rng
@@ -811,6 +814,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         state.delivered++
         val star = if (state.free) -1 else goals(state.game, state.city, state.twist).indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
+        else if (!crowned && state.delivered > (rival?.total ?: Int.MAX_VALUE)) { crowned = true; events += Event.Record }
         else if (state.delivered % 50 == 0) events += Event.Milestone(state.delivered)
         // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier.
         if (state.game == Game.RAIL && state.delivered >= state.nextPlane && (state.airports < AIRPORTS || state.planes < FLIGHTS.size)) {

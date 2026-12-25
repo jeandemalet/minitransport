@@ -228,6 +228,8 @@ sealed interface Event {
     data class Unlocked(val gift: Gift) : Event
     /** Cap de voyageurs franchi, et cloche d'un tram qu'on touche. */
     data class Milestone(val n: Int) : Event
+    /** Le record de la ville vient de tomber. */
+    data object Record : Event
     data class Bell(val x: Float) : Event
     /** Quartiers : une demande apparait, une voiture l'emporte, un batiment sort de terre. */
     data class Pin(val shop: Int, val x: Float) : Event
