@@ -39,6 +39,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Dessin des rues (`core/Streets.kt`, une seule géométrie pour le plan, `Pavement.kt`, et la maquette) : largeur constante, un virage entre deux rues, un congé par angle au carrefour, une allée plus étroite par maison.
 - Autoroute : tendue entre deux points ; elle contourne maisons et bâtiments (`core/Flyover.kt`), se refuse si aucun passage n'existe, et rien ne se construit dessous. Ses bouts se reprennent. Rond-point et feu tricolore se posent sur un carrefour.
 - Une route mène toujours à un bâtiment : deux maisons ne se relient pas entre elles seules (`Sim.idle`).
+- Un caractère par ville dès le deuxième jour (`TRAITS`, `core/Traits.kt`), sauf Paris où l'on apprend : ponts levants (Londres, Saint-Pétersbourg), rues en pente (Lyon, San Francisco), neige (Genève, Montréal), mousson (Bangkok), caravane (Le Caire), taxis (New York, Hong Kong), vélos (Bordeaux, Berlin), fête (Budapest, Las Vegas), heure de pointe (Osaka, Tokyo), vaches (Jaipur), chats (Istanbul). `Habits` les dessine en plan, `Customs` et `stage/Folk` en maquette.
 - Villes de montagne (`PEAKS`, `Maps.kt`) : des crêtes barrent la carte, davantage de tunnels sont donnés.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
 

@@ -548,6 +548,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun buried(s: Sim, p: V2) = s.land.hill(p) && gates.none { m -> val v = p - m.m; v.x * m.dir.x + v.y * m.dir.y < m.d && abs(v.x * m.dir.y - v.y * m.dir.x) < 20f }
     /** Carrefour ou bout de rue pose a plat : ses rues partent toutes a la meme hauteur. */
     private fun level(s: Sim, up: Slopes, o: V2): Boolean { val c = Cell.of(o); if (Cell.pos(c).dist(o) > 1f) return false; val y = up.y(o); return s.net.around(c).all { abs(up.y(o + (Cell.pos(it) - o).unit() * 14f) - y) < .25f } }
+    /** Rues du moment, coupees aux ponts leves. */
+    private var parts = emptyList<List<V2>>() to emptyList<List<V2>>(); private var partFor: Any? = null; private var partAt = -1
     private fun town(s: Sim, n: Float) {
         val q = s.state; val v = s.net.version
         val asphalt = g.mix(0xFF8B8C90.toInt(), 0xFF7E818C.toInt(), n); val edge = g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)
@@ -566,7 +568,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             m.ribbon(p, wide, thick, col, side, ends = false) { val f = (it / step).coerceIn(0f, p.size - 1f); val i = min(f.toInt(), p.size - 2); y + lerp(h[i], h[i + 1], f - i) }
             for (o in listOf(w.first(), w.last())) if (level(s, up, o)) m.disc(o, wide / 2, y + up.y(o), thick, col, side)
         }
-        val plan = streets(s); val key = listOf(v, planFor, gaps.map { it.mid }); val lines = plan.lines.flatMap(::parted); val drives = plan.drives.flatMap(::parted)
+        val plan = streets(s); val key = listOf(v, planFor, gaps.map { it.mid }); if (key != partFor || planAt != partAt) { partFor = key; partAt = planAt; parts = plan.lines.flatMap(::parted) to plan.drives.flatMap(::parted) }; val (lines, drives) = parts
         // Conges : a plat ils se posent d'un bloc, dans une vraie pente l'angle reste vif.
         fun gores(m: Mesh, e: Float, y: Float, thick: Float) { for (q in plan.gores) { val z = q.at(e).take(3).map { up.y(it) }; if (z.max() - z.min() < .5f) q.shape(e)?.let { m.extrude(it, y + z.max() - thick, y + z.max(), 0f, Kit.tone(1f)) } } }
         fix("kerb", key, edge) { for (w in lines) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f); for (w in drives) lay(this, w, 20f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.48f); gores(this, 2.5f, 1.49f, 3f) }
@@ -599,7 +601,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (c in s.net.nodes) { val o = Cell.pos(c); if (s.net.around(c).size == 2) continue; val y = up.deck(o); if (y > .05f && level(s, up, o)) lathe(o.x, o.y, listOf(17f to min(-9f, up.foot(o, y)), 17f to y + .9f, 0f to y + .9f), 18) { Kit.STONE } }
         }
         val gates = mouths(s)
-        fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }
+        if (gates.isNotEmpty()) fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }
         for (k in q.highways) {
             if ((g.drag as? GameView.Drag.Way)?.old == k && g.moved) continue
             val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k)

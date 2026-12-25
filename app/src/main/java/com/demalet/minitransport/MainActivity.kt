@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity() {
     private fun Modifier.anchor(f: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit) = then(Modifier.onPlaced(f))
 
     // ================================================================ elements
-    @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink) = Canvas(Modifier.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
+    @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink, m: Modifier = Modifier) = Canvas(m.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
 
     /** Arret : le bouton de tous les menus. Un disque franc sur sa ligne, qui s'enfonce et sonne. */
     @Composable private fun Stop(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, port: Boolean = true, go: () -> Unit) {
@@ -481,7 +481,9 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
                 else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
-                    if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) } }
+                    if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
+                    // Ce que cette ville a de particulier.
+                    own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.semantics { contentDescription = n }) } }
             }
         }
         val plain = if (night) Paper else Cream
@@ -501,6 +503,8 @@ class MainActivity : ComponentActivity() {
             if (game != Game.PORT) to(game.ordinal + 1, Alignment.BottomCenter)
         }
     }
+    /** Ce qui n'appartient qu'a cette ville dans ce jeu. */
+    private fun own(g: Game, id: String): Pair<Sign, String>? = when (g) { Game.RAIL -> SPECIAL[id]?.let { sign(it) to it.title }; Game.ROAD -> TRAITS[id]?.let { sign(it) to it.title }; Game.PORT -> WATERS[id]?.let { sign(it) to it.title } }
     private val names = listOf("Vers les rails", "Vers les routes", "Vers les canaux")
     private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.GONDOLA }
     /** Trois etoiles, pleines quand elles sont gagnees. */
@@ -535,7 +539,13 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(Sign.FLAME, 34.dp, hue(2)); Text("Expert", fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text("Ce qui est tracé ne se retire plus", Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
         }
-        Spacer(Modifier.height(if (game.sim?.state?.let { it.twist != null || it.hard } != true) 36.dp else 20.dp))
+        // Le caractere de la ville, pour qui l'a oublie.
+        val trait = game.sim?.let { s -> s.currents?.kind?.takeIf { s.state.day >= 1 }?.let { Triple(sign(it), it.title, it.boon) } ?: s.manners?.takeIf { it.awake }?.kind?.let { Triple(sign(it), it.title, it.boon) } }
+        if (trait != null) {
+            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(trait.first, 34.dp, hue(2)); Text(trait.second, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
+            Text(trait.third, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
+        }
+        Spacer(Modifier.height(if (trait == null && game.sim?.state?.let { it.twist != null || it.hard } != true) 36.dp else 20.dp))
         Rail(Cream, Dark, 128.dp) {
             Stop(Sign.HOME, "Villes", tint = hue(1), note = 57) { save(); show(Panel.HOME) }
             Stop(Sign.PLAY, "Continuer", 124.dp, tint = hue(1), note = 69) { show(Panel.NONE) }

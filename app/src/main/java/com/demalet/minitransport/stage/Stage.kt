@@ -195,18 +195,18 @@ class Stage(context: Context) : SurfaceView(context) {
     }
     /** Grande piece unique, refaite seulement quand key change : terrain, voies, routes, foret. */
     fun fix(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, cast: Boolean = true, light: Boolean = false, make: Mesh.() -> Unit) {
-        val old = fixed[name]
+        val old = fixed[name]; if (old == null && blank[name] == key) return
         val n = if (old == null || old.second != key) {
             old?.let { free(it.first); drop(it.first.model!!) }
             val g = Mesh().also { it.lift = lift }.apply(make)
-            if (g.size == 0) { fixed.remove(name); return }
+            if (g.size == 0) { fixed.remove(name); blank[name] = key; return }
             node(upload(g), if (light) clear else solid, cast && !light).also { fixed[name] = it to key }
         } else old.first
         // Lumiere posee au sol : glow est sa force.
         if (light) { n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), glow); if (!n.shown) { n.shown = true; scene.addEntity(n.entity) } }
         else dress(n, tint, glow, rough)
     }
-    fun unfix(name: String) { wanted.remove(name); fixed.remove(name)?.let { free(it.first); drop(it.first.model!!) } }
+    fun unfix(name: String) { wanted.remove(name); blank.remove(name); fixed.remove(name)?.let { free(it.first); drop(it.first.model!!) } }
     /** Tout ce qui n'a pas ete reaffirme cette image, et dont le nom commence ainsi, disparait. */
     fun keep(prefix: String, names: Set<String>) { for (k in fixed.keys.filter { it.startsWith(prefix) && it !in names }) unfix(k) }
 
