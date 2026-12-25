@@ -30,6 +30,10 @@ class Store(context: Context) {
     fun expert(g: Game, city: String) = stars(g, city, best(city, g)) >= 2
     fun hard(g: Game, city: String) = expert(g, city) && p.getBoolean("expert_${g.name}_$city", false)
     fun hard(g: Game, city: String, on: Boolean) = p.edit().putBoolean("expert_${g.name}_$city", on).apply()
+    /** Exploit d'une ville : annonce des la premiere etoile, et l'insigne une fois gagne. */
+    fun badge(g: Game, city: String) = p.getBoolean("badge_${g.name}_$city", false)
+    fun honor(g: Game, city: String) = p.edit().putBoolean("badge_${g.name}_$city", true).apply()
+    fun dared(g: Game, city: String) = badge(g, city) || max(best(city, g), best(city, g, true)) >= goals(g, city)[0]
     /** Le mode expert a deja ete annonce. */
     var expertSeen: Boolean get() = p.getBoolean("expertSeen", false); set(v) = p.edit().putBoolean("expertSeen", v).apply()
     /** Defi d'un jour : son meilleur compte, ou -1 s'il n'a jamais ete joue. */

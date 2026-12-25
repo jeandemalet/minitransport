@@ -200,6 +200,8 @@ class GameState(
     val hard: Boolean = false,
     /** Jeu de routes depuis la 9.0 : ce que la ville a de particulier. */
     val habit: Habit? = null,
+    /** Exploit de la ville : temps passe a y manquer, et s'il est accompli. */
+    var blot: Float = 0f, var feat: Boolean = false,
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
@@ -232,6 +234,8 @@ sealed interface Event {
     data class Horn(val station: Int, val x: Float) : Event
     /** Etoile gagnee : 1, 2 ou 3. */
     data class Medal(val rank: Int) : Event
+    /** Exploit accompli, ou perdu pour cette partie. */
+    data class Feat(val won: Boolean) : Event
     data object Unlinked : Event
     data class Refused(val why: String, val what: Gift? = null) : Event
     /** Un vaporetto accoste : crew, passants a bord. Un passant y monte, ou en descend pres de chez lui. */

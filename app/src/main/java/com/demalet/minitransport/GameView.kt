@@ -153,6 +153,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
+        if (s.feat != null && !demo) { s.honored = store.badge(s.state.game, s.state.city); if (store.dared(s.state.game, s.state.city)) s.featOpen = true; pinned = if (s.featOpen) -9f else 1e9f }; honor = -9f; flunk = -9f
         opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
         canals.start(); habits.start()
@@ -418,6 +419,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (over >= 0) { hit(over, now, .2f); ring(over, now, LINE_COLORS[e.line], 40f) }
             }
             is Event.Medal -> { medal = now; rank = e.rank; burst(width / 2f, height * .3f, 90); buzz(HapticFeedbackConstants.LONG_PRESS) }
+            is Event.Feat -> if (e.won) { honor = now; if (!demo) store.honor(s.state.game, s.state.city); burst(width / 2f, height * .3f, 110); buzz(HapticFeedbackConstants.LONG_PRESS) } else { flunk = now; buzz(HapticFeedbackConstants.REJECT) }
             is Event.Milestone -> { burst(side + 80 * dp, 44 * dp, 46); party = now; buzz(HapticFeedbackConstants.CONFIRM) }
             is Event.Bell -> Unit
             is Event.Pin -> Unit
@@ -1785,6 +1787,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
         // Partie expert : une flamme au bout des etoiles.
         if (g.hard) starAt(3).let { (px, py) -> Picto.draw(c, Sign.FLAME, px, py - .5f * dp, 17 * dp, LINE_COLORS[0]) }
+        // Exploit de la ville : son insigne se cercle a mesure, clignote quand on y manque, s'efface s'il est perdu.
+        s.feat?.takeIf { s.featOpen }?.let { f -> if (pinned > 1e8f) pinned = clock
+            val (px, y0) = starAt(if (g.hard) 4 else 3); val py = y0 + 1.5f * dp; val won = s.honored || g.feat; if (won && clock - honor < 2.2f) return@let
+            val z = 17 * dp * spring((clock - pinned) / .5f).coerceAtLeast(0f) * (1f + (if (honor > 0f) .5f * bounce(clock - honor - 2.2f) else 0f) + .4f * bounce(clock - flunk)); val x0 = px + 3 * dp
+            val dull = ease(0f, .5f, if (s.featLost) (if (flunk > 0f) clock - flunk else 9f) else 0f)
+            val slip = !won && !s.featLost && f.broken(s) && sin(clock * 11f) > 0f
+            Picto.badge(c, f, x0, py, z, if (won) LINE_COLORS[2] else mix(ground, if (slip) ALERT else ink, if (slip) 1f else .2f - .1f * dull), if (won) INK else if (slip) PAPER else mix(ground, ink, 1f - .75f * dull))
+            if (!won && dull < 1f) { stroke.color = alpha(ink, 1f - dull); stroke.strokeWidth = 1.6f * dp; c.drawArc(x0 - z * .59f, py - z * .59f, x0 + z * .59f, py + z * .59f, -90f, 360f * (shownScore / s.featGoal.toFloat()).coerceIn(0f, 1f), false, stroke) }
+        }
         // Trois etoiles a gagner ; la prochaine se remplit.
         if (!g.free) goals(g.game, g.city, g.twist).forEachIndexed { i, goal ->
             val (px, py) = starAt(i); val was = if (i == 0) 0 else goals(g.game, g.city, g.twist)[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
@@ -1873,21 +1884,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Le nom de la ville monte lettre a lettre, comme sur un quai ; dessous, la regle du defi. */
     private fun drawTitle(c: Canvas, s: Sim) {
         val t = clock - entry - .45f; if (t < 0f || t > stay + .8f) return
-        val twist = s.state.twist; val name = s.city.name; val x0 = side.coerceAtLeast(20 * dp)
+        val twist = s.state.twist; val dare = s.feat?.takeIf { s.featOpen && !s.honored && !s.state.feat && !s.featLost }; val rule = twist?.title ?: dare?.let { "${it.title} · ${s.featGoal}" }; val name = s.city.name; val x0 = side.coerceAtLeast(20 * dp)
         text.typeface = heavy; text.textAlign = Paint.Align.LEFT; text.textSize = 52 * dp
         text.measureText(name).let { w -> val room = width - 2 * x0; if (w > room) text.textSize *= room / w }
-        val z = text.textSize; val base = height - max(0f, dock) - (if (twist == null) 30 else 86) * dp
+        val z = text.textSize; val base = height - max(0f, dock) - (if (rule == null) 30 else 86) * dp
         c.save(); c.clipRect(0f, base - z, width.toFloat(), base + z * .26f)
         text.color = ink; val each = FloatArray(name.length); text.getTextWidths(name, each); var x = x0
         for (i in name.indices) { val up = spring((t - i * .035f) / .42f).coerceAtLeast(0f); val away = ease(stay, stay + .4f, t - i * .02f)
             if (up > 0f) c.drawText(name, i, i + 1, x, base + z * 1.3f * (1f - up + away), text); x += each[i] }
         c.restore()
-        if (twist == null) return
+        if (rule == null) return
         val e = ease(.35f, .75f, t).let { 1f - (1f - it) * (1f - it) } - ease(stay + .1f, stay + .5f, t); if (e <= 0f) return
-        text.textSize = 21 * dp; val w = x0 + 34 * dp + text.measureText(twist.title) + 26 * dp; val h = 21 * dp; val y = base + 20 * dp + h; val o = (e - 1f) * w
+        text.textSize = 21 * dp; val room = width - x0 - 72 * dp; text.measureText(rule).let { if (it > room) text.textSize *= room / it }; val w = x0 + 34 * dp + text.measureText(rule) + 26 * dp; val h = 21 * dp; val y = base + 20 * dp + h; val o = (e - 1f) * w
         fill.color = ink; c.drawRoundRect(o - h, y - h, o + w, y + h, h, h, fill)
         val on = if ((ground and 255) < 128) ground else LINE_COLORS[2]
-        Picto.draw(c, signOf(twist.gift), o + x0 + 12 * dp, y, 27 * dp, on); text.color = on; c.drawText(twist.title, o + x0 + 34 * dp, y + 7.4f * dp, text)
+        if (twist != null) Picto.draw(c, signOf(twist.gift), o + x0 + 12 * dp, y, 27 * dp, on) else Picto.badge(c, dare!!, o + x0 + 10 * dp, y, 34 * dp, on, ink); text.color = on; c.drawText(rule, o + x0 + 34 * dp, y + 7.4f * dp, text)
     }
     /** Materiel qui se pose sur une station. */
     private val SITED = setOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)
@@ -1980,6 +1991,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal var party = -9f
     internal var medal = -9f
     internal var rank = 0
+    /** Exploit : quand il est apparu sous le compteur, quand il est accompli, quand il est perdu. */
+    private var pinned = 1e9f; private var honor = -9f; private var flunk = -9f
+    private fun drawHonor(c: Canvas) {
+        val f = sim?.feat ?: return; val t = clock - honor; if (t !in 0f..2.4f) return
+        val go = ease(1.5f, 2.2f, t); val a = V2(width / 2f, height * .3f); val (bx, by) = starAt(if (sim!!.state.hard) 4 else 3); val p = a + (V2(bx + 3 * dp, by) - a) * go
+        for (k in 0..1) { val halo = ((t - .1f - .16f * k) / .7f).coerceIn(0f, 1f); if (halo > 0f && halo < 1f) { stroke.color = alpha(LINE_COLORS[2], 1f - halo); stroke.strokeWidth = 10 * dp * (1f - halo); c.drawCircle(a.x, a.y, (64 + 130 * halo) * dp, stroke) } }
+        val r = lerp(136 * dp * spring(t / .5f), 19 * dp, go); fill.color = ground; c.drawCircle(p.x, p.y, r * .56f, fill); Picto.badge(c, f, p.x, p.y, r, LINE_COLORS[2], INK)
+        val e = ease(.3f, .6f, t) - ease(1.4f, 1.7f, t); if (e > 0f) { text.typeface = heavy; text.textAlign = Paint.Align.CENTER; text.textSize = 24 * dp; text.color = alpha(ink, e); c.drawText(f.title, a.x, a.y + 104 * dp + 12 * dp * (1f - e), text) }
+    }
     /** Etoile gagnee : elle surgit au milieu de l'ecran, tourne, puis file se ranger sous le compteur. */
     internal fun drawMedal(c: Canvas) {
         val t = clock - medal; if (t !in 0f..2.4f) return
@@ -2004,6 +2024,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             glyph(c, b.kind, 0f, 0f, b.size * (1f - ease(1.1f, 1.7f, t)), b.color)
             c.restore()
         }
+        drawHonor(c)
     }
 
     /** Geste montre par une main fantome : d'un point a un autre, ou sur place (to nul) pour un toucher. */

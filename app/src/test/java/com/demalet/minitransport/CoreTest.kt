@@ -14,7 +14,7 @@ class CoreTest {
     private val dt = 1 / 30f
 
     /** Joueur automatique simple : relie tout et place ce qu'il recoit. Passif, il ne trace qu'une ligne au debut. */
-    private class Bot(val s: Sim, val active: Boolean = true, val loops: Boolean = true) {
+    private class Bot(val s: Sim, val active: Boolean = true, val loops: Boolean = true, /** Exploit que le joueur s'impose. */ val vow: Feat? = null) {
         val st get() = s.state
 
         fun act() {
@@ -35,8 +35,9 @@ class CoreTest {
                 return
             }
             for (x in st.stations) if (st.network.none { x.id in it.stops && it.mode == Mode.TRAM }) connect(x)
-            others()
-            if (s.lineFree() != null && s.tramsFree() > 0 && st.stations.size >= 5) secondLine()
+            if (vow == Feat.RONDE) for (l in st.network) if (l.id < TRAMS && l.stops.size > 2 && !l.loop) s.extend(l, true, l.stops.first())
+            if (vow != Feat.TRIO) others()
+            if (s.lineFree() != null && s.tramsFree() > 0 && st.stations.size >= 5 && room()) secondLine()
             fun load(l: Line) = l.stops.sumOf { s.station(it).waiting.size } / (1f + st.fleet.filter { it.line == l.id }.sumOf { 1 + it.wagons })
             val trams = st.network.filter { it.mode == Mode.TRAM }
             // Une ligne sans tram passe avant tout, quitte a en reprendre un a la mieux servie.
@@ -44,7 +45,7 @@ class CoreTest {
             if (s.tramsFree() <= 0 && bare() != null) st.fleet.filter { t -> t.line < TRAMS && st.fleet.count { it.line == t.line } > 1 }.minByOrNull { it.riders.size }?.let { s.recall(it) }
             while (s.tramsFree() > 0 && trams.isNotEmpty()) if (s.addTram((bare() ?: trams.maxBy { load(it) }).id) == null) break
             while (s.wagonsFree() > 0) {
-                val t = st.fleet.filter { it.wagons < 3 && it.line < AIR }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
+                val t = st.fleet.filter { it.wagons < 3 && it.line < AIR && (vow != Feat.LEGER || it.line >= TRAMS) }.maxByOrNull { it.riders.size - it.wagons * 6 } ?: break
                 s.addWagon(t)
             }
             while (s.hubsFree() > 0) if (!s.addHub(st.stations.filter { !it.hub }.maxByOrNull { it.waiting.size } ?: break)) break
@@ -71,7 +72,7 @@ class CoreTest {
                 if (k == BULLET) for (x in full) if (x.id !in l.stops && l.stops.size < 4 && s.fits(k, l.stops.last(), x.id)) s.extend(l, true, x.id)
             }
             val air = st.stations.filter { it.air }
-            if (s.airFree() > 0) full.firstOrNull { x -> !x.air && (air.isEmpty() && full.any { it.pos.dist(x.pos) > 450f } || air.isNotEmpty() && air.all { it.pos.dist(x.pos) > 420f }) }?.let { s.addAirport(it) }
+            if (s.airFree() > 0 && vow != Feat.TERRE) full.firstOrNull { x -> !x.air && (air.isEmpty() && full.any { it.pos.dist(x.pos) > 450f } || air.isNotEmpty() && air.all { it.pos.dist(x.pos) > 420f }) }?.let { s.addAirport(it) }
             while (s.planesFree() > 0 && st.stations.count { it.air } > 1) if (s.addPlane(st.stations.filter { it.air }.maxBy { it.waiting.size }) == null) break
         }
 
@@ -85,8 +86,9 @@ class CoreTest {
                 if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, .5f) }
             }
             for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, .5f) }
-            if (s.highwaysFree() > 0) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
+            if (s.highwaysFree() > 0 && vow != Feat.RUES) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
             fun knot() = s.net.nodes.filter { s.net.crossing(it) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
+            if (vow == Feat.FLUIDE) return
             while (s.roundsFree() > 0) if (!s.addRound(knot() ?: break)) break
             while (s.lightsFree() > 0) if (!s.addLight(knot() ?: break)) break
         }
@@ -96,8 +98,8 @@ class CoreTest {
             val l = s.lagoon!!
             for (h in st.houses.sortedByDescending { it.pins }) if (!l.served(h) && (active || st.day == 0) && !s.serve(h) && s.roadsFree() < 4) break
             if (!active) return
-            while (l.piersFree() > 0) if (l.add(l.advise() ?: break) == null) break
-            while (l.vaposFree() > 0) l.launch(st.shops.maxBy { b -> st.houses.filter { it.color == b.color }.sumOf { 1.0 + it.pins } / (1 + st.vapos.filter { l.hue(it) == b.color }.sumOf { it.seats / 4 }) }) ?: break
+            while (l.piersFree() > 0 && vow != Feat.RIVES) if (l.add(l.advise() ?: break) == null) break
+            while (l.vaposFree() > 0 && vow != Feat.RAMES) l.launch(st.shops.maxBy { b -> st.houses.filter { it.color == b.color }.sumOf { 1.0 + it.pins } / (1 + st.vapos.filter { l.hue(it) == b.color }.sumOf { it.seats / 4 }) }) ?: break
             if (s.highwaysFree() > 0) st.shops.maxByOrNull { b -> st.houses.filter { it.color == b.color }.sumOf { it.pins } }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { it.pins }?.let { h -> l.gates(h).firstOrNull()?.let { s.addHighway(it, b.cell) } } }
             // Une impasse longue se prolonge jusqu'a l'eau : le courant s'y met.
             if (loops && s.roadsFree() > 8 && st.houses.all(l::served)) l.loose(6)?.let(s::pave)
@@ -106,6 +108,8 @@ class CoreTest {
             val ks = st.shops.map { it.color }.distinct(); val hot = ks.maxBy(::load); val cold = st.vapos.filter { it.big }.minByOrNull { load(l.hue(it)) }
             if (cold != null && load(hot) > 3 * load(l.hue(cold)) + .4f) l.move(cold, st.shops.first { it.color == hot })
         }
+
+        private fun room() = vow != Feat.TRIO || st.network.size < 3
 
         private fun secondLine() {
             val a = st.stations.maxBy { it.waiting.size }
@@ -116,7 +120,7 @@ class CoreTest {
         }
 
         private fun connect(x: Station) {
-            if (s.lineFree() != null && st.network.count { it.mode == Mode.TRAM } < 1 + st.stations.size / 5) {
+            if (s.lineFree() != null && room() && st.network.count { it.mode == Mode.TRAM } < 1 + st.stations.size / 5) {
                 val o = st.stations.filter { it !== x }.sortedBy { it.pos.dist(x.pos) + if (it.kind == x.kind) 200 else 0 }
                 for (b in o.take(3)) if (s.open(b.id, x.id, s.lineFree()!!) != null) return
             }
@@ -189,6 +193,35 @@ class CoreTest {
             repeat(1200) { s.net.flow(listOf(c), .01f, {}, {}); if (!c.stopped) { val q = s.net.place(c).first - o; if (q.len < 24f) { val a = kotlin.math.atan2(q.y, q.x); was?.let { w -> turned += (a - w + 9.4247f).mod(6.2832f) - 3.1416f }; was = a } } }
             assertTrue("$id tourne de $turned", -k * turned in 1.6f..4.6f)
         }
+    }
+
+    /** Un joueur automatique qui tente l'exploit de cette ville : la partie, arretee quand il est accompli ou perdu, ou [short] voyageurs avant. */
+    private fun attempt(game: Game, city: String, seed: Long, short: Int = 0): Sim {
+        val s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L); val b = Bot(s, vow = s.feat); var n = 0
+        while (s.state.phase != Phase.OVER && s.state.day < 40 && !s.state.feat && !s.featLost && (short == 0 || s.state.delivered < s.featGoal - short)) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+        return s
+    }
+    @Test fun featReach() { org.junit.Assume.assumeTrue(System.getenv("FEAT") != null)
+        for (g in Game.entries) for (c in cities(g)) { val f = Feat.of(g, c.id); if (f.name !in System.getenv("FEAT")!!) continue
+            println("FEAT ${c.id} $f ${Feat.goal(g, c.id)} " + (1L..12).toList().parallelStream().map { k -> val s = Sim.of(g, c.id, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, vow = f); var n = 0
+                while (s.state.phase != Phase.OVER && s.state.day < 40 && !s.featLost) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }; s.state.delivered }.toList().sorted()) } }
+
+    /** Chaque ville a un exploit, hors de portee d'une partie ordinaire et a la portee d'un joueur qui s'y tient ; il ne s'accomplit ni en partie libre, ni au defi du jour. */
+    @Test fun everyTownHasAFeat() {
+        val all = Game.entries.flatMap { g -> cities(g).map { g to it.id } }; File("build/atlas").mkdirs()
+        val r = all.parallelStream().map { (g, c) ->
+            val f = Feat.of(g, c); val k = (1L..24).firstOrNull { attempt(g, c, it).state.feat }
+            if (System.getenv("GALERIE") != null && k != null) File("build/atlas/feat_${g.name.lowercase()}_$c.json").writeText(Json.encodeToString(attempt(g, c, k, 3).state))
+            assertTrue("$c $f trop bas", Feat.goal(g, c) > goals(g, c)[0]); Triple(f, "${g.name} $c $f ${Feat.goal(g, c)}", k) }.toList()
+        for (x in r) println("EXPLOIT ${x.second} essai ${x.third}")
+        for ((f, l) in r.groupBy { it.first }) assertTrue("$f presque impossible : ${l.filter { it.third == null }.map { it.second }}", l.count { it.third != null } > l.size * .7f)
+        assertEquals(Feat.entries.toSet(), r.map { it.first }.toSet())
+        assertTrue(Sim.of(Game.RAIL, "paris", 5, free = true).feat == null); assertTrue(Daily(java.time.LocalDate.of(2026, 12, 25)).start().feat == null)
+        // Une faute breve se rattrape, une longue perd l'exploit une fois pour toutes.
+        val s = Sim.of(Game.ROAD, "lyon", 5); assertEquals(Feat.of(Game.ROAD, "lyon"), s.feat); s.featOpen = true; s.state.blot = Feat.GRACE - .01f; assertFalse(s.featLost)
+        val t = Sim.of(Game.RAIL, "paris", 5); t.featOpen = true; t.state.lines = 6; t.state.trams = 6; t.state.bridges = 9; repeat(3) { t.state.stations += Station(900 + it, Place.ROND, 300f + 60 * it, 200f, 0f) }
+        val ids = t.state.stations.map { it.id }; for (q in 0..3) assertTrue(t.open(ids[q % ids.size], ids[(q + 1) % ids.size]) != null)
+        repeat(((Feat.GRACE + 1f) / dt).toInt()) { t.step(dt) }; assertTrue(t.featLost); assertEquals(1, t.events.count { it is Event.Feat && !it.won })
     }
 
     /** Une grande gare arrive d'elle-meme le deuxieme soir, dans toutes les villes, puis d'autres. */

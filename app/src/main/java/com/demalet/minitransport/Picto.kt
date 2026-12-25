@@ -5,12 +5,13 @@ import android.graphics.Paint
 import android.graphics.Path
 import com.demalet.minitransport.core.Gift
 import com.demalet.minitransport.core.Trait
+import com.demalet.minitransport.core.Feat
 import com.demalet.minitransport.core.Water
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -22,6 +23,7 @@ fun sign(g: Gift) = when (g) {
 
 fun sign(w: Water) = when (w) { Water.MAREE -> Sign.TIDE; Water.FLEUVE -> Sign.STREAM; Water.VENT -> Sign.WIND; Water.GEL -> Sign.FROST; Water.LOTUS -> Sign.LOTUS }
 fun sign(t: Trait) = when (t) { Trait.VELO -> Sign.BIKE; Trait.LEVIS -> Sign.LIFT; Trait.PENTE -> Sign.SLOPE; Trait.NEIGE -> Sign.FROST; Trait.CARAVANE -> Sign.CAMEL; Trait.MOUSSON -> Sign.RAIN; Trait.TAXI -> Sign.TAXI; Trait.FETE -> Sign.PARTY; Trait.VACHE -> Sign.COW; Trait.CHAT -> Sign.CAT; Trait.POINTE -> Sign.PEAK }
+fun sign(f: Feat) = when (f) { Feat.TRIO -> Sign.TRIO; Feat.LEGER -> Sign.WAGON; Feat.RONDE -> Sign.LOOP; Feat.TERRE -> Sign.PLANE; Feat.RUES -> Sign.HIGHWAY; Feat.FLUIDE -> Sign.LIGHT; Feat.RAMES -> Sign.VAPO; Feat.RIVES -> Sign.PIER; Feat.SEREIN, Feat.CALME, Feat.PAISIBLE -> Sign.ALARM }
 /** Dans les villes d'eau, les memes ouvrages changent de nature. */
 fun sign(g: Gift, canal: Boolean) = if (!canal) sign(g) else when (g) { Gift.ROUTE -> Sign.CANAL; Gift.AUTOROUTE -> Sign.VAULT; else -> sign(g) }
 fun title(g: Gift, canal: Boolean) = if (!canal) g.title else when (g) { Gift.ROUTE -> "Canaux"; Gift.AUTOROUTE -> "Canal couvert"; Gift.ROND -> "Bassin"; else -> g.title }
@@ -114,6 +116,12 @@ object Picto {
     }
 
     /** size : cote de la grille en pixels. */
+    /** Insigne d'un exploit : la facilite dans son disque, barree s'il faut s'en passer. */
+    fun badge(c: Canvas, f: Feat, x: Float, y: Float, size: Float, disc: Int, ink: Int) {
+        fill.color = disc; c.drawCircle(x, y, size / 2, fill); draw(c, sign(f), x, y, size * .66f, ink); if (!f.bare) return
+        val d = size * .3f; line.strokeWidth = size * .125f; line.color = disc; c.drawLine(x - d, y - d, x + d, y + d, line)
+        line.strokeWidth = size * .058f; line.color = ink; c.drawLine(x - d, y - d, x + d, y + d, line); line.strokeWidth = 2.2f
+    }
     fun draw(c: Canvas, s: Sign, x: Float, y: Float, size: Float, color: Int) {
         fill.color = color; line.color = color
         p.rewind(); p.fillType = Path.FillType.EVEN_ODD
@@ -181,6 +189,10 @@ object Picto {
             // Route en perspective, ligne blanche decoupee.
             Sign.ROAD -> { poly(-4.4f, -10f, 4.4f, -10f, 10f, 10f, -10f, 10f); box(-.9f, -7.6f, .9f, -4.4f, .3f); box(-1.1f, -1.8f, 1.1f, 1.8f, .3f); box(-1.4f, 4.6f, 1.4f, 8.4f, .3f) }
             Sign.LINE -> dot(0f, 0f, 10f)
+            // Un trois ; une ligne qui tourne en rond avec ses arrets ; une station cernee par son alerte.
+            Sign.TRIO -> { line.strokeWidth = 3.8f; c.drawArc(-5.4f, -10.4f, 4.6f, -.4f, 205f, 245f, false, line); c.drawArc(-6.6f, -.6f, 5.4f, 11.2f, -90f, 245f, false, line); c.drawLine(-1.6f, -.5f, -.4f, -.5f, line); line.strokeWidth = 2.2f }
+            Sign.LOOP -> { c.drawCircle(0f, 0f, 8.8f, line); for (i in 0..2) { val a = (i * 120 - 90) * PI.toFloat() / 180; dot(8.8f * cos(a), 8.8f * sin(a), 3f) } }
+            Sign.ALARM -> { dot(0f, 0f, 5.6f); line.strokeWidth = 2.8f; c.drawArc(-10.2f, -10.2f, 10.2f, 10.2f, -90f, 285f, false, line); line.strokeWidth = 2.2f }
             // Eau et electricite.
             // Commandes.
             Sign.PLAY -> poly(-6f, -8.5f, 9f, 0f, -6f, 8.5f)

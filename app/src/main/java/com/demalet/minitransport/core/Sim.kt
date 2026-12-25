@@ -51,6 +51,17 @@ class Sim(val state: GameState) {
     /** Ce que les rues de cette ville ont de particulier. */
     val manners = state.habit?.let { h -> TRAITS[state.city]?.takeIf { state.road && !state.canal }?.let { Manners(this, net, it, h) } }
     init { if (state.road && !state.canal && state.city in KEEP_LEFT) net.hand = -1f }
+    /** L'exploit de cette ville, son compte, et ou il en est. honored : l'insigne est deja gagne ; on n'en parle plus. */
+    val feat: Feat? = if (state.free || state.daily > 0 || state.port) null else Feat.of(state.game, state.city); val featGoal = if (feat == null) 0 else Feat.goal(state.game, state.city)
+    var honored = false
+    val featLost get() = !state.feat && state.blot >= Feat.GRACE
+    /** Il s'annonce avec la premiere etoile. */
+    var featOpen = false; get() = field || state.delivered >= firstStar; private val firstStar = goals(state.game, state.city)[0]
+    private fun vow(dt: Float) {
+        val f = feat ?: return; if (honored || state.feat || featLost) return
+        if (f.broken(this)) { state.blot += dt; if (featLost && featOpen) events += Event.Feat(false) }
+        else if (state.delivered >= featGoal) { state.feat = true; events += Event.Feat(true) }
+    }
     /** Ce que la carte montre en pause : ou ca coince. */
     val strain = Strain(this)
     internal fun dice() = rng
@@ -265,7 +276,7 @@ class Sim(val state: GameState) {
         if (state.phase != Phase.PLAY) return
         state.time += dt; diary.note()
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
-        strain.step(dt)
+        strain.step(dt); vow(dt)
         if (state.canal) { growTown(dt); if (gather(dt)) { lagoon!!.step(dt); net.flow(state.vapos.map { it.boat }, dt, arrive = lagoon::docked, lost = lagoon::lost) }; return }
         if (state.road) { growTown(dt); manners?.step(dt); if (trade(dt)) traffic(dt); return }
         if (crew() != crewed) route()

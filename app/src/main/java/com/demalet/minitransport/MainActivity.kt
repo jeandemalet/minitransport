@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.*
@@ -286,6 +287,7 @@ class MainActivity : ComponentActivity() {
     private fun Modifier.anchor(f: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit) = then(Modifier.onPlaced(f))
 
     // ================================================================ elements
+    @Composable private fun Badge(f: Feat, size: Dp, disc: Color, ink: Color, m: Modifier = Modifier, base: Color = Paper) = Canvas(m.size(size)) { drawIntoCanvas { Picto.badge(it.nativeCanvas, f, this.size.width / 2, this.size.height / 2, this.size.width, disc.compositeOver(base).toArgb(), ink.toArgb()) } }
     @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink, m: Modifier = Modifier) = Canvas(m.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
 
     /** Arret : le bouton de tous les menus. Un disque franc sur sa ligne, qui s'enfonce et sonne. */
@@ -477,13 +479,20 @@ class MainActivity : ComponentActivity() {
             val ruler = androidx.compose.ui.text.rememberTextMeasurer(); val room = with(androidx.compose.ui.platform.LocalDensity.current) { (LocalConfiguration.current.screenWidthDp.dp * (if (upright) 1f else .5f) - 48.dp).toPx() }; val plate = LocalTextStyle.current; val full = if (upright) 52f else 44f
             val fit = remember(c.name, room) { full * minOf(1f, room / ruler.measure(c.name, plate.merge(TextStyle(fontSize = full.sp, fontFamily = Heavy)), softWrap = false, maxLines = 1).size.width) }
             Text(c.name, fontSize = fit.sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
+            // Ce que demande l'exploit, en grand le temps de le lire.
+            var told by remember { mutableStateOf(false) }
+            LaunchedEffect(told, live) { if (!live) told = false; if (told) { kotlinx.coroutines.delay(3600); told = false } }
+            androidx.compose.animation.AnimatedVisibility(told) { Text("${Feat.of(game, c.id).title} · ${Feat.goal(game, c.id)}", Modifier.padding(bottom = 3.dp), fontSize = 19.sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false) }
             // Toucher le record rejoue la partie qui l'a fait.
             Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
                 else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
                     if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
                     // Ce que cette ville a de particulier.
-                    own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.semantics { contentDescription = n }) } }
+                    own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.semantics { contentDescription = n }) }
+                    // Son exploit : l'insigne, dore une fois gagne. Le toucher dit ce qu'il demande.
+                    if (store.dared(game, c.id)) { val won = store.badge(game, c.id); val f = Feat.of(game, c.id)
+                        Badge(f, 30.dp, if (won) hue(2) else Ink.copy(alpha = .13f), if (won) Dark else Ink, Modifier.clip(CircleShape).clickable { told = !told; synth.play(Timbre.CORDE, if (told) 64f else 60f, .16f) }.semantics { contentDescription = "Exploit : ${f.title}" + if (won) ", accompli" else "" }) } }
             }
         }
         val plain = if (night) Paper else Cream
@@ -531,21 +540,21 @@ class MainActivity : ComponentActivity() {
     // ================================================================ panneaux
     @Composable private fun Pause() = Stage(Alignment.Start) {
         Huge(game.sim?.city?.name ?: "")
-        game.sim?.state?.twist?.let { t ->
-            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(sign(t.gift, t.game == Game.PORT), 34.dp, hue(2)); Text(t.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
-            Text(t.boon, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
+        val s = game.sim; val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        @Composable fun Rule(title: String, line: String, gold: Boolean, icon: @Composable () -> Unit) = Column {
+            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { icon(); Text(title, fontSize = 23.sp, fontFamily = Heavy, color = if (gold) hue(2) else Cream) }
+            Text(line, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
         }
-        if (game.sim?.state?.hard == true) {
-            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(Sign.FLAME, 34.dp, hue(2)); Text("Expert", fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
-            Text("Ce qui est tracé ne se retire plus", Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
-        }
-        // Le caractere de la ville, pour qui l'a oublie.
-        val trait = game.sim?.let { s -> s.currents?.kind?.takeIf { s.state.day >= 1 }?.let { Triple(sign(it), it.title, it.boon) } ?: s.manners?.takeIf { it.awake }?.kind?.let { Triple(sign(it), it.title, it.boon) } }
-        if (trait != null) {
-            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(trait.first, 34.dp, hue(2)); Text(trait.second, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
-            Text(trait.third, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
-        }
-        Spacer(Modifier.height(if (trait == null && game.sim?.state?.let { it.twist != null || it.hard } != true) 36.dp else 20.dp))
+        // La regle du defi ou du mode expert, le caractere de la ville pour qui l'a oublie, et son exploit.
+        val rules = ArrayList<@Composable () -> Unit>()
+        s?.state?.twist?.let { t -> rules += { Rule(t.title, t.boon, true) { Icon(sign(t.gift, t.game == Game.PORT), 34.dp, hue(2)) } } }
+        if (s?.state?.hard == true) rules += { Rule("Expert", "Ce qui est tracé ne se retire plus", true) { Icon(Sign.FLAME, 34.dp, hue(2)) } }
+        s?.let { it.currents?.kind?.takeIf { _ -> it.state.day >= 1 }?.let { w -> Triple(sign(w), w.title, w.boon) } ?: it.manners?.takeIf { m -> m.awake }?.kind?.let { k -> Triple(sign(k), k.title, k.boon) } }?.let { (i, t, b) -> rules += { Rule(t, b, false) { Icon(i, 34.dp, hue(2)) } } }
+        s?.feat?.takeIf { s.featOpen }?.let { f -> val won = s.honored || s.state.feat
+            rules += { Rule(f.title, if (won) "Exploit accompli, l’insigne est à toi" else if (s.featLost) "Exploit perdu pour cette partie" else "Exploit : ${s.featGoal} voyageurs, déjà ${s.state.delivered}", won) { Badge(f, 38.dp, if (won) hue(2) else Cream.copy(alpha = if (s.featLost) .3f else 1f), Dark, base = Dark) } } }
+        // Telephone couche : deux regles par rangee, pour que les arrets du bas restent entiers.
+        for (row in rules.chunked(if (wide) 2 else 1)) Row { for (r in row) Box(if (wide) Modifier.weight(1f, fill = false) else Modifier) { r() } }
+        Spacer(Modifier.height(if (rules.isEmpty()) 36.dp else 20.dp))
         Rail(Cream, Dark, 128.dp) {
             Stop(Sign.HOME, "Villes", tint = hue(1), note = 57) { save(); show(Panel.HOME) }
             Stop(Sign.PLAY, "Continuer", 124.dp, tint = hue(1), note = 69) { show(Panel.NONE) }
@@ -754,7 +763,9 @@ class MainActivity : ComponentActivity() {
             @Composable fun medals() { if (!s.state.free) Row(Modifier.padding(horizontal = if (wide) 4.dp else 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
-                if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) } } }
+                if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) }
+                // L'insigne gagne pendant cette partie.
+                if (s.state.feat) s.feat?.let { f -> Box(Modifier.enter(entrance(1.4f), 2.4f).padding(start = 10.dp, top = 3.dp)) { Badge(f, if (wide) 40.dp else 56.dp, hue(2), Dark) } } } }
             // Telephone couche : etoiles et compte sur une meme ligne, pour que les arrets du bas restent entiers.
             // Ce qui a manque, en une phrase : de quoi mieux faire a la suivante.
             val verdict = remember { s.verdict() }

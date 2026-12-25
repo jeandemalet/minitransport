@@ -59,6 +59,8 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Trois étoiles par ville et par jeu (`goals`).
 - Monument de chaque ville (`stage/Landmarks`) : modèle posé au fond de la maquette 3D. Le plan, lui, n'en montre aucun : seuls le réseau, l'eau et le relief y figurent.
 - Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).
+- Un exploit par ville et par jeu (`core/Feat`) : atteindre un compte de voyageurs en se passant d'une facilité (sans autoroute, trois lignes au plus, que des boucles…), dans une partie ordinaire. Annoncé dès la première étoile, il laisse un insigne à la ville ; cinq secondes de grâce en tout pour se reprendre. `CoreTest.everyTownHasAFeat` vérifie qu'un joueur automatique qui s'y tient y arrive.
+- On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).

@@ -44,6 +44,15 @@ class ViewTest {
         }
     }
 
+    /** Planche des pictogrammes et des insignes, en grand puis a la taille du compteur : files/signes.png. */
+    @Test fun signs() {
+        val b = Bitmap.createBitmap(1920, 1500, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(b); c.drawColor(0xFFF3EFE5.toInt()); val ink = 0xFF2B2B30.toInt()
+        Sign.entries.forEachIndexed { i, s -> Picto.draw(c, s, 60f + i % 16 * 120f, 60f + i / 16 * 120f, 84f, ink) }
+        com.demalet.minitransport.core.Feat.entries.forEachIndexed { i, f -> val x = 90f + i * 168f
+            Picto.badge(c, f, x, 760f, 150f, 0xFFE3AC3B.toInt(), ink); Picto.badge(c, f, x, 930f, 90f, 0xFFD5D1C8.toInt(), ink); Picto.badge(c, f, x, 1060f, 51f, 0xFFD5D1C8.toInt(), ink); Picto.badge(c, f, x, 1160f, 51f, 0xFFE3AC3B.toInt(), ink) }
+        File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "signes.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** Toutes les parties posees dans files/atlas, l'une apres l'autre : une image du plan, puis une de la maquette si « maquette ». */
     @Test fun atlas() {
         val i = InstrumentationRegistry.getInstrumentation(); val args = InstrumentationRegistry.getArguments(); val only = args.getString("atlas") ?: return
