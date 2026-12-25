@@ -204,6 +204,8 @@ class GameState(
     var blot: Float = 0f, var feat: Boolean = false,
     /** Partie libre que le joueur batit lui-meme : la ville ne pousse plus seule. vast : toute la carte est ouverte. */
     var craft: Boolean = false, var vast: Boolean = false,
+    /** Seconde chance deja prise : la partie est repartie d'un soir passe. omen : ce qui avait deborde, a montrer une fois. */
+    var again: Boolean = false, var omen: Int = -1,
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {

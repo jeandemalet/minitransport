@@ -286,6 +286,28 @@ class GestureTest {
     private fun three(vararg more: Station) = Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 560f, 340f, 0f), Station(901, Place.CARRE, 860f, 340f, 0f), Station(902, Place.TRIANGLE, 860f, 600f, 0f)) + more; state.bridges = 99; state.nextStation = 1e9f }
 
     /** Partie expert : le geste en cours revient sur ses pas, jamais sur les precedents ; ni poignee, ni troncon, ni pastille, ni gomme. */
+    /** Une partie perdue repart d'un soir passe, une seule fois. */
+    @Test fun past() = scene { act ->
+        lateinit var main: MainActivity; ui(act) { main = it }
+        val store = Store(main.applicationContext)
+        fun call(name: String, type: Class<*>, arg: Any) = MainActivity::class.java.getDeclaredMethod(name, type).apply { isAccessible = true }.invoke(main, arg)
+        val panel = Class.forName("com.demalet.minitransport.Panel"); val none = panel.enumConstants!!.first { it.toString() == "NONE" }
+        fun live(days: Float) = ui(act) { a -> val s = a.game.sim!!; val end = s.state.time + days * Sim.DAY; while (s.state.phase == Phase.PLAY && s.state.time < end) { for (x in s.state.stations) { x.overload = 0f; x.waiting.clear() }; s.step(1 / 60f) } }
+        fun pick() { Thread.sleep(1500); ui(act) { a -> val s = a.game.sim!!; assertEquals(Phase.CHOICE, s.state.phase); s.choose(s.state.gifts[0]); call("show", panel, none) }; Thread.sleep(800) }
+        fun lose() { ui(act) { a -> val s = a.game.sim!!; for (x in s.state.stations.take(1)) { x.overload = 1f; repeat(20) { x.waiting += Place.entries.first { k -> k != x.kind } } }; a.game.speed = 1; repeat(30) { if (s.state.phase == Phase.PLAY) s.step(1 / 60f) }; assertEquals("perdu", Phase.OVER, s.state.phase) }; Thread.sleep(6500) }
+        fun photo(name: String) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { b -> java.io.File(main.filesDir, name).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        ui(act) { a -> call("play", GameState::class.java, Sim.of(Game.RAIL, "budapest", 5).state) }; Thread.sleep(2500)
+        repeat(4) { live(1.2f); pick() }
+        live(.4f); lose(); photo("past_0.png")
+        ui(act) { a -> val s = a.game.sim!!; assertEquals("le soir d'avant", 3, store.past(s.state)); val lost = s.state.fatal
+            call("play", GameState::class.java, store.rewind(s.state, 3)!!)
+            val n = a.game.sim!!.state; assertEquals(3, n.day); assertEquals(Phase.CHOICE, n.phase); assertTrue(n.again); assertEquals(lost, n.omen) }
+        Thread.sleep(2500); photo("past_1.png"); pick(); Thread.sleep(1500); photo("past_2.png")
+        ui(act) { a -> assertEquals("montre une fois", -1, a.game.sim!!.state.omen); assertEquals("gardee", 3, store.load(Game.RAIL, "budapest")!!.day) }
+        live(1.2f); pick(); live(.8f); lose()
+        ui(act) { a -> assertEquals("une seule chance", null, store.past(a.game.sim!!.state)) }
+    }
+
     @Test fun lasting() = scene { act ->
         ui(act) { a -> a.game.start(Sim("bordeaux", 5, hard = true).apply { val o = three().state; state.stations.clear(); state.stations += o.stations; state.bridges = 99; state.nextStation = 1e9f }) }
         Thread.sleep(5000)

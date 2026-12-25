@@ -488,7 +488,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         net.dead = if (state.canal) emptySet() else (state.houses.map { it.cell } + state.shops.map { it.cell }).toHashSet()
     }
     /** Endroit ou la partie s'est perdue. */
-    fun fatalPos(): V2? = state.stations.firstOrNull { it.id == state.fatal }?.pos ?: shop(state.fatal)?.body ?: house(state.fatal)?.pos
+    fun fatalPos(): V2? = spot(state.fatal)
+    /** Station, batiment ou maison de ce numero. */
+    fun spot(id: Int): V2? = state.stations.firstOrNull { it.id == id }?.pos ?: shop(id)?.body ?: house(id)?.pos
     /** Alerte la plus forte, stations et batiments confondus. */
     fun danger() = maxOf(state.stations.maxOfOrNull { it.overload } ?: 0f, state.shops.maxOfOrNull { it.overload } ?: 0f, if (state.canal) state.houses.maxOfOrNull { it.overload } ?: 0f else 0f)
 

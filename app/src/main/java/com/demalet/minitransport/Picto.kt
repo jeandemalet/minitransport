@@ -11,7 +11,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, FILM, CAMERA, IRIS, LENS, TIMER, TINT, BUILD, ERASER, SPROUT, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
+enum class Sign { PLAY, FILM, CAMERA, IRIS, LENS, TIMER, TINT, BUILD, ERASER, SPROUT, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, PAST, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -210,6 +210,8 @@ object Picto {
                 p.close(); dot(0f, 0f, 3.6f)
             }
             Sign.AGAIN -> { c.drawArc(-8f, -8f, 8f, 8f, -50f, 290f, false, line); poly(1.4f, -10.6f, 9.4f, -8.6f, 3.6f, -2.6f) }
+            // Remonter le temps : une horloge que sa fleche entoure a rebours.
+            Sign.PAST -> { c.drawArc(-9f, -9f, 9f, 9f, -128f, 298f, false, line); poly(-1.8f, -11.8f, -10.4f, -9.4f, -4.2f, -3.2f); c.drawLine(0f, -4.8f, 0f, .4f, line); c.drawLine(0f, .4f, 3.8f, 2.8f, line) }
             Sign.DICE -> { box(-9f, -9f, 9f, 9f, 4f); for (i in -1..1) dot(i * 4.6f, i * 4.6f, 1.7f); dot(4.6f, -4.6f, 1.7f); dot(-4.6f, 4.6f, 1.7f) }
             // Reglages et etats.
             Sign.SOUND -> { poly(-10f, -3.5f, -6f, -3.5f, 0f, -8.5f, 0f, 8.5f, -6f, 3.5f, -10f, 3.5f); c.drawArc(-4f, -4.5f, 5f, 4.5f, -45f, 90f, false, line); c.drawArc(-7f, -9f, 10f, 9f, -45f, 90f, false, line) }

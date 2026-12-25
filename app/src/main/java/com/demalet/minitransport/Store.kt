@@ -68,7 +68,22 @@ class Store(context: Context) {
     fun save(s: GameState) {
         val f = place(s)
         synchronized(lock) { turn++; if (s.phase == Phase.OVER) f.delete() else write(f, s) }
+        if (s.phase == Phase.CHOICE && lucky(s)) dusk(s)
         if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
+    }
+    // Seconde chance : les quatre derniers soirs d'une partie restent, une seule fois, pour repartir de l'un d'eux.
+    private fun lucky(s: GameState) = !s.free && !s.hard && !s.again && s.daily == 0
+    private fun dusks(s: GameState): Map<Int, java.io.File> { val head = place(s).nameWithoutExtension + DUSK; return dir.listFiles { f -> f.name.startsWith(head) && f.name.endsWith(".json") }?.associateBy { it.nameWithoutExtension.removePrefix(head).toIntOrNull() ?: -1 }.orEmpty() }
+    private fun dusk(s: GameState) { for ((d, f) in dusks(s)) if (d !in s.day - 3..s.day) f.delete(); write(java.io.File(dir, place(s).nameWithoutExtension + DUSK + s.day + ".json"), s) }
+    /** Soir d'ou repartir apres une defaite : le dernier qui laisse le temps de corriger ce qui a manque. */
+    fun past(s: GameState): Int? {
+        if (!lucky(s)) return null
+        val left = dusks(s).keys.filter { it in 1..s.day }.associateWith { s.time / Sim.DAY - it }
+        return left.filter { it.value >= .7f }.keys.maxOrNull() ?: left.filter { it.value >= .3f }.keys.maxOrNull()
+    }
+    fun rewind(s: GameState, day: Int): GameState? {
+        val all = dusks(s); val old = all[day]?.let(::read); all.values.forEach { it.delete() }
+        return old?.also { it.again = true; it.omen = s.fatal; save(it) }
     }
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
     fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s)) write(if (s.daily > 0) challenge(s.daily, TOP) else file(s.game, s.city, if (s.hard) HARD + TOP else TOP), s) }
@@ -117,5 +132,5 @@ class Store(context: Context) {
         // Avant la 8.1, une seule partie par jeu, dans les reglages.
         for ((k, v) in p.all) if (v is String && (k.endsWith("game") || "free_" in k)) { if ("grid_" !in k) read(v)?.let(::save); p.edit().remove(k).apply() }
     }
-    private companion object { const val FREE = "_libre"; const val HARD = "_expert"; const val TOP = "_record"; val scribe: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "sauvegarde").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } } }
+    private companion object { const val FREE = "_libre"; const val HARD = "_expert"; const val TOP = "_record"; const val DUSK = "_soir"; val scribe: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "sauvegarde").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } } }
 }

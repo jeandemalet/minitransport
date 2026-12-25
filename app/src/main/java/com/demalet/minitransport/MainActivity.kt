@@ -846,8 +846,15 @@ class MainActivity : ComponentActivity() {
             val expert = remember { (fresh == null && !s.state.free && !s.state.hard && s.state.daily == 0 && !store.expertSeen && store.expert(s.state.game, s.state.city)).also { if (it) store.expertSeen = true } }
             @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().padding(bottom = if (wide) 4.dp else 14.dp).background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
             if (fresh != null) band(face(fresh), if (fresh == Game.ROAD) "Routes" else "Canaux") else if (expert) band(Sign.FLAME, "Expert")
+            // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
+            val past = remember { store.past(s.state) }
+            @Composable fun chance() { if (past != null) {
+                Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
+                Column(Modifier.padding(start = 5.dp)) { Text("Reprendre au jour ${past + 1}", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = Cream); Text("Une seule fois par partie", fontSize = 15.sp, color = Cream.copy(alpha = .75f)) } } }
+            if (!wide && past != null) Row(Modifier.enter(entrance(1.35f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { chance() }
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
+                if (wide) chance()
                 Spacer(Modifier.weight(1f))
                 Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))

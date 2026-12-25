@@ -211,6 +211,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         settle(s)
         synth.night = nightAt(s.dayPart)
         blush.tick(s)
+        // Seconde chance : ce qui avait deborde se montre, des qu'il est la.
+        if (s.state.omen >= 0 && !covered && speed > 0) s.spot(s.state.omen)?.let { for (i in 0..5) rings += Ring(it, clock + .5f + i * Conductor.GRID * 2, ALERT, 110f); s.state.omen = -1 }
         finder.frame(s, dt); scene(c, s, now)
         // Fin de partie : le tableau de bord s'efface pendant que la camera avance.
         if (finder.k > 0f) { if (finder.k < 1f) { c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * (1f - finder.k)).toInt()); drawHud(c, s); c.restore() }; finder.draw(c) }
