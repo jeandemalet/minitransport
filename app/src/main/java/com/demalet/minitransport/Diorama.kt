@@ -713,8 +713,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Ce que fait l'eau : chevrons du courant, souffles du vent, vase des impasses, glace, nenuphars. */
     private fun water(s: Sim, n: Float) {
         val q = s.currents!!; val pale = g.mix(-1, 0xFFB9CBD6.toInt(), n); val shine = .14f + n * .5f; val go = (g.clock * 34f) % 36f
-        for (t in g.canals.tracks(s)) { var m = go; while (m < t.length - 3f) { if (m > 3f) { val p = t.at(m); stage.put("chevron", p.x, p.y, -5.5f, t.dir(m).yaw(), 1f, pale, shine, .4f, make = Venice.chevron) }; m += 36f } }
-        for ((p, d, z) in g.canals.gusts(s)) if (z > .1f) stage.put(if (q.kind == Water.VENT) "gust" else "chevron", p.x, p.y, -5.5f, d.yaw(), if (q.kind == Water.VENT) 1f else z, pale, shine, .4f, kx = z, make = if (q.kind == Water.VENT) Venice.gust else Venice.chevron)
+        // Les fleches du courant servent a jouer : l'appareil photo ne les voit pas.
+        if (!g.finder.on) for (t in g.canals.tracks(s)) { var m = go; while (m < t.length - 3f) { if (m > 3f) { val p = t.at(m); stage.put("chevron", p.x, p.y, -5.5f, t.dir(m).yaw(), 1f, pale, shine, .4f, make = Venice.chevron) }; m += 36f } }
+        for ((p, d, z) in g.canals.gusts(s)) if (z > .1f && (q.kind == Water.VENT || !g.finder.on)) stage.put(if (q.kind == Water.VENT) "gust" else "chevron", p.x, p.y, -5.5f, d.yaw(), if (q.kind == Water.VENT) 1f else z, pale, shine, .4f, kx = z, make = if (q.kind == Water.VENT) Venice.gust else Venice.chevron)
         when (q.kind) {
             Water.MAREE -> if (g.canals.mud > .02f) { val col = g.canals.mudColor(); for ((a, b) in g.canals.bank(s)) { if (a.dist(b) < 4f) continue; val m = (a + b) * .5f; stage.put("silt", m.x, m.y, lerp(-10.5f, -6f, g.canals.mud), (b - a).yaw(), 1f, col, 0f, .95f, kx = a.dist(b) / 40f, make = Venice.silt) } }
             Water.GEL -> { val cells = s.net.nodes.filter { q.held[it] }; if (cells.isNotEmpty()) { names += "ice"; val floes = cells.map { g.canals.floe(s, it) }

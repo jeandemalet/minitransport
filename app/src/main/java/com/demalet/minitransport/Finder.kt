@@ -62,8 +62,8 @@ internal class Finder(private val g: GameView) {
     fun open(s: Sim) {
         if (on) return
         val copy = s.twin(); copy.state.craft = true
-        real = s; was = g.speed; opened = g.clock; aim = null; saved = null; thumb = null; run = null
-        at[0] = if (g.dark) .86f else s.dayPart; at[1] = .62f; at[2] = ln(Camera.REACH / WIDE) / ln(LONG / WIDE); at[3] = 0f; at[4] = 0f; dial = Dial.FLOU
+        real = s; was = g.speed; opened = g.clock; aim = null; saved = null; thumb = null; run = null; bath = 0
+        at[0] = if (g.dark) .86f else s.dayPart; at[1] = .72f; at[2] = ln(Camera.REACH / WIDE) / ln(LONG / WIDE); at[3] = 0f; at[4] = 0f; dial = Dial.FLOU
         // La journee s'arrete sur cet instant ; la ville, elle, peut continuer de rouler.
         stopped = min(copy.state.time, (copy.state.day + 1) * Sim.DAY - 1f); g.swap(copy)
         g.synthClick(0)
@@ -124,12 +124,14 @@ internal class Finder(private val g: GameView) {
     private var run: Run? = null
     private val crew = Executors.newFixedThreadPool(4) { Thread(it, "photo").apply { isDaemon = true } }
     private val desk = Executors.newSingleThreadExecutor { Thread(it, "tirage").apply { isDaemon = true } }
+    /** Photos encore au developpement : au-dela de deux, le declencheur attend, chacune pesant pres de cent megaoctets. */
+    private var bath = 0
     private fun shoot(s: Sim) {
-        val stage = g.diorama?.stage ?: return
+        val stage = g.diorama?.stage ?: return; if (bath > 1) return
         firedAt = g.clock; g.buzz(HapticFeedbackConstants.CONFIRM); g.synthClick(4)
         if (pose == 0f) {
             val z = min(3840f / max(g.width, g.height), 2f); val w = (g.width * z).toInt() / 2 * 2; val h = (g.height * z).toInt() / 2 * 2; val name = s.city.name
-            runCatching { val b = ByteBuffer.allocateDirect(w * h * 4); stage.grab(w, h, true, b) { desk.execute { develop(name, w, h) { y, row -> b.duplicate().apply { position(y * w * 4) }.get(row) } } } }.onFailure { failedAt = g.clock }
+            runCatching { val b = ByteBuffer.allocateDirect(w * h * 4); bath++; stage.grab(w, h, true, b) { desk.execute { develop(name, w, h) { y, row -> b.duplicate().apply { position(y * w * 4) }.get(row) } } } }.onFailure { failedAt = g.clock }
         } else run = runCatching { Run((pose * 30).toInt(), g.width, g.height) }.onFailure { failedAt = g.clock }.getOrNull()
     }
     /**
@@ -145,7 +147,7 @@ internal class Finder(private val g: GameView) {
     fun frame(s: Sim, dt: Float) {
         val r = run ?: return; if (dt == 0f || r.asked >= r.n) return; val stage = g.diorama?.stage ?: return
         val b = r.spare.removeFirst(); r.asked++; val name = s.city.name
-        stage.grab(r.w, r.h, false, b) { desk.execute { add(r, b); g.post { r.spare.addLast(b); r.got++; if (r.got == r.n && run === r) { run = null; firedAt = g.clock; g.synthClick(5); g.buzz(HapticFeedbackConstants.CONFIRM); desk.execute { print(r, name) } } } } }
+        stage.grab(r.w, r.h, false, b) { desk.execute { add(r, b); g.post { r.spare.addLast(b); r.got++; if (r.got == r.n && run === r) { run = null; bath++; firedAt = g.clock; g.synthClick(5); g.buzz(HapticFeedbackConstants.CONFIRM); desk.execute { print(r, name) } } } } }
     }
     private fun rows(h: Int, work: (Int) -> Unit) { val n = 4; crew.invokeAll((0 until n).map { i -> Callable { for (y in h * i / n until h * (i + 1) / n) work(y) } }) .forEach { it.get() } }
     /** La lumiere s'additionne comme sur un capteur : une lanterne qui passe pese bien plus qu'un pre, et laisse son trait. */
@@ -167,7 +169,7 @@ internal class Finder(private val g: GameView) {
             out.setPixels(px, 0, w, 0, 0, w, h)
             val uri = save(out, name); val z = 256f / min(w, h); val small = Bitmap.createScaledBitmap(out, (w * z).toInt(), (h * z).toInt(), true); out.recycle(); uri to small
         }.onFailure { android.util.Log.e("mini", "photo", it) }.getOrNull()
-        g.post { if (done == null) failedAt = g.clock else { saved = done.first; thumb = done.second; thumbAt = g.clock } }
+        g.post { bath = max(0, bath - 1); if (done == null) failedAt = g.clock else { saved = done.first; thumb = done.second; thumbAt = g.clock } }
     }
     private fun save(b: Bitmap, name: String): Uri {
         val r = g.context.contentResolver; val now = System.currentTimeMillis()
