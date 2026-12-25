@@ -119,6 +119,13 @@ class Track(val pts: List<V2>, private val lead: Float = 0f) {
     fun dir(s: Float): V2 = seg(s.coerceIn(lead + .01f, max(lead + .01f, length - lead - .01f))).let { (pts[it + 1] - pts[it]).unit() }
     fun samples(step: Float): List<V2> { val n = max(1, (length / step).toInt()); return (0..n).map { at(length * it / n) } }
     fun reversed() = Track(pts.reversed(), lead)
+    /** Distance le long du trace du point le plus proche de p. */
+    fun near(p: V2): Float {
+        var m = Float.MAX_VALUE; var s = 0f
+        for (i in 1 until pts.size) { val a = pts[i - 1]; val d = pts[i] - a; val l = d.x * d.x + d.y * d.y; val t = if (l < 1e-6f) 0f else (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l).coerceIn(0f, 1f)
+            val e = (a + d * t).dist(p); if (e < m) { m = e; s = cum[i - 1] + (cum[i] - cum[i - 1]) * t } }
+        return s
+    }
     fun dist(p: V2): Float {
         var m = Float.MAX_VALUE
         for (i in 1 until pts.size) m = min(m, distToSegment(p, pts[i - 1], pts[i]))

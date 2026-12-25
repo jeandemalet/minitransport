@@ -605,7 +605,7 @@ class MainActivity : ComponentActivity() {
         Stage {
             Huge("Jour ${s.state.day + 1}", if (wide) 40 else 54)
             Spacer(Modifier.height(if (wide) 4.dp else 14.dp))
-            val new = s.state.novelty; val water = s.currents?.kind?.takeIf { s.state.day == 1 }
+            val new = s.state.novelty; val water = s.currents?.kind?.takeIf { s.state.day == 1 }?.let { Triple(sign(it), it.title, it.boon) } ?: s.manners?.kind?.takeIf { s.state.day == 1 }?.let { Triple(sign(it), it.title, it.boon) }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 val free = listOf(if (s.state.canal) Triple(Sign.CANAL, "+${s.nightly}", 0) else if (s.state.road) Triple(Sign.ROAD, "+${s.nightly}", 0) else Triple(Sign.TRAM, "+${s.nightly}", 0)) + listOfNotNull(s.state.twist?.bonus?.let { Triple(face(it), "+1", 1) })
                 for ((g, n, i) in free) Row(Modifier.enter(entrance(Conductor.GRID * i + synth.latency)), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(g, 36.dp, Cream); Text(n, fontSize = 24.sp, fontFamily = Heavy, color = Cream) }
@@ -622,9 +622,9 @@ class MainActivity : ComponentActivity() {
             if (water != null) {
                 Spacer(Modifier.height(if (wide) 8.dp else 22.dp))
                 Row(Modifier.enter(entrance(Conductor.GRID * 2 + synth.latency), .2f).fillMaxWidth().background(Dark).padding(vertical = if (wide) 6.dp else 14.dp), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                    Icon(sign(water), if (wide) 44.dp else 60.dp, hue(2)); Text(water.title, fontSize = (if (wide) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
+                    Icon(water.first, if (wide) 44.dp else 60.dp, hue(2)); Text(water.second, fontSize = (if (wide || water.second.length > 10) 32 else 42).sp, fontFamily = Heavy, color = hue(2))
                 }
-                Text(water.boon, Modifier.enter(entrance(Conductor.GRID * 3 + synth.latency)).padding(horizontal = 28.dp).padding(top = if (wide) 4.dp else 10.dp), fontSize = (if (wide) 16 else 19).sp, fontFamily = Heavy, color = Cream, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(water.third, Modifier.enter(entrance(Conductor.GRID * 3 + synth.latency)).padding(horizontal = 28.dp).padding(top = if (wide) 4.dp else 10.dp), fontSize = (if (wide) 16 else 19).sp, fontFamily = Heavy, color = Cream, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(if (wide) 8.dp else 30.dp))
             val spot = here.current

@@ -7,7 +7,7 @@ import kotlin.math.*
  * Le terrain de la maquette. Au centre, la carte du jeu ; autour, le pays continue a perte de vue : les fleuves font des meandres,
  * la cote se prolonge, des champs puis des montagnes se levent. Tout est calcule depuis la carte et son tirage, rien n'est enregistre.
  */
-class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyline(1f)) {
+class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyline(1f), /** Collines douces : les rues les grimpent. */ private val mild: Boolean = false) {
     private val s = (seed and 0xFFFF).toInt()
     private fun hash(x: Int, y: Int): Float { var h = x * 374761393 + y * 668265263 + s * 1274126177; h = (h xor (h ushr 13)) * 1103515245; return ((h xor (h ushr 16)) and 0xFFFFFF) / 16777216f }
     /** Bruit doux entre 0 et 1. */
@@ -67,13 +67,14 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
         var h = 0f
         for ((k, l) in t.hills.withIndex()) if (t.brows[k].near(p, 0f) && inside(p, l)) {
             var e = 1e9f; for (i in l.indices) e = min(e, distToSegment(p, l[i], l[(i + 1) % l.size]))
+            if (mild) { h = max(h, 42f * smooth(e / 72f)); continue }
             // Un pied raide, puis une croupe qui monte encore au coeur du massif.
             h = max(h, (30f * smooth(e / 24f) + 30f * smooth((e - 14f) / 50f) + 34f * smooth((e - 46f) / 40f)) * (1f + .12f * sin(p.x * .09f) * cos(p.y * .11f)))
         }
         return h
     }
     /** Bouche de tunnel : au pied de la colline, vers l'interieur, avec la longueur de la tranchee jusqu'au portail. */
-    class Mouth(val m: V2, val dir: V2, val d: Float)
+    data class Mouth(val m: V2, val dir: V2, val d: Float)
     fun mouth(m: V2, dir: V2): Mouth { var d = 6f; while (d < 40f && hill(m + dir * d) < 25f) d += 2f; return Mouth(m, dir, d) }
     /** La colline s'ouvre en tranchee jusqu'au portail ; au-dela, elle recouvre la route. */
     private fun cut(h: Float, p: V2, cuts: List<Mouth>): Float {
@@ -81,6 +82,12 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
         for (c in cuts) { val v = p - c.m; val along = v.x * c.dir.x + v.y * c.dir.y; val lat = abs(v.x * c.dir.y - v.y * c.dir.x); if (along !in -30f..c.d + 40f || lat > 60f) continue
             o = if (along < c.d) min(o, max(0f, (lat - 19f) * 1.7f)) else max(o, 28f * (1f - smooth((lat - 24f) / 26f)) * (1f - smooth((along - c.d - 22f) / 18f))) }
         return o
+    }
+    /** Une rue qui grimpe, ou une maison perchee, est de niveau en travers : le talus la rejoint de part et d'autre. */
+    private fun terrace(h: Float, p: V2, ramps: List<Pair<V2, V2>>): Float {
+        var best = 40f; var q = p
+        for ((a, b) in ramps) { val d = b - a; val l = d.x * d.x + d.y * d.y; val t = if (l < 1f) 0f else (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l).coerceIn(0f, 1f); val o = a + d * t; val e = p.dist(o); if (e < best) { best = e; q = o } }
+        return if (best >= 40f) h else lerp(hill(q), h, smooth((best - 17f) / 23f))
     }
     private fun roll(p: V2, d: Float) = (36f * (noise(p.x / 430f, p.y / 430f) * 2 - 1) + 9f * (noise(p.x / 190f, p.y / 190f) * 2 - 1)) * smooth((d - 16f) / 150f) * sky.roll
     /** Le volcan se leve au fond du premier regard, telephone debout, la ou les eaux lui laissent de la place. */
@@ -117,7 +124,7 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
     fun strand(p: V2) = read(sand, p.x, p.y)
 
     /** Une nappe de terrain et son eau. hole : partie deja couverte par une nappe plus fine. */
-    inner class Patch(private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float, private val g: Float, private val hole: FloatArray? = null, private val cuts: List<Mouth> = emptyList()) {
+    inner class Patch(private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float, private val g: Float, private val hole: FloatArray? = null, private val cuts: List<Mouth> = emptyList(), private val ramps: List<Pair<V2, V2>> = emptyList()) {
         private val w = ((x1 - x0) / g).roundToInt(); private val h = ((z1 - z0) / g).roundToInt(); private val total = (w + 1) * (h + 1)
         private val px = FloatArray(total); private val pz = FloatArray(total); private val y = FloatArray(total); private val d = FloatArray(total); private val b = FloatArray(total); private val e = FloatArray(total)
         private fun gap(i: Int, j: Int) = hole != null && x0 + i * g >= hole[0] - .1f && x0 + (i + 1) * g <= hole[1] + .1f && z0 + j * g >= hole[2] - .1f && z0 + (j + 1) * g <= hole[3] + .1f
@@ -130,7 +137,7 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
             for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f || (g > 50f && d[k] < EDGE - g * .1f)) continue
                 val gx = d[k + 1] - d[k - 1]; val gz = d[k + w + 1] - d[k - w - 1]; val l = hypot(gx, gz); if (l < g * .6f) continue
                 val m = (EDGE - d[k]).coerceIn(-g * .48f, g * .48f); px[k] += gx / l * m; pz[k] += gz / l * m; still[k] = false }
-            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } }
+            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (ramps.isEmpty() || it == 0f) it else terrace(it, p, ramps) }.let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } }
         }
         val land: Mesh.() -> Unit get() = shape(y)
         /** Le meme terrain, creuse le long des canaux ; les sommets voisins se rangent sous le quai, et l'herbe le longe d'un trait net. */
@@ -170,7 +177,7 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
             for (j in 0 until h) for (i in 0 until w) if (!gap(i, j)) { val k = j * (w + 1) + i; if (minOf(d[k], d[k + 1], d[k + w + 1], d[k + w + 2]) < EDGE + .5f) quad(v(k), v(k + 1), v(k + w + 2), v(k + w + 1)) }
         }
     }
-    fun centre(cuts: List<Mouth> = emptyList()) = Patch(X0, X1, Z0, Z1, G, null, cuts)
+    fun centre(cuts: List<Mouth> = emptyList(), ramps: List<Pair<V2, V2>> = emptyList()) = Patch(X0, X1, Z0, Z1, G, null, cuts, ramps)
     fun around() = Patch(-1300f, 2900f, -1250f, 2150f, 20f, floatArrayOf(X0, X1, Z0, Z1))
     fun horizon() = Patch(-5300f, 6900f, -5250f, 6150f, 100f, floatArrayOf(-1300f, 2900f, -1250f, 2150f))
 

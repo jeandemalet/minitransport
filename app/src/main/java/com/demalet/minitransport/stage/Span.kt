@@ -173,7 +173,7 @@ class Decks(private val parts: List<Part>, private val land: Terrain, private va
  * Rues en pente : les ponts du reseau routier et leurs rampes. La hauteur ne depend que de la distance a l'eau, comptee
  * le long des rues : une seule pente reguliere, continue a chaque carrefour, et a plat aux portes des maisons.
  */
-class Slopes(private val net: Roads, private val land: Terrain) {
+class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'une colline que les rues grimpent. */ private val brow: (V2) -> Float = { 0f }) {
     /** wet : bouts du troncon au-dessus de l'eau, de 0 a 1 ; null sur la terre ferme. */
     inner class Piece(val i: Int, val j: Int, val wet: ClosedFloatingPointRange<Float>?, private val top: Float) {
         val a = Cell.pos(i); val b = Cell.pos(j); private val full = a.dist(b); private val l = ramp(i, j); private val pad = pad(i)
@@ -229,7 +229,12 @@ class Slopes(private val net: Roads, private val land: Terrain) {
         for (q in pieces) { val d = q.b - q.a; val t = (((p.x - q.a.x) * d.x + (p.y - q.a.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0f, 1f); val e = p.dist(q.a + d * t); if (e < best) { best = e; o = q to t } }
         return o
     }
-    fun y(p: V2) = at(p)?.let { (q, t) -> q.y(t) } ?: 0f
+    /** Hauteur d'un pont et de ses rampes. */
+    fun deck(p: V2) = at(p)?.let { (q, t) -> q.y(t) } ?: 0f
+    private val up = net.climbs.map { k -> Cell.ends(k).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } }
+    /** Rien ne quitte le sol. */
+    val level get() = pieces.isEmpty() && up.isEmpty()
+    fun y(p: V2): Float { val d = if (pieces.isEmpty()) 0f else deck(p); return if (up.isEmpty() || up.none { (a, b) -> distToSegment(p, a, b) < 15f }) d else max(d, brow(p)) }
     /** Dessous de l'ouvrage : plein sur la terre, une arche au-dessus de chaque bras d'eau. */
     fun foot(p: V2, y: Float): Float {
         val (q, t) = at(p) ?: return -9f; val w = q.wet; if (w == null || t !in w) return -9f

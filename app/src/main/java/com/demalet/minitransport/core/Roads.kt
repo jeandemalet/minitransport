@@ -49,6 +49,8 @@ class Car(
     var stopped: Boolean = true, var timer: Float = 0f, var stuck: Float = 0f,
     /** Place prise en plus de celle d'une voiture, devant et derriere : un vaporetto est long. */
     val long: Float = 0f,
+    /** Un velo : il roule au bord de la chaussee, sans gener personne. */
+    val bike: Boolean = false,
 ) {
     /** Trace pour lequel ce trajet a ete verifie, et distance jusqu'au prochain carreau. */
     @kotlinx.serialization.Transient internal var seen = -1
@@ -78,7 +80,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private var linked = IntArray(0)
     private val flyover = Flyover { near.getOrNull(it) }
     /** Maisons : leur allee est etroite, les voitures s'y serrent au milieu. */
-    var homes: Set<Int> = emptySet(); set(v) { if (field.isEmpty()) flights.clear(); field = v; flyover.homes.fill(false); for (c in v) if (c in flyover.homes.indices) flyover.homes[c] = true }
+    var homes: Set<Int> = emptySet(); set(v) { if (field.isEmpty()) flights.clear(); field = v; flyover.homes.fill(false); for (c in v) if (c in flyover.homes.indices) flyover.homes[c] = true; if (bores >= 0) refresh() }
     /** Milieux des batiments : aucune autoroute ne passe dessus. */
     var bodies: List<V2> = emptyList(); set(v) { if (field.isEmpty()) flights.clear(); field = v; flyover.bodies = v }
     /** Maisons et batiments : on y arrive, on ne les traverse pas. */
@@ -89,6 +91,11 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Troncons sous une colline, et nombre de tunnels. */
     var dug: Set<Int> = emptySet(); private set
     var tunnels = 0; private set
+    /** Rues en pente : troncons qui grimpent une colline a ciel ouvert, faute de tunnel. */
+    var climbs: Set<Int> = emptySet(); private set
+    /** Tunnels que l'on possede, dans une ville ou les rues grimpent sans eux ; -1 ailleurs. */
+    private var bores = -1
+    fun bore(n: Int) { if (n != bores) { bores = n; refresh() } }
 
     // ---------------------------------------------------------------- canaux
     /** Eau naturelle : on y navigue partout, sans attendre a un croisement. */
@@ -97,6 +104,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Allure : un bateau va moins vite qu'une voiture. */
     /** Courants : l'eau porte ou freine. */
     var pull: Pull? = null
+    /** Ce qui barre une rue ou un carrefour pour un moment. */
+    var gate: Gate? = null
     /** Les allures ont change : les trajets se recalculent. */
     fun stir() = trees.clear()
     var haste = 1f
@@ -168,21 +177,22 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         flyover.keep(highways); nodes = all; linked = all.toIntArray(); rank.fill(-1); for (i in linked.indices) { val c = linked[i]; rank[c] = i }
         for (c in many.indices) many[c] = (near[c]?.size ?: 0) >= 3 && !open(c)
         wet = if (basins != null) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
-        dug = if (land.hills.isEmpty()) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.hill(it) } }
-        bridges = runs(wet); tunnels = runs(dug)
+        val holes = if (land.hills.isEmpty()) emptySet() else edges.filterTo(LinkedHashSet()) { k -> along(k) { land.hill(it) } }
+        bridges = runs(wet).size
+        // Les premieres rues tracees prennent les tunnels ; les suivantes grimpent.
+        if (bores < 0) { dug = holes; tunnels = runs(dug).size; climbs = emptySet() }
+        // Une rue qui mene a une maison perchee ne passe jamais dessous.
+        else { val list = runs(holes); val under = list.filter { r -> r.none { k -> Cell.ends(k).toList().any { it in homes && land.hill(Cell.pos(it)) } } }.take(bores); dug = under.flatMapTo(HashSet()) { it }; tunnels = under.size; climbs = holes.filterTo(HashSet()) { it !in dug } }
     }
     /** Ouvrages distincts : des troncons qui se suivent n'en font qu'un. */
-    private fun runs(set: Set<Int>): Int {
-        val left = set.toMutableSet(); var n = 0
+    private fun runs(set: Set<Int>): List<List<Int>> {
+        val left = LinkedHashSet(set); val out = ArrayList<List<Int>>()
         while (left.isNotEmpty()) {
-            n++
-            val todo = arrayListOf(left.first().also { left -= it })
-            while (todo.isNotEmpty()) {
-                val k = todo.removeAt(todo.size - 1)
-                for (c in Cell.ends(k).toList()) for (n in by(c)) Cell.key(c, n).let { if (left.remove(it)) todo += it }
-            }
+            val run = arrayListOf(left.first().also { left -= it }); var i = 0
+            while (i < run.size) for (c in Cell.ends(run[i++]).toList()) for (n in by(c)) Cell.key(c, n).let { if (left.remove(it)) run += it }
+            out += run
         }
-        return n
+        return out
     }
 
     private fun tree(from: Int) = trees.getOrPut(from) { grow(from) }
@@ -251,13 +261,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Position sur la chaussee : la voiture suit la meme courbe que la route dessinee, sur la voie de droite. */
     fun place(c: Car): Pair<V2, V2> {
         ring(c)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
-        val w = c.way
+        val w = c.way; val side = if (c.bike) KERB else LANE
         val i = w[c.i]; val j = w[min(c.i + 1, w.size - 1)]; val a = Cell.pos(i); val b = Cell.pos(j)
         val l = span(i, j); val d = lead(i, j)
         fun arc(p0: V2, p1: V2, p2: V2, t: Float): Pair<V2, V2> {
             val q = p0 * ((1 - t) * (1 - t)) + p1 * (2 * t * (1 - t)) + p2 * (t * t)
             val e = ((p1 - p0) * (1 - t) + (p2 - p1) * t).unit()
-            return q + e.perp() * LANE to e
+            return q + e.perp() * side to e
         }
         if (c.i > 0 && c.s < half(a, b)) {
             val z = Cell.pos(w[c.i - 1])
@@ -267,9 +277,9 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val z = Cell.pos(w[c.i + 2])
             return arc(b + lead(j, i) * half(a, b), b, b + lead(j, w[c.i + 2]) * half(b, z), .5f - .5f * (l - c.s) / half(a, b))
         }
-        if (fast(i, j)) fly(i, j).let { t -> val e = (t.at(min(l, c.s + 5f)) - t.at(max(0f, c.s - 5f))).unit(); return t.at(c.s) + e.perp() * LANE to e }
+        if (fast(i, j)) fly(i, j).let { t -> val e = (t.at(min(l, c.s + 5f)) - t.at(max(0f, c.s - 5f))).unit(); return t.at(c.s) + e.perp() * side to e }
         val calm = min(if (i in homes) c.s / max(1f, l - 20f) else 1f, if (j in homes) (l - c.s) / max(1f, l - 20f) else 1f).coerceIn(0f, 1f)
-        return a + d * c.s + d.perp() * (LANE * lerp(.25f, 1f, calm)) to d
+        return a + d * c.s + d.perp() * (side * lerp(.25f, 1f, calm)) to d
     }
 
     /** Fait avancer les voitures : chacune garde ses distances, un carrefour n'en laisse passer qu'une. */
@@ -308,8 +318,10 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s - it.long } ?: 1e9f
                 if (gap > 1e8f) gap = rest + head - c.long
                 val node = c.way[c.i + 1]
-                if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
-                if (rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
+                val bar = gate?.let { rest < STOP + 10f && (it.shut(node, c.way[c.i + 2]) && !it.shut(c.way[c.i], node) || rest > 15f && it.held(node)) } == true
+                if (bar) { gap = min(gap, GAP + max(0f, rest - (if (gate!!.held(node)) 25f else 12f)) * .5f); c.stuck = min(c.stuck, 3f) }
+                else if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
+                if (!bar && rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
             }
             val here = rings[c]
             if (here != null) {
@@ -339,7 +351,18 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         }
     }
 
+    /** Les velos vont a leur allure au bord de la chaussee, sans attendre personne ; seul un pont leve les arrete. */
+    fun pedal(bikes: List<Car>, dt: Float, arrive: (Car) -> Unit, lost: (Car) -> Unit) {
+        for (c in bikes) {
+            if (c.stopped) continue
+            if (c.seen != version || c.seenWay !== c.way) { c.seen = version; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) { val fresh = path(c.way[c.i], c.way.last()); if (fresh == null) { lost(c); continue }; c.way = fresh; c.i = 0; c.s = 0f }; c.seenWay = c.way }
+            val l = span(c.way[c.i], c.way[c.i + 1]); c.v = min(BIKE, c.v + 60f * dt); c.s += c.v * dt
+            if (c.s >= l) { if (c.i + 2 < c.way.size) { c.s -= l; c.i++ } else { c.s = l; c.stopped = true; c.v = 0f; arrive(c) } }
+        }
+    }
+
     companion object {
+        /** Allure d'un velo, et sa place au bord de la chaussee. */ const val BIKE = 46f; const val KERB = 9.6f
         /** Partie droite d'une bretelle : les rues s'y raccordent. */ const val RAMP = 30f
         private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
     }

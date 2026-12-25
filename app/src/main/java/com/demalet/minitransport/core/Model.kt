@@ -198,6 +198,8 @@ class GameState(
     val daily: Int = 0, val twist: Twist? = null,
     /** Partie expert : ce qui est trace ne se retire plus. */
     val hard: Boolean = false,
+    /** Jeu de routes depuis la 9.0 : ce que la ville a de particulier. */
+    val habit: Habit? = null,
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
@@ -247,4 +249,9 @@ sealed interface Event {
     data object DayEnd : Event
     data object GiftTaken : Event
     data object Over : Event
+    /** Ce que les rues d'une ville ont de particulier : un lieu en fete, l'heure de pointe d'une couleur, un navire, une caravane ou une bete qui arrive, une bete qu'on touche. */
+    data class Festive(val shop: Int, val x: Float) : Event
+    data class Peak(val color: Int) : Event
+    data class Passing(val kind: Trait, val x: Float) : Event
+    data class Shooed(val kind: Trait, val x: Float, val id: Int) : Event
 }

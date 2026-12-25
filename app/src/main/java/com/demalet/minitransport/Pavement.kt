@@ -1,5 +1,6 @@
 package com.demalet.minitransport
 
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -97,6 +98,43 @@ class Pavement(private val g: GameView) {
             pen.color = g.mix(ground, INK, if (g.night > .5f) .1f else .72f); for (q in listOf(n, n * -1f)) g.band(c, listOf(a + q, b + q), 3f) }
         g.basinsOf(c, s)
     }
+    private val zone = Path()
+    private fun surface(c: Canvas, wide: Float) {
+        paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 2 * (Streets.DRIVE + wide); c.drawPath(drives, paint); paint.strokeWidth = 2 * (Streets.WIDE + wide); c.drawPath(lines, paint)
+        paint.style = Paint.Style.FILL; c.drawPath(if (wide > 0f) outer else inner, paint); paint.style = Paint.Style.STROKE
+    }
+    /** Repeint ces troncons par-dessus une colline, en suivant leurs virages. */
+    fun over(c: Canvas, keys: Iterable<Int>) {
+        for (e in 0..1) {
+            zone.rewind()
+            // Le bitume deborde un peu au bout : la bordure ne laisse aucun filet.
+            for (k in keys) { val (i, j) = Cell.ends(k); val d = (Cell.pos(j) - Cell.pos(i)).unit(); val n = d.perp() * 21f; val a = Cell.pos(i) - d * (e * 3f); val b = Cell.pos(j) + d * (e * 3f)
+                zone.moveTo(a.x + n.x, a.y + n.y); zone.lineTo(b.x + n.x, b.y + n.y); zone.lineTo(b.x - n.x, b.y - n.y); zone.lineTo(a.x - n.x, a.y - n.y); zone.close() }
+            g.world(c) { c.save(); c.clipPath(zone); paint.color = if (e == 0) curb else tar; surface(c, if (e == 0) EDGE else 0f); c.restore() }
+        }
+    }
+
+    private var verts = FloatArray(0); private var tints = IntArray(0); private var count = 0
+    private val veil = Paint(); private val keep = Paint().apply { blendMode = BlendMode.DST_IN }; private val sums = FloatArray(4096); private val much = IntArray(4096)
+    private fun tri(a: V2, b: V2, d: V2, p: Int, q: Int, r: Int) {
+        if (count * 2 + 6 > verts.size) { verts = verts.copyOf(verts.size * 2 + 1536); tints = IntArray(verts.size).also { tints.copyInto(it) } }
+        for ((v, t) in arrayOf(a to p, b to q, d to r)) { verts[count * 2] = v.x; verts[count * 2 + 1] = v.y; tints[count++] = t }
+    }
+    /** Voile sur la chaussee, de cette couleur, plus ou moins dense selon le troncon ; il se fond de l'un a l'autre. */
+    fun coat(c: Canvas, s: Sim, color: Int, dense: (Int) -> Float) {
+        val keys = s.state.roads; sums.fill(0f); much.fill(0); count = 0; var top = 0f
+        for (k in keys) { val v = dense(k); top = max(top, v); val (a, b) = Cell.ends(k); sums[a] += v; sums[b] += v; much[a]++; much[b]++ }
+        if (top < .02f) return
+        fun node(n: Int) = g.alpha(color, sums[n] / much[n])
+        for (n in much.indices) if (much[n] > 0 && sums[n] > 0f) { val o = Cell.pos(n); val t = node(n); for (i in 0 until 8) tri(o, o + SIDES[i] * 24f, o + SIDES[(i + 1) % 8] * 24f, t, t, t) }
+        for (k in keys) { val (i, j) = Cell.ends(k); if (sums[i] + sums[j] <= 0f) continue; val a = Cell.pos(i); val b = Cell.pos(j); val m = (a + b) * .5f; val n = (b - a).unit().perp() * 17f; val x = g.alpha(color, .5f * dense(k) + .25f * (sums[i] / much[i] + sums[j] / much[j])); val p = node(i); val q = node(j)
+            tri(a + n, m + n, m - n, p, x, x); tri(a + n, m - n, a - n, p, x, p); tri(m + n, b + n, b - n, x, q, q); tri(m + n, b - n, m - n, x, q, x) }
+        g.world(c) {
+            c.saveLayer(null, null); veil.blendMode = BlendMode.SRC; c.drawVertices(Canvas.VertexMode.TRIANGLES, count * 2, verts, 0, null, 0, tints, 0, null, 0, 0, veil)
+            c.saveLayer(null, keep); paint.color = INK; surface(c, 0f); c.restore(); c.restore()
+        }
+    }
     /** Ou commence le pont de n vers m : au bout du troncon, ou un peu plus loin si d'autres rues s'y raccordent. */
     private fun foot(s: Sim, n: Int, m: Int): V2 {
         val o = Cell.pos(n); val d = (Cell.pos(m) - o).unit(); val rest = s.net.around(n).filter { it != m }.map { s.net.lead(n, it) }
@@ -129,6 +167,7 @@ class Pavement(private val g: GameView) {
     }
 
     companion object {
+        private val SIDES = List(8) { V2(1f, 0f).rot(it * PI.toFloat() / 4) }
         /** Largeur de la bordure. */
         const val EDGE = 2f
         val DAY = 0xFF85878C.toInt(); val NIGHT = 0xFF4C515C.toInt()

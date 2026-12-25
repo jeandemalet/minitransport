@@ -267,6 +267,18 @@ class Conductor(private val synth: Synth) {
             // L'eau qui se met a courir monte ; celle qu'on inverse redescend.
             is Event.Stream -> { for (i in 0..3) synth.play(Timbre.VERRE, tone(if (e.new) 2 + i * 2 else 7 - i * 2), .06f, pan(e.x), i * GRID / 2); synth.play(Timbre.SOUFFLE, tone(4), .07f, pan(e.x)) }
             is Event.Joined -> { synth.play(Timbre.VERRE, tone(4), .07f, pan(e.x)); synth.play(Timbre.VERRE, tone(6), .07f, pan(e.x), GRID / 2) }
+            // Caracteres de ville : la fete monte, l'heure de pointe frappe deux fois, le navire corne, les grelots passent.
+            is Event.Festive -> { val d = grid(); for (i in 0..3) synth.play(Timbre.VERRE, tone(3 + i), .06f, pan(e.x), d + i * GRID / 2); synth.play(Timbre.CORDE, tone(2), .1f, pan(e.x), d); return d }
+            is Event.Peak -> { val d = grid(); for (i in 0..1) synth.play(Timbre.CORDE, tone(home[e.color % 7]), .11f, delay = d + i * GRID); synth.play(Timbre.CORDE, tone(home[e.color % 7] + 2), .11f, delay = d + 2 * GRID); return d }
+            is Event.Passing -> { val d = grid()
+                when (e.kind) {
+                    Trait.LEVIS -> for (i in 0..1) synth.play(Timbre.FEUTRE, root - 5f + 5 * i, .13f, pan(e.x), d + i * .06f)
+                    Trait.CARAVANE -> for (i in 0..4) synth.play(Timbre.VERRE, tone(5 + i % 2), .035f, pan(e.x), d + i * GRID * 1.5f)
+                    Trait.VACHE -> for (i in 0..1) synth.play(Timbre.VERRE, tone(1 + i), .07f, pan(e.x), d + i * GRID * 2)
+                    else -> { synth.play(Timbre.CORDE, tone(7), .07f, pan(e.x), d); synth.play(Timbre.CORDE, tone(5), .07f, pan(e.x), d + GRID) }
+                }
+                return d }
+            is Event.Shooed -> for (i in 0..2) synth.play(if (e.kind == Trait.VACHE) Timbre.VERRE else Timbre.BOIS, tone(2 + 2 * i), .1f, pan(e.x), i * GRID / 2)
             is Event.Refused -> {
                 // Deux coups de bois qui descendent, assez haut pour sortir d'un telephone.
                 synth.play(Timbre.BOIS, tone(3), .16f)

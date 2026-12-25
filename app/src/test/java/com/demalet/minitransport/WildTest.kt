@@ -57,7 +57,7 @@ class WildTest {
             8 -> { st.highways.randomOrNull(r)?.let(s::dropHighway); "retire l'autoroute" }
             9 -> { s.addRound(s.net.nodes.randomOrNull(r) ?: near()); "rond-point" }
             10 -> { s.addLight(s.net.nodes.randomOrNull(r) ?: near()); "feu" }
-            11 -> { if (r.nextBoolean()) st.rounds.removeFirstOrNull() else st.lights.removeFirstOrNull(); s.net.let { }; "retire l'ouvrage" }
+            11 -> { if (s.manners?.shoo(Cell.pos(near()), 90f) == true) "chasse" else if (r.nextBoolean()) st.rounds.removeFirstOrNull() else st.lights.removeFirstOrNull(); s.net.let { }; "retire l'ouvrage" }
             12 -> { lag!!.spot(Cell.pos(near()), 200f)?.let { lag.add(it) }; "ponton" }
             13 -> { st.piers.randomOrNull(r)?.let { p -> if (r.nextBoolean()) lag!!.drop(p) else lag!!.spot(Cell.pos(near()), 200f, p)?.let { lag.move(p, it) } }; "bouge un ponton" }
             14 -> { lag!!.launch(st.shops.random(r)); "vaporetto" }

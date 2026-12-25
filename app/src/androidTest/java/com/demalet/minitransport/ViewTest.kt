@@ -43,4 +43,32 @@ class ViewTest {
             ui { v.visibility = android.view.View.GONE }
         }
     }
+
+    /** Toutes les parties posees dans files/atlas, l'une apres l'autre : une image du plan, puis une de la maquette si « maquette ». */
+    @Test fun atlas() {
+        val i = InstrumentationRegistry.getInstrumentation(); val args = InstrumentationRegistry.getArguments(); val only = args.getString("atlas") ?: return
+        still = true
+        ActivityScenario.launch(MainActivity::class.java).use {
+            Thread.sleep(1500)
+            var a: MainActivity? = null
+            i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
+            val act = a!!; val v = act.game; val dir = File(act.filesDir, "atlas")
+            fun ui(f: () -> Unit) { val t = java.util.concurrent.FutureTask { f() }; act.runOnUiThread(t); t.get() }
+            fun shot(n: String) { val s = i.uiAutomation.takeScreenshot(); File(dir, "$n.jpg").outputStream().use { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+            Thread.sleep(1500); still = false
+            for (f in dir.listFiles()!!.filter { it.name.endsWith(".json") && Regex(only).containsMatchIn(it.name) }.sortedBy { it.name }) {
+                val n = f.name.removeSuffix(".json")
+                ui {
+                    val g = Json { ignoreUnknownKeys = true }.decodeFromString<com.demalet.minitransport.core.GameState>(f.readText())
+                    MainActivity::class.java.getDeclaredMethod("play", com.demalet.minitransport.core.GameState::class.java).apply { isAccessible = true }.invoke(act, g); v.solid(false); v.speed = 1
+                }
+                Thread.sleep(3500); shot("p_$n")
+                if (args.getString("maquette") == null) continue
+                ui { v.solid(true); v.diorama!!.stage.steady = true }
+                val t0 = System.currentTimeMillis(); while (v.depth < 1f && System.currentTimeMillis() - t0 < 90000) Thread.sleep(200)
+                Thread.sleep(2500); shot("m_$n"); android.util.Log.i("MiniVue", "$n en ${System.currentTimeMillis() - t0} ms")
+            }
+            ui { v.visibility = android.view.View.GONE }
+        }
+    }
 }

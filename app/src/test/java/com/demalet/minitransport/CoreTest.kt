@@ -19,7 +19,7 @@ class CoreTest {
 
         fun act() {
             if (st.phase == Phase.CHOICE) {
-                if (st.road) { if (Gift.TUNNEL in st.gifts && s.tunnelsFree() <= 0 && s.peaks > 0) s.choose(Gift.TUNNEL) else s.choose(st.gifts.first { it != Gift.TUNNEL || st.gifts.size == 1 }); return }
+                if (st.road) { if (Gift.TUNNEL in st.gifts && s.tunnelsFree() <= 0 && s.peaks > 0 && s.manners?.climbs != true) s.choose(Gift.TUNNEL) else s.choose(st.gifts.first { it != Gift.TUNNEL || st.gifts.size == 1 }); return }
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
                 val order = listOf(Gift.LIGNE, Gift.METRO, Gift.CABLE, Gift.SHINKANSEN, Gift.TAXI, Gift.MONORAIL, Gift.DIRIGEABLE, Gift.MONTGOLFIERE, Gift.CERFVOLANT, Gift.TUKTUK, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
                 val dry = s.peaks > 0 && s.tunnelsFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
@@ -79,8 +79,9 @@ class CoreTest {
         private fun drive() {
             if (st.canal) { if (active || st.day == 0) sail(); return }
             if (!active && st.roads.isNotEmpty()) return
+            st.habit?.beasts?.firstOrNull { it.up < 0f && it.t > Manners.WALK + 3f }?.let { s.manners!!.shoo(Cell.pos(it.node), 60f) }
             for (h in st.houses) {
-                val mine = st.shops.filter { it.color == h.color }
+                val mine = st.shops.filter { it.color == h.color || h.color == CAB }
                 if (mine.none { s.net.length(h.cell, it.cell) < 1e8f }) mine.sortedBy { it.pos.dist(h.pos) }.firstOrNull { s.link(h.cell, it.cell, .5f) }
             }
             for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, .5f) }
@@ -231,6 +232,7 @@ class CoreTest {
     @Test fun balance() {
         val problems = ArrayList<String>()
         for (game in Game.entries) {
+            if (System.getenv("JEU")?.let { it != game.name } == true) continue
             val road = game.name.lowercase()
             val mid = cities(game).map { c ->
                 val good = java.util.stream.IntStream.rangeClosed(1, 11).parallel().mapToObj { play(c.id, it.toLong(), true, game = game) }.toList()
@@ -773,6 +775,82 @@ class CoreTest {
             while (s.state.day < 4 || s.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.state.houses.forEach { it.overload = 0f }; s.step(dt) }
             repeat(500) { s.state.houses.forEach { it.overload = 0f }; s.step(dt) }
             File("build/own_$id.json").writeText(Json.encodeToString(s.state))
+        }
+    }
+
+    /** Ville de routes jouee par l'automate, sans jamais perdre, jusqu'a ce que la condition soit remplie. */
+    private fun until(id: String, seed: Long, days: Float, ok: (Sim, List<Event>) -> Boolean): Sim? {
+        val s = Sim.of(Game.ROAD, id, seed); val b = Bot(s); var n = 0
+        while (s.state.time < days * Sim.DAY) {
+            if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+            s.state.shops.forEach { it.overload = 0f; it.pins = min(it.pins, 9) }; s.events.clear(); s.step(dt); if (ok(s, s.events)) return s
+        }
+        return null
+    }
+
+    /** Chaque ville de routes a son caractere : il se montre des le deuxieme jour, jamais le premier, et survit a une reprise. */
+    @Test fun everyTownHasItsManner() {
+        val bad = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        CITIES.parallelStream().forEach { c ->
+            val kind = TRAITS[c.id]; val calm = until(c.id, 4, .98f) { s, e -> e.any { it is Event.Festive || it is Event.Peak || it is Event.Passing } || s.state.cars.any { it.bike } || s.state.houses.any { it.color == CAB } || s.state.habit?.let { it.fall > 0f || it.cover.isNotEmpty() } == true || s.net.climbs.isNotEmpty() }
+            if (calm != null) bad += "${c.id} : deja le premier jour"
+            if (kind == null) { if (Sim.of(Game.ROAD, c.id, 4).manners != null) bad += "${c.id} : caractere inattendu"; return@forEach }
+            val seen = (1L..4L).map { seed -> until(c.id, seed, 5f) { s, e -> when (kind) {
+                Trait.VELO -> s.state.cars.any { it.bike && it.loaded }; Trait.LEVIS -> s.manners!!.let { m -> m.crossed().any { m.raised(it) > .99f } }; Trait.PENTE -> s.state.cars.any { k -> !k.stopped && Cell.key(k.way[k.i], k.way[k.i + 1]) in s.net.climbs }
+                Trait.NEIGE -> s.state.habit!!.cover.values.any { it > .9f }; Trait.CARAVANE -> s.manners!!.crossed().any { it.lo < s.state.habit!!.s && it.lo > s.state.habit!!.s - 60f }; Trait.MOUSSON -> s.state.habit!!.flood > .9f && s.manners!!.low.isNotEmpty()
+                Trait.TAXI -> s.state.cars.any { it.loaded && s.house(it.home)?.color == CAB }; Trait.FETE -> s.state.habit!!.shop >= 0; Trait.VACHE, Trait.CHAT -> s.state.habit!!.beasts.any { s.manners!!.held(it.node) }; Trait.POINTE -> s.state.habit!!.color >= 0 } } }
+            val n = seen.count { it != null }; println("CARACTERE ${c.id} $kind vu $n fois sur 4, au jour ${seen.filterNotNull().map { "%.1f".format(it.state.time / Sim.DAY) }}")
+            if (n < 3) bad += "${c.id} : $kind ne se voit que $n fois sur 4"
+            // Repris en plein milieu, tout continue.
+            seen.firstOrNull { it != null }?.let { s -> val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); if (r.net.climbs != s.net.climbs) bad += "${c.id} : pentes perdues a la reprise"; repeat(900) { r.step(dt); s.step(dt) }; if (r.state.delivered < s.state.delivered - 4) bad += "${c.id} : reprise ${r.state.delivered} contre ${s.state.delivered}" }
+        }
+        // Ni dans un defi, ni dans une partie libre, ni dans une partie commencee avant.
+        if (Sim.of(Game.ROAD, "londres", 4, daily = 20261225).manners != null || Sim.of(Game.ROAD, "londres", 4, free = true).manners != null || Sim(GameState("londres", 4, 4, road = true)).manners != null) bad += "caractere hors de propos"
+        assertTrue(bad.toString(), bad.isEmpty())
+    }
+
+    @Test fun zzPeek() {
+        for (id in listOf("londres", "petersbourg", "lyon", "sanfrancisco")) for (seed in 1L..3L) { var sails = 0; var cross = 0; var climb = 0; val s = Sim.of(Game.ROAD, id, seed)
+            val last = arrayOfNulls<Sim>(1); until(id, seed, 6f) { x, e -> last[0] = x; sails += e.count { it is Event.Passing }; if (x.manners!!.crossed().isNotEmpty()) cross++; climb = max(climb, x.net.climbs.size); false }
+            val x = last[0]!!; println("PEEK $id $seed passages $sails croise $cross rampes $climb wet ${x.net.wet.size} dug ${x.net.dug.size} tunnels ${x.state.tunnels} ponts ${x.state.bridges} rues ${x.state.roads.size} rivieres ${x.land.rivers.map { "%.0f/%.0f".format(it.width, Track(it.pts).length) }} collines ${x.land.hills.size} attente ${x.state.habit!!.wait}") }
+    }
+
+    /** Pont ouvert : aucune voiture dessus. Bete couchee : personne ne la traverse ; touchee, elle libere le carrefour. */
+    @Test fun nobodyDrivesThrough() {
+        val bad = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        listOf("londres", "petersbourg").flatMap { c -> (1L..4L).map { c to it } }.parallelStream().forEach { (c, seed) -> var over = 0; var up = 0
+            until(c, seed, 7f) { s, _ -> val m = s.manners!!; for (o in m.crossed()) if (m.raised(o) > .15f) { up++; if (s.state.cars.any { k -> !k.stopped && s.net.place(k).first.let { p -> val v = p - o.mid; abs(v.x * o.way.x + v.y * o.way.y) < o.half && abs(v.x * o.way.y - v.y * o.way.x) < 14f } && Cell.key(k.way[k.i], k.way[k.i + 1]) in o.keys }) over++ }; false }
+            println("PONT $c $seed ouvert $up images, $over avec une voiture"); if (over > up * .02f) bad += "$c $seed : $over sur $up" }
+        listOf("jaipur", "istanbul").flatMap { c -> (1L..4L).map { c to it } }.parallelStream().forEach { (c, seed) -> var hit = 0; var lain = 0
+            until(c, seed, 7f) { s, _ -> val m = s.manners!!; for (b in s.state.habit!!.beasts) if (b.up < 0f && b.t > Manners.WALK + 1.5f) { lain++; val o = Cell.pos(b.node); if (s.state.cars.any { k -> !k.stopped && s.net.place(k).first.dist(o) < 9f && (k.way[k.i] == b.node || k.way[k.i + 1] == b.node) }) hit++ }; false }
+            println("BETE $c $seed couchee $lain images, $hit traversee"); if (hit > lain * .02f) bad += "$c $seed : $hit sur $lain" }
+        val s = until("jaipur", 1, 9f) { s, _ -> s.state.habit!!.beasts.any { it.t > Manners.WALK + 1f } }!!; val b = s.state.habit!!.beasts.first(); assertTrue(s.manners!!.shoo(Cell.pos(b.node), 30f)); repeat(60) { s.step(dt) }; assertTrue(!s.manners!!.held(b.node))
+        assertTrue(bad.toString(), bad.isEmpty())
+    }
+
+    /** Chaque caractere au moment ou il agit, a regarder sur l'emulateur (atlas, motif habit). */
+    @Test fun habitViews() {
+        org.junit.Assume.assumeTrue(System.getenv("GALERIE") != null); File("build/atlas").mkdirs()
+        TRAITS.entries.parallelStream().forEach { (id, kind) ->
+            val s = until(id, 4, 9f) { s, _ -> val h = s.state.habit!!; val m = s.manners!!; s.state.time > 3f * Sim.DAY && when (kind) {
+                Trait.LEVIS -> m.crossed().any { m.raised(it) > .9f }; Trait.CARAVANE -> m.crossed().any { h.s > it.lo + 30f && h.s < it.lo + 60f }; Trait.NEIGE -> h.cover.values.count { it > .6f } > s.state.roads.size / 4; Trait.MOUSSON -> h.flood > .95f
+                Trait.VACHE, Trait.CHAT -> h.beasts.any { it.up < 0f && it.t > Manners.WALK + .8f }; Trait.FETE -> h.shop >= 0 && s.dayPart > .6f; Trait.POINTE -> h.color >= 0 && s.dayPart > .15f; Trait.TAXI -> s.state.cars.count { !it.stopped && s.house(it.home)?.color == CAB } > 1; Trait.PENTE -> s.net.climbs.isNotEmpty(); else -> s.state.cars.count { it.bike && !it.stopped } > 3 } }
+            println("VUE $id ${s?.state?.time?.div(Sim.DAY)}"); s?.let { File("build/atlas/habit_$id.json").writeText(Json.encodeToString(it.state)) }
+        }
+    }
+
+    /** Toutes les villes, dans les trois jeux, au troisieme et au huitieme jour : a regarder sur l'emulateur (ViewTest.atlas). */
+    @Test fun gallery() {
+        org.junit.Assume.assumeTrue(System.getenv("GALERIE") != null)
+        File("build/atlas").mkdirs()
+        val all = Game.entries.flatMap { g -> cities(g).map { g to it.id } }
+        java.util.stream.IntStream.range(0, all.size).parallel().forEach { k ->
+            val (g, id) = all[k]; val s = if (g == Game.RAIL) Sim(id, 4) else Sim.of(g, id, 4); val b = Bot(s); var n = 0
+            for (d in listOf(3, 8)) {
+                while (s.state.day < d || s.state.phase == Phase.CHOICE) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.state.stations.forEach { it.overload = 0f }; s.state.houses.forEach { it.overload = 0f }; s.state.shops.forEach { it.overload = 0f }; s.step(dt) }
+                repeat(600) { s.state.stations.forEach { it.overload = 0f }; s.state.houses.forEach { it.overload = 0f }; s.state.shops.forEach { it.overload = 0f }; s.step(dt) }
+                File("build/atlas/${g.name.lowercase()}_${id}_$d.json").writeText(Json.encodeToString(s.state))
+            }
         }
     }
 

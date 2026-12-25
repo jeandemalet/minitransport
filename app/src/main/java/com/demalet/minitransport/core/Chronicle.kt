@@ -57,10 +57,10 @@ class Replay(private val end: GameState) {
     private var page = 0
 
     init {
-        val s = GameState(end.city, end.seed, end.layout, road = end.road, canal = end.canal, port = end.port, peaks = end.peaks, crests = end.crests, pace = end.pace, tours = end.tours)
+        val s = GameState(end.city, end.seed, end.layout, road = end.road, canal = end.canal, port = end.port, peaks = end.peaks, crests = end.crests, pace = end.pace, tours = end.tours, habit = end.habit?.let { Habit(still = true) })
         // Assez de tout : le rejeu ne refuse rien.
         s.run { lines = 99; trams = 99; wagons = 99; bridges = 999; tunnels = 999; hubs = 99; airports = 99; planes = 0; roadStock = 9999; highwayStock = 99; roundStock = 99; lightStock = 99; pierStock = 99; vapoStock = 99; metros = METROS; bullets = 1; cables = CABLES
-            taxis = 1; monos = 1; blimps = 1; balloons = 1; kites = 1; tuks = 1; ports = 99; nextPlane = 1 shl 28; time = 1f; nextStation = 1e9f; nextHouse = 1e9f; bends += end.bends }
+            taxis = 1; monos = 1; blimps = 1; balloons = 1; kites = 1; tuks = 1; ports = 99; nextPlane = 1 shl 28; time = 1f; nextStation = 1e9f; nextHouse = 1e9f; bends += end.bends; if (end.habit != null && TRAITS[end.city] == Trait.PENTE) tunnels = end.tunnels }
         sim = Sim(s); show(0f)
     }
 

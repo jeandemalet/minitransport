@@ -4,12 +4,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import com.demalet.minitransport.core.Gift
+import com.demalet.minitransport.core.Trait
 import com.demalet.minitransport.core.Water
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -20,6 +21,7 @@ fun sign(g: Gift) = when (g) {
 }
 
 fun sign(w: Water) = when (w) { Water.MAREE -> Sign.TIDE; Water.FLEUVE -> Sign.STREAM; Water.VENT -> Sign.WIND; Water.GEL -> Sign.FROST; Water.LOTUS -> Sign.LOTUS }
+fun sign(t: Trait) = when (t) { Trait.VELO -> Sign.BIKE; Trait.LEVIS -> Sign.LIFT; Trait.PENTE -> Sign.SLOPE; Trait.NEIGE -> Sign.FROST; Trait.CARAVANE -> Sign.CAMEL; Trait.MOUSSON -> Sign.RAIN; Trait.TAXI -> Sign.TAXI; Trait.FETE -> Sign.PARTY; Trait.VACHE -> Sign.COW; Trait.CHAT -> Sign.CAT; Trait.POINTE -> Sign.PEAK }
 /** Dans les villes d'eau, les memes ouvrages changent de nature. */
 fun sign(g: Gift, canal: Boolean) = if (!canal) sign(g) else when (g) { Gift.ROUTE -> Sign.CANAL; Gift.AUTOROUTE -> Sign.VAULT; else -> sign(g) }
 fun title(g: Gift, canal: Boolean) = if (!canal) g.title else when (g) { Gift.ROUTE -> "Canaux"; Gift.AUTOROUTE -> "Canal couvert"; Gift.ROND -> "Bassin"; else -> g.title }
@@ -151,6 +153,25 @@ object Picto {
             Sign.FROST -> for (i in 0..5) { c.save(); c.rotate(i * 60f); c.drawLine(0f, 0f, 0f, -10.6f, line); c.drawLine(0f, -6.6f, -2.9f, -9.2f, line); c.drawLine(0f, -6.6f, 2.9f, -9.2f, line); c.restore() }
             // Nenuphar : une feuille echancree et sa fleur.
             Sign.LOTUS -> { p.arcTo(-11.4f, -5f, 7f, 10.4f, -20f, 310f, true); p.lineTo(-2.2f, 2.7f); p.close(); for (i in 0..4) { val a = i * 1.2566f - 1.57f; dot(7f + 2.9f * cos(a), -6.6f + 2.9f * sin(a), 1.7f) } }
+            // Velo : deux roues, le cadre, la selle et le guidon.
+            Sign.BIKE -> { c.drawCircle(-6.8f, 4.2f, 4.4f, line); c.drawCircle(6.8f, 4.2f, 4.4f, line); c.drawLine(-6.8f, 4.2f, -2.6f, -3.4f, line); c.drawLine(-2.6f, -3.4f, 4.6f, -3.4f, line); c.drawLine(4.6f, -3.4f, 0f, 4.2f, line); c.drawLine(0f, 4.2f, -6.8f, 4.2f, line); c.drawLine(-3.4f, -5f, 0f, 4.2f, line); c.drawLine(-5.6f, -6f, -1.4f, -6f, line); c.drawLine(6.8f, 4.2f, 3.6f, -7.4f, line); c.drawLine(3.6f, -7.4f, 7f, -7.4f, line) }
+            // Pont ouvert : ses deux volees dressees au-dessus de l'eau.
+            Sign.LIFT -> { for (e in intArrayOf(-1, 1)) { poly(e * 12f, 2f, e * 7.4f, 2f, e * 7.4f, 7f, e * 12f, 7f); c.drawLine(e * 8.6f, 1.6f, e * 3.2f, -9.4f, line) }; wave(c, 10.4f) }
+            // Rue en lacets sur une colline.
+            Sign.SLOPE -> { p.moveTo(-12f, 10f); p.quadTo(-6.4f, -10.6f, 0f, -10.6f); p.quadTo(6.4f, -10.6f, 12f, 10f); p.close(); poly(-6.8f, 10f, .6f, 5f, -4.2f, .6f, .2f, -6.6f, 2.4f, -5.8f, -.6f, 0f, 5.2f, 5.2f, -2.4f, 10f) }
+            // Chameau de profil, sa bosse et son cou.
+            Sign.CAMEL -> { p.moveTo(-10.4f, 1.6f); p.quadTo(-10.6f, -3.4f, -6.6f, -3.8f); p.quadTo(-2.6f, -13f, 1.4f, -3.8f); p.quadTo(5.8f, -2.4f, 6f, -8.6f); p.quadTo(6.4f, -11.2f, 8.8f, -11f); p.lineTo(12.4f, -9.4f); p.lineTo(12f, -7.2f); p.lineTo(9f, -6.8f); p.quadTo(9.4f, 1.6f, 5f, 2.6f); p.lineTo(-9.8f, 2.6f); p.close(); for (x in floatArrayOf(-9.6f, -6f, 1f, 4f)) { p.addRect(x, 2.6f, x + 1.9f, 11f, Path.Direction.CW) } }
+            // Nuage et trois gouttes.
+            Sign.RAIN -> { p.moveTo(-7.4f, 2.4f); p.cubicTo(-13f, 2.2f, -12.6f, -5f, -7.2f, -4.8f); p.cubicTo(-6.6f, -11.6f, 3f, -12.4f, 4.6f, -6.2f); p.cubicTo(12.6f, -7f, 13f, 2.4f, 7f, 2.4f); p.close(); for (i in -1..1) c.drawLine(i * 5f + .6f, 6f, i * 5f - 1f, 10.4f, line) }
+            // Guirlande de fanions.
+            Sign.PARTY -> { c.drawArc(-13f, -24f, 13f, .4f, 25f, 130f, false, line); poly(-10.4f, -4f, -5.2f, -1.2f, -9.4f, 5f); poly(-2.8f, .2f, 2.8f, .2f, 0f, 7f); poly(10.4f, -4f, 5.2f, -1.2f, 9.4f, 5f); dot(-5.6f, 9.4f, 1.2f); dot(5.6f, 9.4f, 1.2f) }
+            // Tete de vache : cornes, oreilles, mufle.
+            Sign.COW -> { p.moveTo(-5.2f, -5.4f); p.lineTo(5.2f, -5.4f); p.lineTo(4.6f, 4f); p.quadTo(4.8f, 10.4f, 0f, 10.4f); p.quadTo(-4.8f, 10.4f, -4.6f, 4f); p.close(); poly(-6.2f, -4.6f, -12f, -4.4f, -8.8f, -.6f, -5.9f, -1f); poly(6.2f, -4.6f, 12f, -4.4f, 8.8f, -.6f, 5.9f, -1f); dot(-2.4f, -1.2f, 1.1f); dot(2.4f, -1.2f, 1.1f); dot(-1.8f, 6.8f, .9f); dot(1.8f, 6.8f, .9f)
+                for (e in intArrayOf(-1, 1)) { c.drawLine(e * 4.2f, -7.4f, e * 7.2f, -8.4f, line); c.drawLine(e * 7.2f, -8.4f, e * 7f, -11f, line) } }
+            // Tete de chat.
+            Sign.CAT -> { p.moveTo(-9f, -10.4f); p.lineTo(-3.6f, -6.8f); p.lineTo(3.6f, -6.8f); p.lineTo(9f, -10.4f); p.lineTo(9.4f, .6f); p.quadTo(9.2f, 9.4f, 0f, 9.4f); p.quadTo(-9.2f, 9.4f, -9.4f, .6f); p.close(); dot(-3.9f, .2f, 1.5f); dot(3.9f, .2f, 1.5f); poly(-1.5f, 3.4f, 1.5f, 3.4f, 0f, 5.2f) }
+            // Reveil : l'heure de pointe.
+            Sign.PEAK -> { c.drawCircle(0f, 1.4f, 8.2f, line); c.drawLine(0f, -3f, 0f, 1.4f, line); c.drawLine(0f, 1.4f, 3f, 3.2f, line); c.drawLine(-10f, -6.6f, -6.4f, -10.2f, line); c.drawLine(10f, -6.6f, 6.4f, -10.2f, line) }
             // Voiture de face.
             Sign.CAR -> { poly(-6.4f, -8f, 6.4f, -8f, 9f, -1.4f, -9f, -1.4f); poly(-4.6f, -5.8f, 4.6f, -5.8f, 5.9f, -2.2f, -5.9f, -2.2f); box(-10f, -1.4f, 10f, 6.4f, 2f); dot(-6.2f, 2.2f, 1.7f); dot(6.2f, 2.2f, 1.7f); box(-9f, 6.4f, -5f, 9.6f, 1f); box(5f, 6.4f, 9f, 9.6f, 1f) }
             Sign.PLANE -> { c.rotate(-45f); for (i in 0 until 20) { val j = if (i < 10) i else 19 - i; val a = PLANE[2 * j] * .58f; val b = PLANE[2 * j + 1] * .58f * if (i < 10) 1 else -1; if (i == 0) p.moveTo(a, b) else p.lineTo(a, b) }; p.close() }
