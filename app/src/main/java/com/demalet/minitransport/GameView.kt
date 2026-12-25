@@ -21,7 +21,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     var covered = false
     /** Theme sombre : la ville reste de nuit. */
     var dark = false
-    internal val upright get() = height > width
+    /** Debout, sauf dans une demi-fenetre presque carree, ou la carte tient mieux couchee. */
+    internal val upright get() = height > width * 1.25f
     /** Place reservee en haut et en bas de l'ecran. */
     internal val top get() = if (upright) 76 * dp else 0f
     /** Debout, une reserve fournie tient sur deux rangs : ouvrages, puis vehicules. */
@@ -858,7 +859,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             leafy[i] = if (fresh) goal else leafy[i] + (goal - leafy[i]) * min(1f, frame * 7f)
             if (leafy[i] < .02f) continue
             val z = m * leafy[i] * (1f + .03f * sin(clock * 1.3f + p.x))
-            fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .18f); c.drawCircle(a - z * .25f, b - z * .25f, z * .5f, fill) }
+            fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .09f); c.drawCircle(a - z * .16f, b - z * .18f, z * .7f, fill) }
     }
 
     /** Collines : la chaussee passe dessous, entre deux voutes. */

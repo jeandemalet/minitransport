@@ -50,6 +50,7 @@ class Sim(val state: GameState) {
     private var blocked: Set<Int> = emptySet()
     /** Ce que les rues de cette ville ont de particulier. */
     val manners = state.habit?.let { h -> TRAITS[state.city]?.takeIf { state.road && !state.canal }?.let { Manners(this, net, it, h) } }
+    init { if (state.road && !state.canal && state.city in KEEP_LEFT) net.hand = -1f }
     /** Ce que la carte montre en pause : ou ca coince. */
     val strain = Strain(this)
     internal fun dice() = rng

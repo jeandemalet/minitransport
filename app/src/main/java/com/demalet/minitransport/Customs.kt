@@ -70,7 +70,7 @@ internal class Customs(private val g: GameView, private val stage: Stage, privat
             val z = m.raised(o)
             if (z > .004f) for (e in intArrayOf(-1, 1)) { val foot = o.mid + o.way * (e * o.half); val l = o.half.toInt().toFloat(); stage.put("leaf$l", foot.x, foot.y, high(o.mid + o.way * (e * (o.half + 2f))) + 1.95f, (o.way * -e.toFloat()).yaw(), 1f, tar, 0f, .9f, kx = o.half / l, pitch = z * 1.2f, make = Folk.leaf(l)) }
             val k = g.habits.gate(m, o)
-            if (k > .02f) for ((c, x) in g.habits.posts(s, o)) { val d = s.net.lead(c, x); val e = d.perp(); val p = Cell.pos(c) + d * 16f + e * 14f; val y = high(Cell.pos(c) + d * 16f)
+            if (k > .02f) for ((c, x) in g.habits.posts(s, o)) { val d = s.net.lead(c, x); val e = d.perp() * s.net.hand; val p = Cell.pos(c) + d * 16f + e * 14f; val y = high(Cell.pos(c) + d * 16f)
                 stage.put("stand", p.x, p.y, y, d.yaw(), min(1f, k * 3f), make = Folk.stand); stage.put("boom", p.x, p.y, y + 7.4f, (e * -1f).yaw(), 1f, glow = 1f + n, pitch = (1f - k) * 1.35f, make = Folk.boom) }
         }
         val t = m.route ?: return; val (p, d) = m.sail() ?: return; val z = min(1f, min(m.q.s, t.length + m.tail - m.q.s) / 40f)

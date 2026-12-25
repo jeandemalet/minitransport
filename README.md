@@ -91,7 +91,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Équilibre
 
-La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance.
+La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance. Ces mesures durent de longues minutes : elles ne tournent qu'avec `TOUT=1` (toutes) ou `JEU=ROAD`, à lancer dès qu'une règle change.
 
 La pression monte lentement dans les premières villes et plus vite dans les dernières (`climb` et `bend`, selon le rang) ; sur les rails, une partie du joueur automatique dure environ trois fois plus longtemps à Paris qu'à Tokyo.
 

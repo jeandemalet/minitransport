@@ -159,7 +159,7 @@ class Pavement(private val g: GameView) {
                 if (m in s.net.homes) continue
                 // La ligne se pose la ou la rue est seule, avant que les voisines ne la rejoignent.
                 val free = arms.maxOf { (_, e) -> val co = d.x * e.x + d.y * e.y; if (co > .95f || co < -.2f) 0f else Streets.WIDE * (1 + co) / sqrt(1 - co * co) }
-                val o = p + d * (free + 4f).coerceIn(17f, 27f) - d.perp() * 5.7f; val h = d.perp() * (4f * z)
+                val o = p + d * (free + 4f).coerceIn(17f, 27f) - d.perp() * (5.7f * s.net.hand); val h = d.perp() * (4f * z)
                 pen.color = g.mix(tar, INK, .55f); g.band(c, listOf(o - h, o + h), 6.2f * z)
                 pen.color = if (s.net.green(n, m)) 0xFF7CC79A.toInt() else 0xFFE8604A.toInt(); g.band(c, listOf(o - h, o + h), 3.6f * z)
             }

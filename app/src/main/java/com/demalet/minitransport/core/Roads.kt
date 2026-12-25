@@ -109,6 +109,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Les allures ont change : les trajets se recalculent. */
     fun stir() = trees.clear()
     var haste = 1f
+    /** Cote ou l'on roule : 1 a droite, -1 a gauche. */
+    var hand = 1f; set(v) { field = v; turns.clear() }
     private val pace get() = (if (basins == null) SPEED else BOAT) * haste
 
     init { refresh() }
@@ -241,13 +243,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private fun half(x: V2, y: V2) = min(x.dist(y), 57f) / 2
     private fun turn(z: Int, a: Int, b: Int) = turns.getOrPut(Triple(z, a, b)) {
         val o = Cell.pos(a); val u = lead(a, z); val v = lead(a, b); val before = half(Cell.pos(z), o); val after = half(o, Cell.pos(b))
-        val from = atan2(u.y, u.x); val pi2 = 2 * PI.toFloat(); val sweep = (from - atan2(v.y, v.x)).mod(pi2).let { if (it < .05f) pi2 else it }
+        val from = atan2(u.y, u.x); val pi2 = 2 * PI.toFloat(); val sweep = (hand * (from - atan2(v.y, v.x))).mod(pi2).let { if (it < .05f) pi2 else it }
         val phi = min(.7f, sweep * .4f); val out = ArrayList<V2>()
         fun on(t: Float) = o + V2(cos(t), sin(t)) * RING
         fun bend(p: V2, q: V2, e: V2) { for (i in 0..5) { val t = i / 5f; out += p * ((1 - t) * (1 - t)) + q * (2 * t * (1 - t)) + e * (t * t) } }
-        val side = u.perp() * -LANE; bend(o + u * before + side, o + u * min(before - 2f, RING * .94f) + side, on(from - phi))
-        val n = max(2, ((sweep - 2 * phi) / .16f).toInt()); for (i in 1 until n) out += on(from - phi - (sweep - 2 * phi) * i / n)
-        val far = v.perp() * LANE; bend(on(from - sweep + phi), o + v * min(after - 2f, RING * .94f) + far, o + v * after + far)
+        val side = u.perp() * (-LANE * hand); bend(o + u * before + side, o + u * min(before - 2f, RING * .94f) + side, on(from - hand * phi))
+        val n = max(2, ((sweep - 2 * phi) / .16f).toInt()); for (i in 1 until n) out += on(from - hand * (phi + (sweep - 2 * phi) * i / n))
+        val far = v.perp() * (LANE * hand); bend(on(from - hand * (sweep - phi)), o + v * min(after - 2f, RING * .94f) + far, o + v * after + far)
         Turn(Track(out), before, after)
     }
     /** Voiture engagee dans un anneau : son centre, le virage, et la distance deja faite dedans. */
@@ -258,10 +260,10 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return null
     }
 
-    /** Position sur la chaussee : la voiture suit la meme courbe que la route dessinee, sur la voie de droite. */
+    /** Position sur la chaussee : la voiture suit la meme courbe que la route dessinee, sur la voie de droite, ou de gauche dans les villes ou c'est l'usage. */
     fun place(c: Car): Pair<V2, V2> {
         ring(c)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
-        val w = c.way; val side = if (c.bike) KERB else LANE
+        val w = c.way; val side = (if (c.bike) KERB else LANE) * hand
         val i = w[c.i]; val j = w[min(c.i + 1, w.size - 1)]; val a = Cell.pos(i); val b = Cell.pos(j)
         val l = span(i, j); val d = lead(i, j)
         fun arc(p0: V2, p1: V2, p2: V2, t: Float): Pair<V2, V2> {
@@ -327,13 +329,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             if (here != null) {
                 // Dans l'anneau, on suit la voiture de devant.
                 val mine = inside.getValue(here.first).first { it.first === c }
-                for ((o, a, _) in inside.getValue(here.first)) if (o !== c) { val d = (mine.second - a).mod(full); if (d < min(mine.third + .5f, 2.6f)) gap = min(gap, d * RING * 1.15f) }
+                for ((o, a, _) in inside.getValue(here.first)) if (o !== c) { val d = (hand * (mine.second - a)).mod(full); if (d < min(mine.third + .5f, 2.6f)) gap = min(gap, d * RING * 1.15f) }
             } else if (c.i + 2 < c.way.size && round(c.way[c.i + 1])) {
                 // A l'entree, priorite a ceux qui tournent deja.
                 val node = c.way[c.i + 1]; val t = turn(c.way[c.i], node, c.way[c.i + 2])
                 if (rest < t.before + 9f) {
-                    val gate = lead(node, c.way[c.i]).let { atan2(it.y, it.x) } - .5f
-                    if (inside[node].orEmpty().any { (_, a, more) -> val come = (a - gate).mod(full); val gone = (gate - a).mod(full); come < 1.45f && more > come || gone < 1.15f }) gap = min(gap, GAP + max(0f, rest - t.before - 1f) * .5f)
+                    val gate = lead(node, c.way[c.i]).let { atan2(it.y, it.x) } - .5f * hand
+                    if (inside[node].orEmpty().any { (_, a, more) -> val come = (hand * (a - gate)).mod(full); val gone = (hand * (gate - a)).mod(full); come < 1.45f && more > come || gone < 1.15f }) gap = min(gap, GAP + max(0f, rest - t.before - 1f) * .5f)
                     else if (rest < t.before + 2f) join(c, Triple(node, t, 0f))
                 }
             }

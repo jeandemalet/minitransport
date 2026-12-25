@@ -137,6 +137,8 @@ class CoreTest {
         }
     }
 
+    /** Mesures d'equilibre, de longues minutes : TOUT=1 ou JEU=... ; a lancer des qu'une regle change. */
+    private val long = System.getenv("TOUT") != null || System.getenv("JEU") != null
     private fun play(city: String, seed: Long, active: Boolean, days: Int = 40, road: Boolean = false, game: Game = if (road) Game.ROAD else Game.RAIL, loops: Boolean = true): Sim {
         // Des graines voisines donnent presque la meme partie : on les eloigne.
         val s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L)
@@ -163,13 +165,29 @@ class CoreTest {
     /** En pause, la carte ne rougit que la ou ca coince : jamais partout, et presque toujours quand la partie se perd. */
     @Test fun strainShowsTheBottleneck() {
         for (g in Game.entries) {
-            val r = cities(g).flatMap { c -> (2L..4L).map { c.id to it } }.parallelStream().map { (c, k) ->
+            val r = cities(g).flatMap { c -> (if (long) 2L..4L else 3L..3L).map { c.id to it } }.parallelStream().map { (c, k) ->
                 val s = Sim.of(g, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0; val share = ArrayList<Float>()
                 fun red(): Pair<Int, Int> = if (s.state.road) s.strain.streets().count { it.value > .3f } to s.state.roads.size else s.state.network.sumOf { l -> (0 until l.segments).count { s.strain.rail(l, it) > .3f } } to s.state.network.sumOf { it.segments }
                 while (s.state.phase != Phase.OVER && s.state.day < 60) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear(); if (n % 1800 == 0) red().let { (x, y) -> if (y > 0) share += x / y.toFloat() } }
                 val end = red(); Triple(share.average().toFloat(), end.first / max(1, end.second).toFloat(), end.first) }.toList()
             println("STRAIN ${g.name} en cours ${"%.3f".format(r.map { it.first }.average())} max ${"%.2f".format(r.maxOf { it.first })} fin ${"%.3f".format(r.map { it.second }.average())} troncons ${r.map { it.third }.sorted()} ")
             if (g != Game.PORT) { assertTrue("${g.name} rougit trop", r.maxOf { it.first } < .15f); assertTrue("${g.name} muet", r.count { it.third > 0 } > r.size * .85f) }
+        }
+    }
+
+    /** On roule a gauche la ou c'est l'usage : chacun reste de son cote, sur la rue comme dans l'anneau d'un rond-point. */
+    @Test fun someTownsKeepLeft() {
+        assertTrue(CITIES.map { it.id }.containsAll(KEEP_LEFT))
+        for (id in listOf("paris", "londres")) {
+            val s = Sim(GameState(id, 5, road = true, roadStock = 99, roundStock = 1)); val k = if (id == "londres") -1f else 1f; assertEquals(k, s.net.hand)
+            val base = (300..1200).first { c -> val x = c % 64; val y = c / 64; x in 5..34 && y in 5..16 && (-3..3).all { d -> !s.shut(c + d) && !s.shut(c + 64 * d) && !s.land.water(Cell.pos(c + d), 20f) && !s.land.water(Cell.pos(c + 64 * d), 20f) && !s.land.hill(Cell.pos(c + d), 20f) && !s.land.hill(Cell.pos(c + 64 * d), 20f) } }
+            for (d in -3..2) { assertTrue(s.addRoad(base + d, base + d + 1)); assertTrue(s.addRoad(base + 64 * d, base + 64 * d + 64)) }
+            val car = Car(1, 0, way = (-3..3).map { base + it }, stopped = false, s = 20f); val (p, d) = s.net.place(car)
+            assertEquals(k * Roads.LANE, (p - Cell.pos(base - 3)).let { it.x * d.perp().x + it.y * d.perp().y }, .6f)
+            assertTrue(s.addRound(base)); val o = Cell.pos(base); var turned = 0f; var was: Float? = null
+            val c = Car(2, 0, way = (-3..3).map { base + it }, stopped = false); s.net.flow(listOf(c), .01f, {}, {})
+            repeat(1200) { s.net.flow(listOf(c), .01f, {}, {}); if (!c.stopped) { val q = s.net.place(c).first - o; if (q.len < 24f) { val a = kotlin.math.atan2(q.y, q.x); was?.let { w -> turned += (a - w + 9.4247f).mod(6.2832f) - 3.1416f }; was = a } } }
+            assertTrue("$id tourne de $turned", -k * turned in 1.6f..4.6f)
         }
     }
 
@@ -253,6 +271,7 @@ class CoreTest {
     }
 
     @Test fun balance() {
+        org.junit.Assume.assumeTrue(long)
         val problems = ArrayList<String>()
         for (game in Game.entries) {
             if (System.getenv("JEU")?.let { it != game.name } == true) continue
@@ -312,6 +331,7 @@ class CoreTest {
 
     /** Mesure courte des seules villes d'eau. */
     @Test fun waterBalance() {
+        org.junit.Assume.assumeTrue(long)
         val mid = PORTS.map { c ->
             fun set(n: Int, active: Boolean, loops: Boolean) = java.util.stream.IntStream.rangeClosed(1, n).parallel().mapToObj { play(c.id, it.toLong(), active, game = Game.PORT, loops = loops) }.toList()
             val a = set(9, true, true); val b = set(9, true, false); val z = set(5, false, false); fun d(l: List<Sim>) = l.map { it.state.time / Sim.DAY }.sorted()
@@ -655,7 +675,7 @@ class CoreTest {
 
     @Test fun ferryFollowsTheWater() {
         var tried = 0
-        for (c in CITIES) for (k in 1L..12) {
+        for (c in CITIES) for (k in 1L..(if (long) 12L else 4L)) {
             val s = play(c.id, k, true, 4)
             if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.first())
             if (s.state.stations.any { it.port }) { s.line(SEA)?.let { l -> tried++
@@ -666,7 +686,7 @@ class CoreTest {
             for (t in s.line(SEA)!!.tracks) for (p in t.samples(6f)) assertTrue("${c.name} $k : a terre", s.land.water(p, 12f))
             assertEquals(3 * Tram.SEATS, s.state.fleet.last().capacity)
         }
-        println("FERRY essaye sur $tried parties"); assertTrue(tried > 60)
+        println("FERRY essaye sur $tried parties"); assertTrue(tried > if (long) 60 else 20)
     }
 
     /** Chaque moyen de transport special prend du monde, et le depose la ou il change ou arrive. */
@@ -714,7 +734,7 @@ class CoreTest {
     /** La ville d'eau : reserves tenues, places respectees, personne ne se perd entre la porte, le ponton, le bateau et le lieu. */
     @Test fun nobodyIsLost() {
         val rode = ArrayList<Int>()
-        for (c in PORTS) for (k in 1L..3) {
+        for (c in PORTS) for (k in 1L..(if (long) 3L else 1L)) {
             val s = Sim.of(Game.PORT, c.id, k); val b = Bot(s); var n = 0; val l = s.lagoon!!; var ashore = 0; var born = 0; val r = java.util.Random(k)
             fun crowd() = s.state.houses.sumOf { it.pins } + s.state.walkers.count { it.pier >= 0 } + s.state.piers.sumOf { it.waiting.size } + s.state.vapos.sumOf { it.riders.size }
             while (s.state.phase != Phase.OVER && s.state.day < 6) {

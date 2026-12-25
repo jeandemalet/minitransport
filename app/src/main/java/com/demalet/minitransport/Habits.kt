@@ -69,7 +69,7 @@ internal class Habits(private val g: GameView) {
         // Barrieres : elles s'abaissent en travers des voies qui arrivent.
         val k = gate(m, o)
         if (k > .02f) for ((n, x) in posts(s, o)) {
-            val d = s.net.lead(n, x); val p = Cell.pos(n) + d * 15f; val h = d.perp() * -11f; val q = p + d.perp() * -11.5f; stroke.strokeCap = Paint.Cap.BUTT
+            val d = s.net.lead(n, x); val p = Cell.pos(n) + d * 15f; val h = d.perp() * (-11f * s.net.hand); val q = p + d.perp() * (-11.5f * s.net.hand); stroke.strokeCap = Paint.Cap.BUTT
             for (i in 0..3) { stroke.color = if (i % 2 == 0) RED else PAPER; g.band(c, listOf(q - h * (k * i / 4f), q - h * (k * (i + 1) / 4f)), 3.4f) } }
     }
     private val gates = HashMap<Int, FloatArray>()

@@ -617,7 +617,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (c in q.lights) {
             val p = Cell.pos(c); val z = g.spring((g.clock - (g.roundAt[-c] ?: -9f)) / .4f)
             for (m in s.net.around(c)) {
-                val d = s.net.lead(c, m); val o = p + d * 21f - d.perp() * 17f; stage.put("signal", o.x, o.y, slopes(p), 0f, z, make = Kit.signal)
+                val d = s.net.lead(c, m); val o = p + d * 21f - d.perp() * (17f * s.net.hand); stage.put("signal", o.x, o.y, slopes(p), 0f, z, make = Kit.signal)
                 stage.put("bulb", o.x, o.y, slopes(p), 0f, z, if (s.net.green(c, m)) 0xFF5FC48C.toInt() else 0xFFE2503E.toInt(), 1.8f, make = Kit.bulb)
             }
         }

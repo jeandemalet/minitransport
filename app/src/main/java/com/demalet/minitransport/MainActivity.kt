@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Home() {
         val scope = rememberCoroutineScope()
-        val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp }
+        val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp * 1.25f }
         // Chaque partie lancee retire les cartes au sort : celle qu'on voit est celle qu'on joue.
         val draw = remember { deal }
         val total = remember { store.total() }
@@ -381,7 +381,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Text(if (upright) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
+            Text(if (upright || maxWidth < 560.dp) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
                 if (!upright) UpdateButton()
@@ -559,7 +559,7 @@ class MainActivity : ComponentActivity() {
         var haptics by remember { mutableStateOf(store.haptics) }
         var penOnly by remember { mutableStateOf(store.penOnly) }
         val bg = hue(3)
-        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val dot = if (wide) 46.dp else 56.dp
         @Composable fun Onoff(s: Sign, name: String, on: Boolean, note: Int, go: () -> Unit) = Stop(s, name, dot, if (on) Cream else bg, if (on) bg else Cream, Cream, note, go = go)
         Box(Modifier.widthIn(max = if (wide) 470.dp else 400.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
@@ -609,7 +609,7 @@ class MainActivity : ComponentActivity() {
         fun title(g: Gift) = title(g, s.state.canal)
         fun face(g: Gift) = sign(g, s.state.canal)
         // Telephone couche : tout tient en hauteur.
-        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val big = if (wide) 100.dp else 136.dp
         // Aplat vert ; les choix sont deux grands arrets.
         Stage {
@@ -665,7 +665,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Challenge() {
         val today = remember { java.time.LocalDate.now().also { store.tidy(it) } }
         var day by remember { mutableStateOf(chosen?.takeIf { it <= today } ?: today) }
-        val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val top = remember(day) { store.hasTop(d) }; val mine = remember(day) { store.has(d) }; val streak = remember { store.streak(today) }
         val name = remember(day) { day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)).replaceFirstChar { it.uppercase() } }
         @Composable fun Facts() = Column(Modifier.fillMaxWidth()) {
@@ -719,7 +719,7 @@ class MainActivity : ComponentActivity() {
     /** La partie repousse sous les yeux, puis reste en affiche a partager. */
     @Composable private fun Affiche() {
         val end = shown ?: return; val scope = rememberCoroutineScope(); val night = dark
-        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val foot = with(androidx.compose.ui.platform.LocalDensity.current) { (if (wide) 92.dp else 132.dp).toPx() }
         val room = rememberUpdatedState(foot); var busy by remember { mutableStateOf(false) }
         val view = remember(end) { GameView(this, store, synth, demo = true).also { v -> v.dark = night
@@ -744,7 +744,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Over() {
         val s = game.sim ?: return
-        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         Stage(Alignment.End) {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }
