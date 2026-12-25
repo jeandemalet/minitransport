@@ -2000,7 +2000,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Elle s'efface des qu'on touche l'ecran, et revient apres un moment sans rien faire.
         if (h == null || drag != null || covered) { idleAt = clock; return }
         val x = (clock - idleAt - 1.2f) / 2.1f
-        if (x < 0f) return
+        if (x < 0f) { hintOf = -1; return }
+        // Deux passages, puis un long silence : la main rappelle, elle n'insiste pas. Les tout premiers pas reviennent plus vite.
+        val pass = x.toInt()
+        if (h.bit == 0 && !h.pair && (if (store.lessons < 4 && !s.state.road) pass % 5 > 2 else pass % 10 > 1)) return
+        // Un passage garde son but jusqu'au bout, meme si une autre station devient la plus chargee.
+        if (pass != hintOf || held?.kind != h.kind) { hintOf = pass; held = h }
+        drawHand(c, s, held!!, x)
+    }
+    private var hintOf = -1; private var held: Hint? = null
+    private fun drawHand(c: Canvas, s: Sim, h: Hint, x: Float) {
         val f = x % 1f
         val a = ease(0f, .12f, f) * (1f - ease(.8f, .95f, f))
         if (h.to == null) {

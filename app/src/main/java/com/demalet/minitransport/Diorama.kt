@@ -67,6 +67,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun country(n: Float) {
         val e = here ?: return; val gatesNow = cutsNow
         val c = e.clime; val soil = g.mix(g.mix(g.ground, c.soil or (255 shl 24), if (c == Clime.DESERT) .8f else .5f), 0xFF5C6A68.toInt(), n)
+        stage.arid = if (c == Clime.DESERT) 1f else 0f
         for (i in e.patches.indices) { names += "ground$i"; names += "water$i"
             val cut = if (i == 0) gatesNow else emptyList()
             val dig = if (i == 0) shape else null
@@ -84,8 +85,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
     /** Feuillage d'un pays, bleui par la nuit. */
     private fun dusky(c: Int, n: Float) = (c or (255 shl 24)).let { g.mix(it, g.mix(it, 0xFF2E5160.toInt(), .5f), n) }
-    private fun sow(id: Int, t: Terrain, layout: Long, road: Boolean, clime: Clime): Scenery {
-        val e = Relief(t, layout); val r = Random(layout + 11); val kept = Country(e, t, layout, road, clime, blocks.map { it.r }, X0, X1, Z0, Z1).grow().plants
+    private fun sow(id: Int, t: Terrain, layout: Long, road: Boolean, clime: Clime, sky: Skyline): Scenery {
+        val e = Relief(t, layout, sky); val r = Random(layout + 11); val kept = Country(e, t, layout, road, clime, blocks.map { it.r }, X0, X1, Z0, Z1).grow().plants
         // Au loin : bourgs et leurs faubourgs, villages au milieu de leurs champs, bois et moulins.
         val houses = ArrayList<FloatArray>(); val big = ArrayList<FloatArray>(); val trees = ArrayList<FloatArray>(); val crops = ArrayList<FloatArray>(); val mills = ArrayList<V2>()
         fun spot(m: Float): V2 { while (true) { val p = V2(800f + (r.nextFloat() * 2 - 1) * (940f + m), 450f + (r.nextFloat() * 2 - 1) * (590f + m)); if (p.x < X0 - 30f || p.x > X1 + 30f || p.y < Z0 - 30f || p.y > Z1 + 30f) return p } }
@@ -108,8 +109,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val taken = HashSet<Int>(); fun cell(x: Float, z: Float) = floor(z / 24f).toInt() * 4096 + floor(x / 24f).toInt()
         for (l in listOf(houses, big, crops)) for (h in l) for (j in -1..1) for (i in -1..1) taken += cell(h[0] + i * 20f, h[2] + j * 20f)
         for (i in 0 until 9000) { if (trees.size > 2600) break; val p = spot(1500f); if (e.noise(p.x / 190f + 8f, p.y / 190f) < .56f || !clear(p, 12f) || cell(p.x, p.y) in taken || e.shore(p) < 26f) continue
-            val y = e.height(p); if (y < 190f) trees += floatArrayOf(p.x, y, p.y, if (y > 60f || r.nextInt(3) == 0) 1f else 0f, 1f + r.nextFloat() * .9f) }
+            // Au desert, rien ne pousse loin de l'eau ; sous les tropiques, pas de sapins.
+            if (clime == Clime.DESERT && e.shore(p, 240f) > 60f + 150f * r.nextFloat()) continue
+            val y = e.height(p); if (y < 190f) trees += floatArrayOf(p.x, y, p.y, if (clime != Clime.DESERT && clime != Clime.TROPIQUE && (y > 60f || r.nextInt(3) == 0)) 1f else 0f, 1f + r.nextFloat() * .9f) }
         for (i in 0 until 60) { if (mills.size == 4) break; val p = spot(260f); if (e.shore(p) > 70f && e.height(p) < 40f && mills.none { it.dist(p) < 500f } && cell(p.x, p.y) !in taken && clime.ordinal < 4) mills += p }
+        // Les iles du large : un bouquet d'arbres, parfois trois maisons de pecheurs.
+        for (l in e.islets()) { val n = (l.r / 9f).toInt()
+            for (i in 0 until n) { val a = r.nextFloat() * 6.28f; val p = l.c + V2(cos(a), sin(a)) * (l.r * sqrt(r.nextFloat())); if (e.shore(p) > 20f) trees += floatArrayOf(p.x, e.height(p), p.y, if (clime == Clime.NORD || clime == Clime.JAPON) 1f else 0f, 1f + r.nextFloat() * .9f) }
+            if (r.nextInt(2) == 0) for (i in 0..2) { val p = l.c + V2((i - 1) * 27f, 9f * r.nextFloat()); if (e.shore(p) > 24f) houses += floatArrayOf(p.x, e.height(p), p.y, 0f, .3f * r.nextFloat()) } }
         val hut = Mesh().apply(Kit.hut); val bush = Mesh().apply(Kit.bush); val fir = Mesh().apply(Kit.fir)
         val sheets = listOf(e.centre(), e.around(), e.horizon())
         return Scenery(id, e, sheets, kept, mills, { for (h in houses) stamp(hut, h[0], h[1], h[2], 1.1f, h[4]) }, { for (h in trees) stamp(if (h[3] > 0f) fir else bush, h[0], h[1], h[2], h[4], h[0]) }, { for (h in big) stamp(day[h[3].toInt()], h[0], h[1], h[2], 1f, h[4]) }, { m -> for (h in crops) stamp(m[h[3].toInt()]!!, h[0], h[1], h[2], 1.7f, h[4]) }, clime)
@@ -144,9 +151,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     fun prepare(s: Sim): Boolean {
         stage.begin()
         if (land !== s.land) {
-            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val clime = Clime.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
+            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val clime = Clime.of(s.state.city); val sky = Skyline.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
             stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); grown = -1
-            stage.aside { sown = runCatching { sow(id, t, layout, road, clime) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
+            stage.aside { sown = runCatching { sow(id, t, layout, road, clime, sky) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
         val e = sown ?: return false; if (e.id != made) return false
         if (here !== e) { here = e; stage.lift = lift; g.cam.rise = { p -> lift(p.x, p.y) } }

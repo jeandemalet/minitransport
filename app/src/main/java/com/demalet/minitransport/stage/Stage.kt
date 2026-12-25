@@ -150,7 +150,7 @@ class Stage(context: Context) : SurfaceView(context) {
     fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, make: Mesh.() -> Unit) {
         // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur.
         if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
-        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough) }
+        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f) }
     }
     fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
@@ -183,8 +183,10 @@ class Stage(context: Context) : SurfaceView(context) {
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)
     }
-    private fun dress(n: Node, tint: Int, glow: Float, rough: Float) {
-        if (n.tint != tint || n.fade < 0f) { n.tint = tint; n.fade = 1f; n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), 1f) }
+    /** Pays aride, de 0 a 1 : la terre y perd son herbe, ses champs et sa neige. */
+    var arid = 0f
+    private fun dress(n: Node, tint: Int, glow: Float, rough: Float, a: Float = 1f) {
+        if (n.tint != tint || n.fade < 0f) { n.tint = tint; n.fade = 1f; n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), a) }
         if (n.glow != glow) { n.glow = glow; n.paint.setParameter("glow", glow) }
         if (n.rough != rough) { n.rough = rough; n.paint.setParameter("rough", rough) }
         if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }

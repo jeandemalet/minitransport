@@ -30,6 +30,30 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
     }
 }
 
+/** Horizon d'une ville, d'apres le vrai : hauteur des monts, ampleur des ondulations sous la ville, forme des sommets. */
+class Skyline(val peak: Float, val roll: Float = 1f, val shape: Shape = Shape.CHAINE) {
+    enum class Shape { CHAINE, MESAS, DUNES, VOLCAN }
+    companion object {
+        fun of(city: String) = when (city.removePrefix("v_")) {
+            // Polders, deltas et lagunes : le ciel descend jusqu'aux champs.
+            "amsterdam", "giethoorn", "bruges", "venise", "chioggia", "cantho", "alappuzha", "tigre", "lauderdale" -> Skyline(.05f, .4f)
+            "berlin", "petersbourg", "copenhague", "hambourg", "bangkok", "bordeaux", "suzhou", "recife" -> Skyline(.12f, .6f)
+            "londres", "paris", "newyork", "stockholm" -> Skyline(.22f, .9f)
+            "montreal", "budapest", "sete", "istanbul" -> Skyline(.42f)
+            "lyon" -> Skyline(.62f, 1.1f)
+            "strasbourg", "sanfrancisco" -> Skyline(.45f, 1.15f)
+            "hongkong" -> Skyline(.48f, 1.15f)
+            "geneve", "annecy", "srinagar" -> Skyline(1.25f, 1.1f)
+            "lasvegas" -> Skyline(.62f, .8f, Shape.MESAS)
+            "jaipur" -> Skyline(.45f, .9f)
+            "lecaire" -> Skyline(1f, .6f, Shape.DUNES)
+            "tokyo" -> Skyline(.24f, .8f, Shape.VOLCAN)
+            "osaka" -> Skyline(.6f)
+            else -> Skyline(1f)
+        }
+    }
+}
+
 /** Especes du decor. A partir de CITY, le rang dans Kit.city. */
 const val TREE = 0; const val PINE = 1; const val ROCK = 2; const val PARASOL = 3; const val DATE = 7
 const val POPLAR = 8; const val CYPRESS = 9; const val BIRCH = 10; const val FRUIT = 11; const val CHERRY = 12; const val OLIVE = 13; const val PARASOL_PINE = 14; const val HEDGE = 15

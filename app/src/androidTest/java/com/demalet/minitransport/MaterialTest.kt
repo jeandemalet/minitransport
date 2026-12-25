@@ -38,37 +38,39 @@ class MaterialTest {
             shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow")
             material(NOISE + """void material(inout MaterialInputs material) {
                 prepareMaterial(material);
-                vec4 v = getColor(); highp vec3 p = getUserWorldPosition(); vec3 t = materialParams.tint.rgb;
+                vec4 v = getColor(); highp vec3 p = getUserWorldPosition(); vec3 t = materialParams.tint.rgb; float arid = 1.0 - materialParams.tint.a;
                 float wide = noise(p.xz * 0.55); float fine = noise(p.xz * 6.0);
                 vec3 c = t * (0.84 + 0.2 * v.r) * (0.95 + 0.1 * wide) * (0.97 + 0.06 * fine);
-                c = mix(c, t * vec3(0.46, 0.66, 0.4), v.g);
+                c = mix(c, t * mix(vec3(0.46, 0.66, 0.4), vec3(0.95, 0.86, 0.74), arid), v.g);
                 // Herbe : des plaques plus grasses ou plus seches, des touffes, des brins, et quelques fleurs. Chaque grain s'efface avant de scintiller.
                 float px = length(fwidth(p.xz)); float near1 = 1.0 - smoothstep(0.05, 0.16, px); float near2 = 1.0 - smoothstep(0.014, 0.05, px);
                 float lush = smoothstep(0.36, 0.66, noise(p.xz * 1.25 + 3.0) * 0.6 + noise(p.xz * 3.1) * 0.4);
-                c *= mix(vec3(1.04, 1.0, 0.88), vec3(0.86, 0.98, 0.8), lush);
+                c *= mix(vec3(1.04, 1.0, 0.88), mix(vec3(0.86, 0.98, 0.8), vec3(0.97, 0.93, 0.84), arid), lush);
                 highp vec2 q1 = p.xz + 0.05 * vec2(noise(p.xz * 5.0), noise(p.xz * 5.0 + 9.0));
                 float tuft = noise(q1 * 17.0) * 0.55 + noise(q1 * 34.0 + 5.0) * 0.45; float blade = noise(q1 * vec2(120.0, 46.0)) * 0.5 + noise(q1.yx * vec2(120.0, 46.0) + 3.0) * 0.5;
                 c *= 1.0 + near1 * 0.34 * (tuft - 0.5) + near2 * 0.3 * (blade - 0.5);
                 highp vec2 fl = p.xz * 15.0; float bud = 1.0 - smoothstep(0.1, 0.17, length(fract(fl) - 0.5 + 0.5 * (vec2(hash(floor(fl)), hash(floor(fl) + 7.0)) - 0.5)));
-                c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, bud * near1 * step(0.86, hash(floor(fl) + 4.0)) * smoothstep(0.5, 0.7, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
+                c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, (1.0 - arid) * bud * near1 * step(0.86, hash(floor(fl) + 4.0)) * smoothstep(0.5, 0.7, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
                 // Au loin, des champs : parcelles de travers, une teinte chacune, une haie entre deux.
                 highp vec2 e = max(abs(p.xz - vec2(8.0, 4.5)) - vec2(8.6, 5.4), 0.0);
-                float out_ = smoothstep(0.6, 3.0, length(e)) * smoothstep(0.42, 0.56, noise(p.xz * 0.16 + 7.0)) * (1.0 - smoothstep(0.5, 1.3, p.y));
+                float out_ = (1.0 - 0.9 * arid) * smoothstep(0.6, 3.0, length(e)) * smoothstep(0.42, 0.56, noise(p.xz * 0.16 + 7.0)) * (1.0 - smoothstep(0.5, 1.3, p.y));
                 highp vec2 q = mat2(0.82, 0.57, -0.57, 0.82) * p.xz / vec2(2.3, 1.5); q.x += 0.5 * mod(floor(q.y), 2.0);
                 highp vec2 id = floor(q); vec2 f = fract(q); float h = hash(id);
                 vec3 crop = h < 0.3 ? vec3(1.08, 0.98, 0.62) : h < 0.55 ? vec3(0.66, 0.86, 0.5) : h < 0.8 ? vec3(0.86, 1.0, 0.72) : vec3(0.92, 0.78, 0.6);
                 float w = 0.02 + length(fwidth(q)); vec2 g = min(f, 1.0 - f); float hedge = 1.0 - smoothstep(0.03, 0.03 + w, min(g.x * 1.5, g.y));
                 c = mix(c, mix(t * crop, t * vec3(0.42, 0.6, 0.38), hedge * 0.7), out_ * 0.85);
                 // Relief lisible d'un coup d'oeil : les hauteurs plus chaudes, les creux plus frais, et de fines courbes de niveau.
-                c *= mix(vec3(0.86, 0.97, 0.9), vec3(1.1, 1.02, 0.88), smoothstep(-0.3, 0.38, p.y));
+                c *= mix(mix(vec3(0.86, 0.97, 0.9), vec3(0.98, 0.95, 0.88), arid), vec3(1.1, 1.02, 0.88), smoothstep(-0.3, 0.38, p.y));
                 highp float q8 = p.y / 0.085; float w8 = fwidth(q8); float line = (1.0 - smoothstep(0.03 + w8 * 0.5, 0.03 + w8 * 1.6, abs(fract(q8) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, w8));
                 c *= 1.0 - 0.13 * line * (1.0 - smoothstep(1.0, 1.6, p.y));
                 // Plage, roche des pentes, neige des sommets.
                 float lum = dot(t, vec3(0.333));
                 c = mix(c, vec3(1.72, 1.45, 1.05) * lum * (0.94 + 0.1 * fine) * mix(0.72, 1.0, smoothstep(-0.062, -0.045, p.y)), smoothstep(0.35, 0.65, v.b + 0.12 * (fine - 0.5)) * 0.95);
                 float steep = 1.0 - getWorldGeometricNormalVector().y;
-                c = mix(c, vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * (0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0))));
-                c = mix(c, vec3(2.0, 2.05, 2.15) * lum, smoothstep(2.2, 2.9, p.y + 0.5 * wide - steep));
+                // Au desert, la roche est de gres rouge, en bancs superposes.
+                vec3 stone = mix(vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), t * vec3(1.02, 0.7, 0.52) * (0.9 + 0.14 * smoothstep(-0.4, 0.4, sin(p.y * 26.0 + 2.0 * wide))), arid);
+                c = mix(c, stone, smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * (0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0))));
+                c = mix(c, vec3(2.0, 2.05, 2.15) * lum, (1.0 - arid) * smoothstep(2.2, 2.9, p.y + 0.5 * wide - steep));
                 material.baseColor = vec4(c * shade(p.xz), 1.0); material.roughness = materialParams.rough; material.metallic = 0.0; material.reflectance = 0.35;
             }""")
         }

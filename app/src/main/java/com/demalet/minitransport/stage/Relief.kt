@@ -7,7 +7,7 @@ import kotlin.math.*
  * Le terrain de la maquette. Au centre, la carte du jeu ; autour, le pays continue a perte de vue : les fleuves font des meandres,
  * la cote se prolonge, des champs puis des montagnes se levent. Tout est calcule depuis la carte et son tirage, rien n'est enregistre.
  */
-class Relief(private val t: Terrain, seed: Long) {
+class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyline(1f)) {
     private val s = (seed and 0xFFFF).toInt()
     private fun hash(x: Int, y: Int): Float { var h = x * 374761393 + y * 668265263 + s * 1274126177; h = (h xor (h ushr 13)) * 1103515245; return ((h xor (h ushr 16)) and 0xFFFFFF) / 16777216f }
     /** Bruit doux entre 0 et 1. */
@@ -32,13 +32,33 @@ class Relief(private val t: Terrain, seed: Long) {
     private fun rows(n: Int, f: (Int) -> Unit) = java.util.stream.IntStream.range(0, n).parallel().forEach { f(it) }
     /** Distance a la rive, negative dans l'eau, exacte jusqu'a range. */
     fun shore(at: V2, range: Float = 140f): Float {
-        val p = warp(at); var d = 1e9f
-        for (r in rivers) if (r.frame.near(p, r.half + range)) d = min(d, r.dist(p, range) - r.half)
+        val o = outside(at); val p = warp(at)
+        // Au loin, un fleuve s'elargit : la grille y est grossiere, et un filet d'eau s'y briserait en flaques.
+        val d = main(p, range, 62f * smooth((o - 260f) / 900f)); return if (d < -50f && o > 130f) max(d, islet(p)) else d
+    }
+    private fun main(p: V2, range: Float, wide: Float): Float {
+        var d = 1e9f
+        for (r in rivers) { val h = r.half + wide; if (r.frame.near(p, h + range)) d = min(d, r.dist(p, range + wide) - h) }
         for (l in pools) { if (!l.frame.near(p, range)) continue
             var e = l.dist(p, range); if (inside(p, l.pts)) e = -e
             d = min(d, e) }
         return d
     }
+    /** Iles du large : l'horizon d'une ville de mer n'est jamais nu. */
+    class Isle(val c: V2, val r: Float)
+    private val none = Isle(V2(0f, 0f), 0f); private val isles = java.util.concurrent.ConcurrentHashMap<Int, Isle>()
+    private fun isle(i: Int, j: Int): Isle = isles.computeIfAbsent(j * 4096 + i) {
+        val c = V2((i + .2f + .6f * hash(i + 71, j)) * 520f, (j + .2f + .6f * hash(i, j + 53)) * 520f); val o = outside(c); val r = (if (o > 1000f) 150f else 52f) + 95f * hash(i + 17, j + 29)
+        if (o < 170f + r || hash(i + 5, j + 91) > .62f || main(c, r + 150f, 62f) > -(r + 95f)) none else Isle(c, r)
+    }
+    private fun islet(p: V2): Float {
+        val a = floor(p.x / 520f).toInt(); val b = floor(p.y / 520f).toInt(); var d = -1e9f
+        for (j in b - 1..b + 1) for (i in a - 1..a + 1) isle(i, j).let { if (it.r > 0f && it.c.dist(p) < it.r + 340f) d = max(d, it.r * (.55f + .8f * noise(p.x / 74f + i, p.y / 74f + j)) - it.c.dist(p)) }
+        return d
+    }
+    /** Toutes les iles autour de la carte, pour y planter des arbres et des maisons. */
+    fun islets(): List<Isle> = (-4..7).flatMap { j -> (-4..8).map { i -> isle(i, j) } }.filter { it.r > 0f }
+
     /** Largeur de la plage : large par endroits au bord de la mer, un simple lisere le long des fleuves. d : distance a la rive. */
     fun beach(p: V2, d: Float): Float { if (d > 45f || d < -30f) return 12f
         val q = warp(p); val fresh = rivers.any { it.frame.near(q, it.half + 60f) && it.dist(q, 60f) - it.half < d + .5f }; val k = smooth((noise(p.x / 210f + 3f, p.y / 210f) - .34f) / .3f); return if (fresh) 6f + 9f * k else 9f + 27f * k }
@@ -62,12 +82,22 @@ class Relief(private val t: Terrain, seed: Long) {
             o = if (along < c.d) min(o, max(0f, (lat - 19f) * 1.7f)) else max(o, 28f * (1f - smooth((lat - 24f) / 26f)) * (1f - smooth((along - c.d - 22f) / 18f))) }
         return o
     }
-    private fun roll(p: V2, d: Float) = (36f * (noise(p.x / 430f, p.y / 430f) * 2 - 1) + 9f * (noise(p.x / 190f, p.y / 190f) * 2 - 1)) * smooth((d - 16f) / 150f)
-    /** Montagnes, de plus en plus hautes en s'eloignant. */
+    private fun roll(p: V2, d: Float) = (36f * (noise(p.x / 430f, p.y / 430f) * 2 - 1) + 9f * (noise(p.x / 190f, p.y / 190f) * 2 - 1)) * smooth((d - 16f) / 150f) * sky.roll
+    /** Le volcan se leve au fond du premier regard, telephone debout, la ou les eaux lui laissent de la place. */
+    private val fuji by lazy { (0..5).flatMap { i -> (0..5).map { j -> V2(-1700f + i * 110f, -500f + j * 130f) } }.maxBy { shore(it, 900f).coerceAtMost(700f) - it.dist(V2(-1350f, -120f)) * .5f } }
+    /** Monts de l'horizon, de plus en plus hauts en s'eloignant : cretes, plateaux a falaises, dunes, ou un volcan seul sur sa plaine. */
     private fun peak(p: V2, d: Float): Float {
         val o = outside(p); if (o < 40f) return 0f
         val r = 1f - abs(2 * noise(p.x / 620f + 2f, p.y / 620f) - 1f); val q = 1f - abs(2 * noise(p.x / 240f, p.y / 240f + 4f) - 1f)
-        return smooth((o - 40f) / 1250f) * (30f + 430f * r * r * (.65f + .35f * q) + 40f * q) * smooth((d - 20f) / 260f)
+        val chain = (30f + 430f * r * r * (.65f + .35f * q) + 40f * q) * sky.peak; val dry = smooth((d - 20f) / 260f); val rise = smooth((o - 40f) / 1250f) * dry
+        return when (sky.shape) {
+            Skyline.Shape.CHAINE -> rise * chain
+            // Des marches de gres : replats larges, parois droites.
+            Skyline.Shape.MESAS -> { val s = rise * chain / 62f; val k = floor(s); (k + smooth((s - k - .55f) / .3f)) * 62f + 6f * (s - k) }
+            // Un versant long au vent, un versant court a l'abri.
+            Skyline.Shape.DUNES -> { val s = p.x / 310f + .35f * p.y / 310f + 1.6f * noise(p.x / 700f, p.y / 420f); val f = s - floor(s); smooth((o - 20f) / 420f) * dry * sky.peak * (18f + 74f * smooth(if (f < .72f) f / .72f else (1f - f) / .28f) * (.35f + .65f * noise(p.x / 380f + 6f, p.y / 380f))) }
+            Skyline.Shape.VOLCAN -> { val v = p - fuji; val a = max(v.len, 62f); val k = 1f - a / 1350f; rise * chain + if (k <= 0f) 0f else dry * smooth((o - 40f) / 420f) * 820f * k.pow(2.3f) * (1f + .05f * (1f - k) * sin(atan2(v.y, v.x) * 11f + 2f * noise(p.x / 200f, p.y / 200f))) }
+        }
     }
     private fun bank(d: Float, w: Float) = if (d <= EDGE) -26f * smooth((9f - d) / 22f) else if (d >= w) 0f else SEA * (1f - (d - EDGE) / (w - EDGE)).pow(1.7f)
     /** Sol nu en un point quelconque : couteux, pour les constructions lointaines. */
@@ -97,7 +127,7 @@ class Relief(private val t: Terrain, seed: Long) {
             val same = g == G && x0 == X0 && z0 == Z0; val still = BooleanArray(total) { true }
             rows(h + 1) { j -> for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue; px[k] = x0 + i * g; pz[k] = z0 + j * g; d[k] = if (same) near[k] else shore(V2(px[k], pz[k]), 290f) } }
             // Les sommets proches de la rive se posent dessus : le bord de l'eau est une courbe nette, pas un escalier.
-            for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f) continue
+            for (j in 1 until h) for (i in 1 until w) { val k = j * (w + 1) + i; if (!used[k] || !used[k - 1] || !used[k + 1] || !used[k - w - 1] || !used[k + w + 1] || abs(d[k] - EDGE) > g * .5f || (g > 50f && d[k] < EDGE - g * .1f)) continue
                 val gx = d[k + 1] - d[k - 1]; val gz = d[k + w + 1] - d[k - w - 1]; val l = hypot(gx, gz); if (l < g * .6f) continue
                 val m = (EDGE - d[k]).coerceIn(-g * .48f, g * .48f); px[k] += gx / l * m; pz[k] += gz / l * m; still[k] = false }
             rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } }
