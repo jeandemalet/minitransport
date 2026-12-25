@@ -1524,7 +1524,8 @@ class Sim(val state: GameState) {
         if (s >= 0) return p.at(s) to p.dir(s)
         var left = -s
         for (b in t.trail) { if (left < b.length) return b.at(b.length - left) to b.dir(b.length - left); left -= b.length }
-        return p.at(s) to p.dir(0f)
+        // Voie passee inconnue (partie rouverte, rame qu'on vient de poser) : la suite s'aligne droit derriere, sans suivre le petit decalage du depart.
+        val d = p.dir(0f); return p.at(0f) - d * left to d
     }
 
     /** Cap du prochain depart d'un bateau a quai : il vire avant de larguer, jamais en marche arriere au large. */

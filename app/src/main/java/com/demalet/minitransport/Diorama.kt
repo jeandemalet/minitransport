@@ -85,8 +85,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     }
     /** Feuillage d'un pays, bleui par la nuit. */
     private fun dusky(c: Int, n: Float) = (c or (255 shl 24)).let { g.mix(it, g.mix(it, 0xFF2E5160.toInt(), .5f), n) }
-    private fun sow(id: Int, t: Terrain, layout: Long, road: Boolean, clime: Clime, sky: Skyline): Scenery {
-        val e = Relief(t, layout, sky); val r = Random(layout + 11); val kept = Country(e, t, layout, road, clime, blocks.map { it.r }, X0, X1, Z0, Z1).grow().plants
+    private fun sow(id: Int, t: Terrain, layout: Long, road: Boolean, city: String, clime: Clime, sky: Skyline): Scenery {
+        val e = Relief(t, layout, sky); val r = Random(layout + 11); val kept = Country(e, t, layout, road, clime, blocks.map { it.r }, city, X0, X1, Z0, Z1).grow().plants
         // Au loin : bourgs et leurs faubourgs, villages au milieu de leurs champs, bois et moulins.
         val houses = ArrayList<FloatArray>(); val big = ArrayList<FloatArray>(); val trees = ArrayList<FloatArray>(); val crops = ArrayList<FloatArray>(); val mills = ArrayList<V2>()
         fun spot(m: Float): V2 { while (true) { val p = V2(800f + (r.nextFloat() * 2 - 1) * (940f + m), 450f + (r.nextFloat() * 2 - 1) * (590f + m)); if (p.x < X0 - 30f || p.x > X1 + 30f || p.y < Z0 - 30f || p.y > Z1 + 30f) return p } }
@@ -151,9 +151,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     fun prepare(s: Sim): Boolean {
         stage.begin()
         if (land !== s.land) {
-            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val clime = Clime.of(s.state.city); val sky = Skyline.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
+            land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val city = s.state.city; val clime = Clime.of(city); val sky = Skyline.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
             stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); grown = -1
-            stage.aside { sown = runCatching { sow(id, t, layout, road, clime, sky) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
+            stage.aside { sown = runCatching { sow(id, t, layout, road, city, clime, sky) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
         val e = sown ?: return false; if (e.id != made) return false
         if (here !== e) { here = e; stage.lift = lift; g.cam.rise = { p -> lift(p.x, p.y) } }
@@ -180,7 +180,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
             val near = if (plantKey == key) null else ways(s)
-            val all = if (near == null) standing else e.plants.filter { q -> (q.kind < CITY || q.rank < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > q.r + 4f && clearOf(s, q) }
+            val all = if (near == null) standing else e.plants.filter { q -> (q.kind < CITY || q.rank < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > min(q.r + 4f, 60f) && clearOf(s, q) }
             if (plantKey != key) for (q in all) if (q.kind >= CITY && shownIds.add(q.id) && !first) rising[q] = now + q.id % 7 * .12f
             standing = all; plantKey = key; val old = groves.associateBy { it.name }
             groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= CITY) 3 else if (it.kind in DARK) 1 else if (it.kind in LEAF) 0 else 2) }
@@ -194,7 +194,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (q0.late != (kind > 1 && late)) { q0.late = kind > 1 && late; q0.key = Any() }
             stage.later(name, q0.key, if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f) {
                 for (q in some) when (q.kind) { 0 -> stamp(tree, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 1 -> stamp(pine, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 2 -> stamp(rock, q.p.x, q.y, q.p.y, q.k, q.a); in 3..6 -> stamp(shades[q.kind - 3], q.p.x, q.y, q.p.y, 1f, q.a); 7 -> stamp(palm, q.p.x, q.y, q.p.y, q.k, q.a); in 8 until CITY -> stamp((if (late) floraLate else flora)[q.kind]!!, q.p.x, q.y, q.p.y, q.k, q.a)
-                    else -> { if (q.paved) stamp(plate, q.p.x, q.y, q.p.y, 1f, q.a); stamp((if (late) dusk else day)[q.kind - CITY], q.p.x, q.y, q.p.y, 1f, q.a) } }
+                    else -> { if (q.paved) stamp(plate, q.p.x, q.y, q.p.y, 1f, q.a); stamp((if (late) dusk else day)[q.kind - CITY], q.p.x, q.y, q.p.y, q.k, q.a) } }
             }
         }
     }
@@ -208,10 +208,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private val rock by lazy { Mesh().apply(Kit.rock) }
     private val shades by lazy { List(4) { Mesh().apply(Kit.parasol(it)) } }
     /** La nuit, les toits s'effacent derriere le reseau. */
-    private val blocks by lazy { Kit.city { it } }
-    private val blocksNight by lazy { Kit.city { g.mix(it, 0x3A4456, .5f) and 0xFFFFFF } }
-    private val day by lazy { blocks.map { Mesh().apply(it.make) } }
-    private val dusk by lazy { blocksNight.map { Mesh().apply(it.make) } }
+    private val blocks by lazy { Kit.city { it } + Landmarks.all { it } }
+    /** Le monument s'eteint moins que les toits : on le reconnait encore. */
+    private val blocksNight by lazy { Kit.city { g.mix(it, 0x3A4456, .5f) and 0xFFFFFF } + Landmarks.all { g.mix(it, 0x3A4456, .22f) and 0xFFFFFF } }
+    /** Chaque volume se construit a sa premiere pose. */
+    private class Shelf(some: List<Kit.Built>) { private val made = some.map { lazy { Mesh().apply(it.make) } }; operator fun get(i: Int) = made[i].value }
+    private val day by lazy { Shelf(blocks) }
+    private val dusk by lazy { Shelf(blocksNight) }
 
     // ================================================================ ciel
     /** Nuages autour de la carte, jamais entre elle et la camera, et un vol d'oiseaux le jour. */

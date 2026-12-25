@@ -192,23 +192,23 @@ object Kit {
     val tree: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.7f to -4f, 1.1f to 7f), 7) { WOOD }; ball(0f, 11.5f, 0f, 6.6f, tone(1f), 1.05f, 8); ball(3.4f, 9.4f, 2.6f, 4.4f, tone(.9f), 1f, 7); ball(-3.4f, 10f, -1.8f, 4.6f, tone(.94f), 1f, 7) }
     val pine: Mesh.() -> Unit = { lathe(0f, 0f, listOf(1.5f to -4f, 1f to 5f), 6) { WOOD }; for (i in 0..2) lathe(0f, 0f, listOf(6.4f - i * 1.5f to 4f + i * 4.6f, 0f to 12f + i * 4.6f), 8) { tone(.78f + .1f * i) } }
     // ---------------------------------------------------------------- la ville autour du reseau
-    private fun Mesh.pane(x: Float, z: Float, y: Float, h: Float, nx: Int, nz: Int, a: Float = 1.1f) { if (nz != 0) face(WINDOW, x - a * nz, y, z, x + a * nz, y, z, x + a * nz, y + h, z, x - a * nz, y + h, z) else face(WINDOW, x, y, z + a * nx, x, y, z - a * nx, x, y + h, z - a * nx, x, y + h, z + a * nx) }
+    internal fun Mesh.pane(x: Float, z: Float, y: Float, h: Float, nx: Int, nz: Int, a: Float = 1.1f) { if (nz != 0) face(WINDOW, x - a * nz, y, z, x + a * nz, y, z, x + a * nz, y + h, z, x - a * nz, y + h, z) else face(WINDOW, x, y, z + a * nx, x, y, z - a * nx, x, y + h, z - a * nx, x, y + h, z + a * nx) }
     /** Corps d'immeuble : murs perces de fenetres, certaines eteintes. */
-    private fun Mesh.walls(cx: Float, cz: Float, w: Float, d: Float, y0: Float, y1: Float, col: Int, row: Float = 5.4f, step: Float = 4.4f, high: Float = 2.6f) {
+    internal fun Mesh.walls(cx: Float, cz: Float, w: Float, d: Float, y0: Float, y1: Float, col: Int, row: Float = 5.4f, step: Float = 4.4f, high: Float = 2.6f) {
         box(cx - w, cx + w, cz - d, cz + d, if (y0 == 0f) -6f else y0, y1, .5f, col); var y = y0 + 2f; var r = 0
         while (y + high < y1 - .8f) {
             var x = -w + 2.8f; while (x < w - 2f) { if ((x * 7 + r * 13 + y1).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(cx + x, cz + s * (d + .2f), y, high, 0, s); x += step }
             var z = -d + 2.8f; while (z < d - 2f) { if ((z * 5 + r * 11 + w).toInt() % 3 != 0) for (s in intArrayOf(-1, 1)) pane(cx + s * (w + .2f), cz + z, y, high, s, 0); z += step }
             y += row; r++ }
     }
-    private fun Mesh.gable(cx: Float, cz: Float, w: Float, d: Float, h: Float, tile: Int, wall: Int, rise: Float = .72f) {
+    internal fun Mesh.gable(cx: Float, cz: Float, w: Float, d: Float, h: Float, tile: Int, wall: Int, rise: Float = .72f) {
         box(cx - w, cx + w, cz - d, cz + d, -6f, h, 0f, wall); val e = 1.4f; val y = h - .6f; val p = h + d * rise
         slope(tile, cx - w - e, y, cz - d - e, cx - w - e, p, cz, cx + w + e, p, cz, cx + w + e, y, cz - d - e); slope(tile, cx - w - e, y, cz + d + e, cx + w + e, y, cz + d + e, cx + w + e, p, cz, cx - w - e, p, cz)
         for (s in intArrayOf(-1, 1)) face(wall, cx + s * w, h, cz + d * s, cx + s * w, h, cz - d * s, cx + s * w, p - 1f, cz)
         for (s in intArrayOf(-1, 1)) { var x = -w + 3f; while (x < w - 2.4f) { var q = 3f; while (q < h - 3.6f) { pane(cx + x, cz + s * (d + .2f), q, 3f, 0, s); q += 6.4f }; x += 5f } }
     }
     /** Toit a quatre pans, faitage dans la longueur. */
-    private fun Mesh.hip(cx: Float, cz: Float, w: Float, d: Float, y: Float, h: Float, col: Int, e: Float = 1.6f) {
+    internal fun Mesh.hip(cx: Float, cz: Float, w: Float, d: Float, y: Float, h: Float, col: Int, e: Float = 1.6f) {
         val x = w + e; val z = d + e; val u = max(0f, w - d); val v = max(0f, d - w)
         for (s in intArrayOf(-1, 1)) {
             slope(col, cx - x, y, cz + s * z, cx + x, y, cz + s * z, cx + u, y + h, cz + s * v, cx - u, y + h, cz + s * v)
@@ -316,6 +316,8 @@ object Kit {
         RAPE to { val a = own(0xDDCB7A); for (i in -1..1) box(-7.4f, 7.4f, i * 4.94f - 2.47f, i * 4.94f + 2.47f, -4f, if (i == 0) 2.8f else 3.2f, 0f, if (i == 0) own(0xCFBE70) else a) },
         HAY to { lathe(0f, 0f, listOf(3.4f to -2f, 3.4f to 4.2f, 0f to 4.8f), 10) { own(if (it == 0) 0xD2AE62 else 0xE0C07C) } },
         SHEEP to { ball(0f, 3f, 0f, 2.3f, PAPER, .85f, 6); ball(2.5f, 3.5f, 0f, 1.1f, INK, 1f, 5) },
+        // Ilot de pierre au ras de l'eau, sous un monument.
+        QUAY to { disc(V2(0f, 0f), 20f, 1.4f, 12f, STONE, n = 28); disc(V2(0f, 0f), 18.4f, 2f, 1f, own(0xDCD5C4), n = 28) },
         POND to { disc(V2(0f, 0f), 17.5f, 1.3f, 5f, STONE, n = 22); disc(V2(0f, 0f), 15.4f, 1.7f, 2f, own(0x6FA9BE), n = 22); ball(4f, 2f, 3f, 1.4f, PAPER, .8f, 6) },
     )
     /** Ilot de ville, sous un batiment. */

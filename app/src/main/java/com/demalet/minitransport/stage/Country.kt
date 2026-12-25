@@ -57,11 +57,11 @@ class Skyline(val peak: Float, val roll: Float = 1f, val shape: Shape = Shape.CH
 /** Especes du decor. A partir de CITY, le rang dans Kit.city. */
 const val TREE = 0; const val PINE = 1; const val ROCK = 2; const val PARASOL = 3; const val DATE = 7
 const val POPLAR = 8; const val CYPRESS = 9; const val BIRCH = 10; const val FRUIT = 11; const val CHERRY = 12; const val OLIVE = 13; const val PARASOL_PINE = 14; const val HEDGE = 15
-const val WHEAT = 16; const val VINES = 17; const val LAVENDER = 18; const val RICE = 19; const val GREENS = 20; const val RAPE = 21; const val HAY = 22; const val SHEEP = 23; const val POND = 24
+const val WHEAT = 16; const val VINES = 17; const val LAVENDER = 18; const val RICE = 19; const val GREENS = 20; const val RAPE = 21; const val HAY = 22; const val SHEEP = 23; const val POND = 24; const val QUAY = 25
 const val CITY = 40
 
 /** Le pays autour du reseau : des villes en quartiers, qui s'effilochent en faubourgs, puis des fermes, leurs champs, des vergers et des bois. */
-class Country(private val e: Relief, private val t: Terrain, seed: Long, private val road: Boolean, private val clime: Clime, private val sizes: List<Float>, private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float) {
+class Country(private val e: Relief, private val t: Terrain, seed: Long, private val road: Boolean, private val clime: Clime, private val sizes: List<Float>, private val city: String, private val x0: Float, private val x1: Float, private val z0: Float, private val z1: Float) {
     private val r = Random(seed + 7)
     val plants = ArrayList<Plant>()
     /** Voisins par carreau de 60 : le decor compte des milliers de pieces. */
@@ -93,7 +93,30 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
 
     private class Quarter(val c: V2, val r: Float, val a: Float) { val u = V2(cos(a), sin(a)); val v = V2(-sin(a), cos(a)); fun at(x: Float, y: Float) = c + u * x + v * y }
 
+    /** Le monument de la ville, au fond de la carte : hors du reseau, visible telephone debout comme couche. */
+    private fun monument() {
+        val i = Landmarks.of(city); if (i < 0) return
+        val b = sizes.size - Landmarks.count + i; val k0 = Landmarks.scale(city, sizes[b]); val wet = Landmarks.wet(city); val body = sizes[b] * k0; val m = if (wet) 26f else body + 12f
+        // Les stations s'arretent a 60 et 70 du bord, les maisons plus pres encore ; le jet d'eau, au milieu du lac, ne gene personne.
+        val x = if (wet) 40f else (if (road) -30f else 14f) - m; val y = if (wet) 40f else (if (road) -46f else 4f) - m
+        fun tilt(p: V2) = abs(e.lift(p.x + m, p.y) - e.lift(p.x - m, p.y)) + abs(e.lift(p.x, p.y + m) - e.lift(p.x, p.y - m))
+        var best: V2? = null; var least = 1e9f; var sea = false
+        for (k in 0..90) for (j in 0..64) {
+            val p = V2(x0 + 34f + k * 20f, z0 + 34f + j * 18f); if (p.x > x && p.y > y || !inside(p, 20f)) continue
+            val far = e.dry(p) < -(if (wet) 26f else body + 16f); if (!far && (wet || !solid(p, m * .8f) || t.hill(p, 26f))) continue
+            // Le mieux : le long du petit cote du fond, un peu en dedans de l'angle, tout pres du cadre. Un ilot vaut mieux qu'une place hors du cadre.
+            val s = (if (p.x <= x) (x - p.x) * 1.6f + abs(p.y - 340f) * .5f else 150f + (y - p.y) * 1.6f + abs(p.x - 300f) * .2f) + if (far) (if (Landmarks.isle(city)) -400f else 100f) else tilt(p)
+            if (s < least) { least = s; best = p; sea = far }
+        }
+        val q = best ?: return; val a = Landmarks.turn(city); val slope = if (sea) 0f else tilt(q); val low = if (sea) -e.lift(q.x, q.y) else e.height(q) - e.lift(q.x, q.y)
+        // Son socle : un ilot sur l'eau, une terrasse sur une pente.
+        val base = if (!wet && (sea || slope > 7f)) low + slope * .22f else low; val k = (body + 7f) / 20f
+        if (!wet && (sea || slope > 7f)) { add(q, QUAY, k, m, a); plants.last().y = base }
+        add(q, CITY + b, k0, m, a); plants.last().y = if (base != low || sea && !wet) base + 2f * k else low
+    }
+
     fun grow(): Country {
+        monument()
         shoreline()
         // Une ou deux villes, tirees au sort ; l'urbanite baisse en s'en eloignant.
         val hearts = List(2 + r.nextInt(2)) { i -> V2(if (i == 0) 500f + r.nextFloat() * 600f else x0 + 150f + r.nextFloat() * (x1 - x0 - 300f), if (i == 0) 250f + r.nextFloat() * 400f else z0 + 120f + r.nextFloat() * (z1 - z0 - 240f)) to (if (i == 0) 1f else .5f + r.nextFloat() * .35f) }
