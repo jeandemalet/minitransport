@@ -10,6 +10,7 @@ import com.demalet.minitransport.core.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.*
 
 /** Gestes envoyes a la vraie vue : S Pen, paume, doigt, deux doigts. */
 @RunWith(AndroidJUnit4::class)
@@ -284,6 +285,26 @@ class GestureTest {
         return f(o, "x") as Float to f(o, "y") as Float
     }
     private fun three(vararg more: Station) = Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 560f, 340f, 0f), Station(901, Place.CARRE, 860f, 340f, 0f), Station(902, Place.TRIANGLE, 860f, 600f, 0f)) + more; state.bridges = 99; state.nextStation = 1e9f }
+
+    /** Carte agrandie : la station qui deborde hors de l'ecran a son repere au bord, il y emmene ; un trait tenu au bord fait defiler. */
+    @Test fun beacon() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { station(902).let { it.overload = .55f; repeat(14) { _ -> it.waiting += Place.ROND } } }) }
+        Thread.sleep(3000)
+        fun look(v: GameView, p: V2) { v.zoom = 3.4f; v.panX = p.x - v.sim!!.land.center.x; v.panY = p.y - v.sim!!.land.center.y }
+        fun photo(name: String) = ui(act) { a -> val shot = android.graphics.Bitmap.createBitmap(a.game.width, a.game.height, android.graphics.Bitmap.Config.ARGB_8888); a.game.draw(android.graphics.Canvas(shot)); java.io.File(a.filesDir, name).outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; assertEquals("tout se voit", null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
+        Thread.sleep(1500); photo("phare_0.png")
+        ui(act) { a -> val v = a.game; val m = v.beacon.spot(902); assertNotNull("repere", m); stroke(v, TOOL_TYPE_FINGER, listOf(m!!)); assertTrue("rien trace", v.sim!!.state.network.isEmpty()) }
+        Thread.sleep(2200); photo("phare_1.png")
+        ui(act) { a -> val v = a.game; val p = V2(860f, 600f); assertTrue("la carte y va", v.cam.sx(p) in 0f..v.width.toFloat() && v.cam.sy(p) in v.top..v.height - v.dock); assertEquals(null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
+        Thread.sleep(1200); var x0 = 0f; var y0 = 0f; lateinit var f: P
+        ui(act) { a -> val v = a.game; x0 = v.panX; y0 = v.panY; val p = V2(560f, 340f); f = P(0, TOOL_TYPE_FINGER, v.cam.sx(p), v.cam.sy(p)); send(v, ACTION_DOWN, listOf(f))
+            // Vers la station 901 : a droite telephone couche, vers le haut ou le bas debout.
+            val q = v.cam.sx(V2(860f, 340f)) - f.x; val r = v.cam.sy(V2(860f, 340f)) - f.y; val tx = if (abs(q) > abs(r)) (if (q > 0) v.width - 8f else 8f) else f.x; val ty = if (abs(q) > abs(r)) f.y else if (r > 0) v.height - v.dock - 8f else v.top + 8f
+            val sx = f.x; val sy = f.y; for (i in 1..12) { f.x = sx + (tx - sx) * i / 12; f.y = sy + (ty - sy) * i / 12; send(v, ACTION_MOVE, listOf(f)) } }
+        Thread.sleep(2600); photo("phare_2.png")
+        ui(act) { a -> val v = a.game; assertTrue("la carte defile", hypot(v.panX - x0, v.panY - y0) > 90f); send(v, ACTION_UP, listOf(f)); assertEquals("le trait a trouve l'autre station", listOf(900, 901), v.sim!!.state.network.single().stops) }
+    }
 
     /** Partie expert : le geste en cours revient sur ses pas, jamais sur les precedents ; ni poignee, ni troncon, ni pastille, ni gomme. */
     /** Une partie perdue repart d'un soir passe, une seule fois. */

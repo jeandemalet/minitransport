@@ -53,6 +53,8 @@ class Camera {
         val c = cos(angle); val s = sin(angle)
         return V2(cx + a * c - b * s, cy + a * s + b * c)
     }
+    /** Devant l'objectif ; de tres pres, un point passe derriere lui. */
+    fun ahead(p: V2) = tilt == 0f || far - (-(p.x - cx) * sa + (p.y - cy) * ca) * sin(tilt) - height(p) * cos(tilt) > far * .12f
     /** Direction du monde vue a l'ecran. */
     fun turn(d: V2) = V2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca)
     /** Plus forte inclinaison d'ou l'on voit encore le centre de la carte : la camera passe au-dessus des montagnes. */

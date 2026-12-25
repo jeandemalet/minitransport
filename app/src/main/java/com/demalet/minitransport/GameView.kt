@@ -150,7 +150,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
         picked = -1
         fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); lost.clear(); wayAt.clear(); sweeps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
-        births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
+        beacon.reset(); births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
         // Partie d'avant les exploits, deja hors des clous : on n'annonce pas un exploit perdu d'avance.
@@ -205,7 +205,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         else if (dt > 0f && (drag == Drag.Pan || gesture != null)) {
             velX = lerp(velX, (panX - wasX) / dt, .4f); velY = lerp(velY, (panY - wasY) / dt, .4f)
         } else { velX = 0f; velY = 0f }
-        camera(s, dt)
+        if (gesture != null || drag == Drag.Pan) beacon.halt() else beacon.glide(s, dt)
+        camera(s, dt); beacon.edge(s, dt)
         if (velX != 0f && abs(panX - px) < .001f && drag == null) velX = 0f
         wasX = panX; wasY = panY
         settle(s)
@@ -289,6 +290,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val blush = Blush(this)
     internal val atelier = Atelier(this)
     internal val finder = Finder(this)
+    internal val beacon = Beacon(this)
     /** La partie jouee, meme quand l'appareil photo en montre une copie. */
     val played get() = finder.real ?: sim
     /** Change de partie sans rien reposer : la meme ville continue sous les yeux. */
@@ -1780,7 +1782,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val north get() = if (sim?.state?.free == true) atelier.low else NORTH * dp
 
     internal fun drawHud(c: Canvas, s: Sim) {
-        val g = s.state; atelier.ghost(c, s)
+        val g = s.state; atelier.ghost(c, s); beacon.draw(c, s, frame)
         // Voyageurs transportes et heure de la journee.
         text.textAlign = Paint.Align.LEFT
         // Le compteur avance quand le voyageur touche la station, sur sa note.
@@ -2420,6 +2422,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             return
         }
         if (atelier.down(s, px, py)) { axe = -1; return }
+        if (beacon.down(s, px, py)) { axe = -1; velX = 0f; velY = 0f; drag = Drag.Hud; return }
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let(s::close); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
         items.firstOrNull { px > it.x - it.left && px <= it.x + it.right && abs(py - it.y) < 26 * dp }?.let {

@@ -46,11 +46,13 @@ class MaterialTest {
                 float px = length(fwidth(p.xz)); float near1 = 1.0 - smoothstep(0.05, 0.16, px); float near2 = 1.0 - smoothstep(0.014, 0.05, px);
                 float lush = smoothstep(0.36, 0.66, noise(p.xz * 1.25 + 3.0) * 0.6 + noise(p.xz * 3.1) * 0.4);
                 c *= mix(vec3(1.04, 1.0, 0.88), mix(vec3(0.86, 0.98, 0.8), vec3(0.97, 0.93, 0.84), arid), lush);
+                if (near1 > 0.0) {
                 highp vec2 q1 = p.xz + 0.05 * vec2(noise(p.xz * 5.0), noise(p.xz * 5.0 + 9.0));
-                float tuft = noise(q1 * 17.0) * 0.55 + noise(q1 * 34.0 + 5.0) * 0.45; float blade = noise(q1 * vec2(120.0, 46.0)) * 0.5 + noise(q1.yx * vec2(120.0, 46.0) + 3.0) * 0.5;
+                float tuft = noise(q1 * 17.0) * 0.55 + noise(q1 * 34.0 + 5.0) * 0.45; float blade = near2 > 0.0 ? noise(q1 * vec2(120.0, 46.0)) * 0.5 + noise(q1.yx * vec2(120.0, 46.0) + 3.0) * 0.5 : 0.5;
                 c *= 1.0 + near1 * 0.34 * (tuft - 0.5) + near2 * 0.3 * (blade - 0.5);
                 highp vec2 fl = p.xz * 15.0; float bud = 1.0 - smoothstep(0.1, 0.17, length(fract(fl) - 0.5 + 0.5 * (vec2(hash(floor(fl)), hash(floor(fl) + 7.0)) - 0.5)));
                 c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, (1.0 - arid) * bud * near1 * step(0.86, hash(floor(fl) + 4.0)) * smoothstep(0.5, 0.7, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
+                }
                 // Au loin, des champs : parcelles de travers, une teinte chacune, une haie entre deux.
                 highp vec2 e = max(abs(p.xz - vec2(8.0, 4.5)) - vec2(8.6, 5.4), 0.0);
                 float out_ = (1.0 - 0.9 * arid) * smoothstep(0.6, 3.0, length(e)) * smoothstep(0.42, 0.56, noise(p.xz * 0.16 + 7.0)) * (1.0 - smoothstep(0.5, 1.3, p.y));
@@ -61,23 +63,28 @@ class MaterialTest {
                 c = mix(c, mix(t * crop, t * vec3(0.42, 0.6, 0.38), hedge * 0.7), out_ * 0.85);
                 // Relief lisible d'un coup d'oeil : les hauteurs plus chaudes, les creux plus frais, et de fines courbes de niveau.
                 c *= mix(mix(vec3(0.86, 0.97, 0.9), vec3(0.98, 0.95, 0.88), arid), vec3(1.1, 1.02, 0.88), smoothstep(-0.3, 0.38, p.y));
+                float steep = 1.0 - getWorldGeometricNormalVector().y;
                 highp float q8 = p.y / 0.085; float w8 = fwidth(q8); float line = (1.0 - smoothstep(0.03 + w8 * 0.5, 0.03 + w8 * 1.6, abs(fract(q8) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, w8));
-                c *= 1.0 - 0.13 * line * (1.0 - smoothstep(1.0, 1.6, p.y));
+                c *= 1.0 - 0.13 * line * (1.0 - smoothstep(0.7, 1.2, p.y)) * (1.0 - smoothstep(0.18, 0.34, steep));
                 // Plage, roche des pentes, neige des sommets.
                 float lum = dot(t, vec3(0.333));
                 c = mix(c, vec3(1.72, 1.45, 1.05) * lum * (0.94 + 0.1 * fine) * mix(0.72, 1.0, smoothstep(-0.062, -0.045, p.y)), smoothstep(0.35, 0.65, v.b + 0.12 * (fine - 0.5)) * 0.95);
-                float steep = 1.0 - getWorldGeometricNormalVector().y;
                 // Au desert, la roche est de gres rouge, en bancs superposes.
                 vec3 stone = mix(vec3(0.98, 0.93, 0.9) * lum * (0.8 + 0.3 * wide), t * vec3(1.02, 0.7, 0.52) * (0.9 + 0.14 * smoothstep(-0.4, 0.4, sin(p.y * 26.0 + 2.0 * wide))), arid);
                 // Montagne : la roche se ravine et se strate, la neige tient sur les replats et laisse nus les a-pics.
-                float peak = smoothstep(0.9, 1.9, p.y); float near3 = 1.0 - smoothstep(0.03, 0.12, px);
-                float crag = noise(p.xz * 1.6 + p.y * 0.7) * 0.5 + noise(p.xz * 3.9 - p.y * 1.7) * 0.32 + mix(0.5, noise(p.xz * 11.0 + p.y * 4.0), near3) * 0.18;
-                float gully = abs(2.0 * noise(p.xz * 2.6 + vec2(0.0, p.y * 0.35)) - 1.0);
-                stone *= mix(1.0, (0.56 + 0.62 * crag) * (0.8 + 0.2 * smoothstep(0.0, 0.3, gully)) * (0.94 + 0.08 * sin(p.y * 7.5 + 5.0 * crag)), peak);
-                c = mix(c, stone, max(smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y) * mix(0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0)), 1.0, peak), (1.0 - arid) * smoothstep(1.5, 2.1, p.y + 0.8 * (crag - 0.5))));
-                float hold = 1.0 - smoothstep(0.27, 0.37, steep + 0.42 * (crag - 0.5) - 0.035 * (p.y - 2.6));
-                vec3 snow = vec3(2.0, 2.05, 2.15) * lum * mix(vec3(0.84, 0.9, 0.98), vec3(1.0), smoothstep(0.05, 0.4, gully) * 0.6 + 0.4 * smoothstep(0.35, 0.6, crag));
-                c = mix(c, snow, (1.0 - arid) * smoothstep(2.0, 2.8, p.y + 0.9 * (crag - 0.4) - steep) * hold);
+                float peak = smoothstep(0.9, 1.9, p.y); float rocky = smoothstep(0.16, 0.34, steep) * smoothstep(0.1, 0.34, p.y);
+                if (p.y < 0.88) c = mix(c, stone, rocky * (0.72 + 0.28 * smoothstep(0.35, 0.6, noise(p.xz * 9.0 + p.y * 14.0))));
+                else {
+                    float crag = noise(p.xz * 1.6 + p.y * 0.7) * 0.5 + noise(p.xz * 3.9 - p.y * 1.7) * 0.32 + mix(0.5, noise(p.xz * 11.0 + p.y * 4.0), 1.0 - smoothstep(0.03, 0.12, px)) * 0.18;
+                    // Couloirs : des stries qui descendent la paroi, lues de face quel que soit son cap.
+                    vec2 face = getWorldGeometricNormalVector().xz; face = face * face + 0.0001; float side = smoothstep(0.3, 0.7, face.x / (face.x + face.y));
+                    float gully = 0.62 * mix(noise(vec2(p.x * 3.1 + crag, p.y * 0.42 + 7.0)), noise(vec2(p.z * 3.1 + crag, p.y * 0.42)), side) + 0.38 * mix(noise(vec2(p.x * 8.3, p.y * 0.9)), noise(vec2(p.z * 8.3, p.y * 0.9 + 4.0)), side);
+                    stone *= mix(1.0, (0.62 + 0.5 * crag) * (0.7 + 0.56 * smoothstep(0.22, 0.75, gully)) * (0.95 + 0.07 * sin(p.y * 7.5 + 5.0 * crag)), peak);
+                    c = mix(c, stone, max(rocky, (1.0 - arid) * smoothstep(1.5, 2.1, p.y + 0.8 * (crag - 0.5))));
+                    float hold = 1.0 - smoothstep(0.27, 0.37, steep + 0.42 * (crag - 0.5) + 0.2 * (gully - 0.5) - 0.035 * (p.y - 2.6));
+                    vec3 snow = vec3(2.0, 2.05, 2.15) * lum * mix(vec3(0.84, 0.9, 0.98), vec3(1.0), smoothstep(0.3, 0.6, gully) * 0.5 + 0.5 * smoothstep(0.35, 0.6, crag));
+                    c = mix(c, snow, (1.0 - arid) * smoothstep(2.0, 2.8, p.y + 0.9 * (crag - 0.4) - steep) * hold);
+                }
                 material.baseColor = vec4(c * shade(p.xz), 1.0); material.roughness = materialParams.rough; material.metallic = 0.0; material.reflectance = 0.35;
             }""")
         }
