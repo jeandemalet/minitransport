@@ -62,11 +62,12 @@ class ViewTest {
                     val g = Json { ignoreUnknownKeys = true }.decodeFromString<com.demalet.minitransport.core.GameState>(f.readText())
                     MainActivity::class.java.getDeclaredMethod("play", com.demalet.minitransport.core.GameState::class.java).apply { isAccessible = true }.invoke(act, g); v.solid(false); v.speed = 1
                 }
-                Thread.sleep(3500); shot("p_$n")
+                Thread.sleep(if (args.getString("maquette") == null) 3500 else 1200); shot("p_$n")
                 if (args.getString("maquette") == null) continue
-                ui { v.solid(true); v.diorama!!.stage.steady = true }
+                ui { v.solid(true); v.diorama!!.stage.steady = true; v.speed = 0 }
                 val t0 = System.currentTimeMillis(); while (v.depth < 1f && System.currentTimeMillis() - t0 < 90000) Thread.sleep(200)
-                Thread.sleep(2500); shot("m_$n"); android.util.Log.i("MiniVue", "$n en ${System.currentTimeMillis() - t0} ms")
+                val n0 = v.diorama!!.stage.painted; val t1 = System.currentTimeMillis(); while (v.diorama!!.stage.painted < n0 + 12 && System.currentTimeMillis() - t1 < 40000) Thread.sleep(200)
+                ui { v.speed = 1 }; Thread.sleep(1500); shot("m_$n"); android.util.Log.i("MiniVue", "$n en ${System.currentTimeMillis() - t0} ms")
             }
             ui { v.visibility = android.view.View.GONE }
         }

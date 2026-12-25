@@ -86,6 +86,8 @@ class Stage(context: Context) : SurfaceView(context) {
     private var seen = 0L; private var slow = 0f; private var count = 0
     /** Essais : definition fixe, meme sur une machine lente. */
     var steady = false
+    /** Images vraiment rendues : une carte graphique en retard en saute. */
+    @Volatile var painted = 0; private set
     /** Cadence visee, en images par seconde. */
     var rate = 60; set(v) { field = v; count = 0; slow = 0f }
     private var warmth = 0
@@ -289,7 +291,7 @@ class Stage(context: Context) : SurfaceView(context) {
         val k = floatArrayOf(r[0], r[1], r[2], 0f, -b[0] * ct, st, -b[2] * ct, 0f, b[0] * st, ct, b[2] * st, 0f, c.cx * U + b[0] * st * d, ct * d, c.cy * U + b[2] * st * d, 1f)
         lens.setModelMatrix(k)
         pace(ns)
-        if (renderer.beginFrame(sc, ns)) { renderer.render(view); renderer.endFrame(); if (!warm && fence == null) fence = engine.createFence() }
+        if (renderer.beginFrame(sc, ns)) { renderer.render(view); renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
     }
     fun close() {
         works.shutdownNow(); helper.detach()

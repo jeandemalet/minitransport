@@ -202,7 +202,7 @@ class Manners(private val s: Sim, private val net: Roads, val kind: Trait, val q
         return best
     }
     /** Longueur de ce qui passe, derriere sa tete. */
-    val tail get() = if (kind == Trait.LEVIS) 34f else 17f * (CAMELS - 1)
+    val tail get() = if (kind == Trait.LEVIS) 34f else PACE * (CAMELS - 1)
     /** Ce pont est leve de tant, de 0 a 1. */
     fun raised(o: Span): Float { if (kind != Trait.LEVIS || q.s < 0f) return 0f
         fun soft(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -255,7 +255,7 @@ class Manners(private val s: Sim, private val net: Roads, val kind: Trait, val q
         const val SNOWFALL = .55f; val RAIN = .28f..(.6f); const val DUSK = .5f; val MORNING = .08f..(.34f); val EVENING = .58f..(.84f)
         /** Marche d'une bete jusqu'a son carrefour, sa sieste, et la distance qu'elle parcourt. */
         const val WALK = 4.5f; const val REST = 24f; const val FAR = 105f
-        const val CAMELS = 6; private const val EDGE = 160f
+        const val CAMELS = 5; /** D'un chameau au suivant. */ const val PACE = 23f; private const val EDGE = 160f
         private val SPEED = mapOf(Trait.LEVIS to 46f, Trait.CARAVANE to 34f)
     }
 }

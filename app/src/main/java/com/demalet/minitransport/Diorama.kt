@@ -192,7 +192,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= CITY) 3 else if (it.kind in DARK) 1 else if (it.kind in LEAF) 0 else 2) }
                 .map { (k, l) -> val ids = l.map { it.id }; old["scene${k / 4}.${k % 4}"]?.takeIf { it.ids == ids } ?: Grove("scene${k / 4}.${k % 4}", k % 4, l, ids) }
         }
-        val leaf = dusky(e.clime.leaf, n); val dark = dusky(e.clime.dark, n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
+        val snow = g.mix(0xFFF2F6FA.toInt(), 0xFF8E9BB2.toInt(), n); val leaf = g.mix(dusky(e.clime.leaf, n), snow, .5f * customs.frost); val dark = g.mix(dusky(e.clime.dark, n), snow, .38f * customs.frost); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
         val late = n > .5f
         for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
         for (q0 in groves) {
@@ -571,10 +571,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         fun gores(m: Mesh, e: Float, y: Float, thick: Float) { for (q in plan.gores) { val z = q.at(e).take(3).map { up.y(it) }; if (z.max() - z.min() < .5f) q.shape(e)?.let { m.extrude(it, y + z.max() - thick, y + z.max(), 0f, Kit.tone(1f)) } } }
         fix("kerb", key, edge) { for (w in lines) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f); for (w in drives) lay(this, w, 20f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.48f); gores(this, 2.5f, 1.49f, 3f) }
         fix("road", key, asphalt, .9f) { for (w in lines) lay(this, w, 23f, 1f, Kit.tone(1f), Kit.tone(1f), 1.9f); for (w in drives) lay(this, w, 15f, 1f, Kit.tone(1f), Kit.tone(1f), 1.89f); gores(this, 0f, 1.88f, .8f) }
+        customs.coat(s, n)?.let { o -> val grain = here!!.relief::noise; val all = q.roads.toList(); names += "coat"
+            stage.later("coat", listOf(key, made, o.dense, (n * 12).toInt()), -1, o.rough, cast = false, make = customs.film(o, all, lines, drives, asphalt, { p -> up.y(p) }, grain)) }
         fix("chalk", key, g.mix(0xFFFDFBF6.toInt(), 0xFFB9BBC2.toInt(), n), .8f, cast = false) { for (w in plan.dashes) if (!gone(w.first()) && !gone(w.last())) ribbon(w, 1.5f, .3f, Kit.tone(1f), ends = false) { m -> 2.1f + if (up.level) 0f else up.y(w.first() + (w.last() - w.first()) * (m / w.first().dist(w.last())).coerceIn(0f, 1f)) } }
         fix("piers", key, rough = .8f) {
             if (up.pieces.isEmpty()) return@fix
             val ways = lines + drives; val lines = ways.map { Track(it) }
+            // Le depart d'une autoroute ouvre aussi le parapet.
+            val fast = q.highways.flatMap { k -> val t = s.net.fly(Cell.ends(k).first, Cell.ends(k).second); listOf((0..5).map { t.at(it * 8f) }, (0..5).map { t.at(t.length - it * 8f) }) }
             for ((k, t) in lines.withIndex()) {
                 val p = t.samples(4f).toMutableList(); if (p.size < 2) continue; val h = p.map { up.deck(it) }
                 // Les morceaux se chevauchent d'un rien : aucun jour a leur jonction.
@@ -587,7 +591,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                     fun end() { if (run.size > 1) { val r = Track(run); val hs = high; val q = r.length / (run.size - 1); ribbon(run, 1.8f, 4.4f, Kit.PAPER, ends = false) { m -> val f = (m / q).coerceIn(0f, hs.size - 1f); val i = min(f.toInt(), hs.size - 2); val z = lerp(hs[i], hs[i + 1], f - i); z + .9f + 4.1f * min(1f, z / 4f) } }; run = ArrayList(); high = ArrayList() }
                     for (i in p.indices) {
                         val q = p[i] + (p[min(i + 1, p.size - 1)] - p[max(0, i - 1)]).unit().perp() * (e * 16.4f)
-                        if (h[i] > .4f && lines.indices.none { o -> o != k && ways[o].any { it.dist(q) < 60f } && lines[o].dist(q) < 14.5f }) { run += q; high += h[i] } else end()
+                        if (h[i] > .4f && lines.indices.none { o -> o != k && ways[o].any { it.dist(q) < 60f } && lines[o].dist(q) < 14.5f } && fast.none { o -> o.any { it.dist(q) < 15f } }) { run += q; high += h[i] } else end()
                     }
                     end()
                 }
@@ -726,8 +730,11 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // Les bouts poses au sol sont faits a part, de la couleur de la rue a celle de l'autoroute.
         val f0 = from + if (slopes(a) < .05f) MELT - .6f else 0f; val f1 = to - if (slopes(b) < .05f) MELT - .6f else 0f
         val p = part(f0, f1); ribbon(p, 29f, 4f, Kit.tone(.8f), ends = false) { y(f0 + it) }; ribbon(p, 24f, 1f, Kit.tone(1f), ends = false) { y(f0 + it) + .5f }
-        val rail = part(from + 8f, to - 8f); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(from + 8f + m) + .6f + 2.6f * min(1f, min(m, to - from - 16f - m) / 26f) }
-        var x = from + 9f; while (x < to - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }
+        // Sur une rue en pente, pas de fondu : un plateau rond, ou plusieurs autoroutes se rejoignent proprement.
+        for ((e, m) in listOf(a to 0f, b to l)) if (slopes(e) >= .05f) { disc(e, 14.5f, y(m) + .05f, 4f, Kit.tone(.8f)); disc(e, 12f, y(m) + .55f, 1f, Kit.tone(1f)) }
+        val r0 = if (slopes(a) < .05f) from + 8f else 17f; val r1 = if (slopes(b) < .05f) to - 8f else l - 17f
+        val rail = part(r0, r1); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(r0 + m) + .6f + 2.6f * min(1f, min(m, r1 - r0 - m) / 26f) }
+        var x = max(from + 9f, r0); while (x < min(to, r1 + 8f) - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }
         // Piles : jamais sur une rue, une maison ou un batiment.
         fun free(c: V2) = s.net.nodes.none { n -> val o = Cell.pos(n); o.dist(c) < 60f && s.net.around(n).any { m -> !s.net.fast(n, m) && distToSegment(c, o, Cell.pos(m)) < 21f } } && s.state.houses.none { it.pos.dist(c) < 24f } && s.state.shops.none { it.body.dist(c) < 44f || it.pos.dist(c) < 34f } && s.state.highways.none { k -> val (i, j) = Cell.ends(k); val o = g.flown(s, k); o.pts != t.pts && s.net.tier(k) < tier && s.net.fly(i, j).dist(c) < 24f }
         x = 60f; while (x < l - 44f) { val at = intArrayOf(0, 9, -9, 18, -18, 27, -27).map { x + it }.firstOrNull { it in 40f..l - 40f && free(t.at(it)) }

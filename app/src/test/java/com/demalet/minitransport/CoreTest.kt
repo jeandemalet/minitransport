@@ -809,12 +809,6 @@ class CoreTest {
         assertTrue(bad.toString(), bad.isEmpty())
     }
 
-    @Test fun zzPeek() {
-        for (id in listOf("londres", "petersbourg", "lyon", "sanfrancisco")) for (seed in 1L..3L) { var sails = 0; var cross = 0; var climb = 0; val s = Sim.of(Game.ROAD, id, seed)
-            val last = arrayOfNulls<Sim>(1); until(id, seed, 6f) { x, e -> last[0] = x; sails += e.count { it is Event.Passing }; if (x.manners!!.crossed().isNotEmpty()) cross++; climb = max(climb, x.net.climbs.size); false }
-            val x = last[0]!!; println("PEEK $id $seed passages $sails croise $cross rampes $climb wet ${x.net.wet.size} dug ${x.net.dug.size} tunnels ${x.state.tunnels} ponts ${x.state.bridges} rues ${x.state.roads.size} rivieres ${x.land.rivers.map { "%.0f/%.0f".format(it.width, Track(it.pts).length) }} collines ${x.land.hills.size} attente ${x.state.habit!!.wait}") }
-    }
-
     /** Pont ouvert : aucune voiture dessus. Bete couchee : personne ne la traverse ; touchee, elle libere le carrefour. */
     @Test fun nobodyDrivesThrough() {
         val bad = java.util.concurrent.ConcurrentLinkedQueue<String>()

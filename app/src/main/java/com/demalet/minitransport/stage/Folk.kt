@@ -70,16 +70,20 @@ object Folk {
         for (s in intArrayOf(-1, 1)) for (i in 0..9) for (j in 0..1) if ((i + j) % 2 == 0) { val x = -8.5f + i * 1.7f; box(x, x + 1.7f, s * 5.62f - .12f, s * 5.62f + .12f, 3f + j * 1.2f, 4.2f + j * 1.2f, 0f, INK) }
         box(-2.8f, .4f, -2f, 2f, 8.9f, 9.5f, .1f, INK); box(-2.6f, .2f, -1.8f, 1.8f, 9.4f, 11.2f, .3f, lamp(0xFFD061))
     }
-    /** Damier au faitage d'un garage, et son enseigne. */
+    /** Damier sur les deux pans d'un garage, et son enseigne au faitage. */
     fun depot(v: Int): Mesh.() -> Unit = {
-        val t = 20f + v * 2f; for (i in 0..5) for (j in 0..1) box(-1.7f + j * 1.7f, j * 1.7f, -5f + i * 1.7f, -3.3f + i * 1.7f, t - 1.2f, t + .5f, .1f, if ((i + j) % 2 == 0) INK else PAPER)
+        val y = 10f + v * 2f; val t = y + 10f
+        fun at(s: Int, u: Float, k: Float) = floatArrayOf(s * 12f * (1f - k), y + 10f * k + .2f, u * s * (15f - 10f * k))
+        for (s in intArrayOf(-1, 1)) for (r in 0..3) for (c in 0..5) if ((r + c) % 2 == 0) { val a = -1f + c / 3f; val b = a + 1f / 3f; val k = r / 4f; slope(INK, *at(s, a, k), *at(s, b, k), *at(s, b, k + .25f), *at(s, a, k + .25f)) }
         for (s in intArrayOf(-1, 1)) beam(0f, t, s * 3f, 0f, t + 2.6f, s * 3f, .7f, INK); box(-1.4f, 1.4f, -5.4f, 5.4f, t + 2.4f, t + 7f, .5f, INK); box(-1.6f, 1.6f, -4.6f, 4.6f, t + 3.2f, t + 6.2f, .1f, lamp(0xFFD061))
     }
-    private fun hull(l: Float, w: Float): List<V2> { val o = ArrayList<V2>(); for (i in 0..5) { val a = PI.toFloat() * (1.5f - i / 5f); o += V2(-l + 7f + 7f * cos(a), -w * sin(a) * -1f) }
+    private fun hull(l: Float, w: Float): List<V2> { val o = ArrayList<V2>(); for (i in 0..5) { val a = PI.toFloat() * (1.5f - i / 5f); o += V2(-l + 7f + 7f * cos(a), w * sin(a)) }
         for (i in 0..10) { val t = i / 10f; o += V2(l * .1f + l * .9f * t, w * (1f - t * t)) }; for (i in 9 downTo 0) { val t = i / 10f; o += V2(l * .1f + l * .9f * t, -w * (1f - t * t)) }; return o }
     /** Petit vapeur : coque sombre, deux ponts clairs, passerelle, cheminee cerclee, deux mats. */
     val steamer: Mesh.() -> Unit = {
-        val o = hull(35f, 9.6f); val flip = o.reversed(); fun area(p: List<V2>) = p.indices.sumOf { i -> val a = p[i]; val b = p[(i + 1) % p.size]; (a.x * b.y - b.x * a.y).toDouble() }; val h = if (area(o) > 0) o else flip
+        val o = hull(35f, 9.6f); var turn = 0f
+        for (i in o.indices) { val a = o[i]; val b = o[(i + 1) % o.size]; turn += a.x * b.y - b.x * a.y }
+        val h = if (turn > 0f) o else o.reversed()
         extrude(h, -6f, 6.4f, .6f, own(0x35475C), own(0xB9A07C), true); extrude(h.map { it * 1.012f }, -1.2f, .4f, 0f, own(0xB4402E), own(0xB4402E), true); extrude(h.map { it * 1.01f }, 5.2f, 6.2f, .1f, PAPER, PAPER, true)
         pill(-24f, 14f, -6.4f, 6.4f, 3f, 6f, 12f, .6f, PAPER); pill(-20f, 8f, -5.4f, 5.4f, 2.6f, 12f, 17f, .6f, PAPER); pill(2f, 9f, -6.8f, 6.8f, 1.6f, 17f, 22f, .7f, PAPER); box(8.7f, 9.3f, -5.6f, 5.6f, 18.4f, 20.8f, 0f, WINDOW)
         for (s in intArrayOf(-1, 1)) { for (i in 0..7) box(-21f + i * 4.2f, -18.6f + i * 4.2f, s * 6.4f - .2f, s * 6.4f + .2f, 8f, 10.4f, 0f, WINDOW); for (i in 0..5) box(-17f + i * 4.2f, -14.6f + i * 4.2f, s * 5.4f - .2f, s * 5.4f + .2f, 13.4f, 15.6f, 0f, WINDOW) }
@@ -95,7 +99,5 @@ object Folk {
     /** Lisse d'une barriere, longue de 24, et son poteau. */
     val boom: Mesh.() -> Unit = { for (i in 0..5) box(i * 4f, i * 4f + 4f, -.7f, .7f, -.7f, .7f, .1f, if (i % 2 == 0) own(0xC4452F) else PAPER); ball(24f, 0f, 0f, 1f, lamp(0xFF6A4A), 1f, 8); box(-4f, -.4f, -1.2f, 1.2f, -1.4f, 1.4f, .2f, INK) }
     val stand: Mesh.() -> Unit = { box(-1.5f, 1.5f, -1.5f, 1.5f, 0f, 8f, .3f, PAPER); box(-1.8f, 1.8f, -1.8f, 1.8f, -2f, 1.4f, .3f, INK) }
-    /** Nappe posee sur un troncon de longueur l : neige ou flaque. */
-    fun drift(l: Float): Mesh.() -> Unit = { pill(-l / 2 - 9f, l / 2 + 9f, -10f, 10f, 10f, -.4f, 1f, .7f, tone(1f)) }
     val lampion: Mesh.() -> Unit = { ball(0f, 0f, 0f, 2f, lamp(0xFFFFFF), 1f, 10) }
 }

@@ -4,11 +4,11 @@ import com.demalet.minitransport.core.*
 import com.demalet.minitransport.stage.*
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Les caracteres de ville dans la maquette : ce que Habits dessine en plan, pose ici en volume. high : hauteur des rues. */
@@ -29,21 +29,40 @@ internal class Customs(private val g: GameView, private val stage: Stage, privat
         frost += (white - frost) * min(1f, dt * .35f); gloom += ((if (m?.kind == Trait.MOUSSON) q!!.fall else 0f) - gloom) * min(1f, dt)
         if (m == null || q == null) return
         when (m.kind) {
-            Trait.NEIGE -> for ((k, v) in q.cover) if (v > .04f) sheet(s, k, soft(v), g.mix(-1, 0xFFAEBBD0.toInt(), n), .85f, .35f + 1.25f * soft(v), .35f + .62f * soft(v))
-            Trait.MOUSSON -> if (q.flood > .04f) for (k in m.low) sheet(s, k, 1f, g.mix(0xFF6FA9BC.toInt(), 0xFF35596F.toInt(), n), .06f, .15f + 1.1f * soft(q.flood), .5f + .62f * soft(q.flood))
             Trait.LEVIS -> harbour(s, m, n)
-            Trait.CARAVANE -> m.route?.let { t -> for (i in 0 until Manners.CAMELS) { val x = q.s - 17f * i; if (x > 0f && x < t.length) camel(t.at(x), t.dir(x), i, q.halt > 0f, min(1f, min(x, t.length - x) / 30f), n) } }
+            Trait.CARAVANE -> m.route?.let { t -> for (i in 0 until Manners.CAMELS) { val x = q.s - Manners.PACE * i; if (x > 0f && x < t.length) camel(t.at(x), t.dir(x), i, q.halt > 0f, min(1f, min(x, t.length - x) / 30f), n) } }
             Trait.VACHE, Trait.CHAT -> for (b in q.beasts) beast(m, b, n)
             Trait.FETE -> for (b in s.state.shops) { val z = g.habits.lively(m, b); if (z > .02f) for (i in 0 until 20) { val p = b.body + g.habits.around(i / 20f, 33.4f); val lit = (i + (g.clock * 5f).toInt()) % 3 == 0
                 stage.put("lampion", p.x, p.y, 30.6f, 0f, z * if (lit) 1.15f else .85f, Habits.BULB, if (lit) 1.6f + n else .25f, .4f, make = Folk.lampion) } }
             else -> Unit
         }
     }
-    /** Nappe sur tout un troncon, posee sur la chaussee. */
-    private fun sheet(s: Sim, k: Int, z: Float, tint: Int, rough: Float, tall: Float, wide: Float) {
-        val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val m = (a + b) * .5f; val l = a.dist(b); val ha = high(a); val hb = high(b); val h = max(high(m), (ha + hb) / 2)
-        val home = i in s.net.homes || j in s.net.homes
-        stage.put(if (l > 60f) "driftlong" else "drift", m.x, m.y, h + 1.75f, (b - a).yaw(), wide * if (home) .9f else 1.12f, tint, 0f, rough, ky = tall, kx = .8f + .2f * z, pitch = if (ha == hb) 0f else atan((hb - ha) / l), make = Folk.drift(if (l > 60f) 70.7f else 50f))
+    /** Ce qui couvre les rues : couleur, rudesse, densite par troncon arrondie au dixieme. */
+    class Coat(val color: Int, val rough: Float, val dense: Map<Int, Int>)
+    fun coat(s: Sim, n: Float): Coat? { val m = s.manners ?: return null; if (!m.awake) return null
+        return when (m.kind) {
+            Trait.NEIGE -> Coat(g.mix(0xFFFBFCFF.toInt(), 0xFFAEBBD0.toInt(), n), .85f, m.q.cover.mapValues { (it.value * 10f).roundToInt() }.filterValues { it > 0 })
+            Trait.MOUSSON -> (m.q.flood * 10f).roundToInt().let { v -> Coat(g.mix(0xFF6FA9BC.toInt(), 0xFF35596F.toInt(), n), .06f, if (v == 0) emptyMap() else m.low.associateWith { v }) }
+            else -> null
+        }?.takeIf { it.dense.isNotEmpty() }
+    }
+    /** Pellicule sur les rues : sa couleur se fond dans celle de la chaussee selon la densite autour de chaque point. */
+    fun film(o: Coat, all: List<Int>, lines: List<List<V2>>, drives: List<List<V2>>, under: Int, y: (V2) -> Float, grain: (Float, Float) -> Float): Mesh.() -> Unit = {
+        class Bit(val a: V2, val b: V2, val v: Float)
+        val bits = all.map { k -> val (i, j) = Cell.ends(k); Bit(Cell.pos(i), Cell.pos(j), (o.dense[k] ?: 0) / 10f) }
+        fun lay(w: List<V2>, half: Float) {
+            val t = Track(w); val p = t.samples(7f); if (p.size < 2) return
+            val near = bits.filter { b -> p.any { distToSegment(it, b.a, b.b) < 34f } }; if (near.none { it.v > 0f }) return
+            fun dense(q: V2): Float { var a = 0f; var c = 1e-4f; for (b in near) { val e = max(0f, 1f - distToSegment(q, b.a, b.b) / 32f); a += e * e * e * b.v; c += e * e * e }; return soft(((a / c) * 1.5f - .5f * grain(q.x / 11f, q.y / 11f)).coerceIn(0f, 1f)) }
+            var last = IntArray(0)
+            for (i in p.indices) {
+                val d = (p[min(i + 1, p.size - 1)] - p[max(0, i - 1)]).unit().perp()
+                val row = IntArray(5) { c -> val q = p[i] + d * ((c - 2) * half / 2f); val v = dense(q); vertex(q.x, y(p[i]) + 1.93f + .38f * v, q.y, 0f, 1f, 0f, g.mix(under, o.color, v)) }
+                if (last.isNotEmpty()) for (c in 0..3) quad(last[c], last[c + 1], row[c + 1], row[c])
+                last = row
+            }
+        }
+        for (w in lines) lay(w, 11.4f); for (w in drives) lay(w, 7.4f)
     }
     private fun harbour(s: Sim, m: Manners, n: Float) {
         val tar = g.mix(0xFF8B8C90.toInt(), 0xFF7E818C.toInt(), n)
@@ -64,8 +83,8 @@ internal class Customs(private val g: GameView, private val stage: Stage, privat
     private fun swing(w: Float, front: Int, side: Int) = sin(w + (if (front > 0) 0f else PI.toFloat()) + (if (side > 0) 0f else PI.toFloat()))
     private fun camel(p: V2, d: V2, i: Int, still: Boolean, z: Float, n: Float) {
         val w = if (still) i * 1.7f else g.clock * 5f + i * 1.7f; val h = high(p) + .5f * abs(sin(w)); val dim = g.mix(-1, 0xFF9A9CA8.toInt(), n)
-        stage.put("camel", p.x, p.y, h, d.yaw(), 1.05f * z, g.mix(LINE_COLORS[intArrayOf(0, 1, 4)[i % 3]], Kit.INK, .1f * n), n * .1f, .9f, pitch = .03f * sin(w * 2f), roll = .05f * sin(w), make = Folk.camel)
-        for (f in intArrayOf(-1, 1)) for (e in intArrayOf(-1, 1)) leg(p, d, f * 5.4f * z, e * 2.4f, h + 10f * z, 10f * z, 1f * z, if (still) 0f else .42f * swing(w, f, e), g.mix(0xFFB08A56.toInt(), dim, .1f * n))
+        stage.put("camel", p.x, p.y, h, d.yaw(), .92f * z, g.mix(LINE_COLORS[intArrayOf(0, 1, 4)[i % 3]], Kit.INK, .1f * n), n * .1f, .9f, pitch = .03f * sin(w * 2f), roll = .05f * sin(w), make = Folk.camel)
+        for (f in intArrayOf(-1, 1)) for (e in intArrayOf(-1, 1)) leg(p, d, f * 5f * z, e * 2.2f, h + 9.2f * z, 9.2f * z, .92f * z, if (still) 0f else .42f * swing(w, f, e), g.mix(0xFFB08A56.toInt(), dim, .1f * n))
     }
     private fun beast(m: Manners, b: Beast, n: Float) {
         val (p, d, low) = m.beast(b); val y = high(p); val w = g.clock * 7f + b.id; val cow = m.kind == Trait.VACHE

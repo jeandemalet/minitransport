@@ -117,7 +117,7 @@ internal class Habits(private val g: GameView) {
     fun walkers(c: Canvas, s: Sim) {
         val m = kind(s) ?: return
         if (m.kind == Trait.CARAVANE) m.route?.let { t ->
-            for (i in Manners.CAMELS - 1 downTo 0) { val x = m.q.s - 17f * i; if (x < 0f || x > t.length) continue; camel(c, t.at(x), t.dir(x), i, m.q.halt > 0f) }
+            for (i in Manners.CAMELS - 1 downTo 0) { val x = m.q.s - Manners.PACE * i; if (x < 0f || x > t.length) continue; camel(c, t.at(x), t.dir(x), i, m.q.halt > 0f) }
         }
         for (b in m.q.beasts) { val (p, d, low) = m.beast(b); if (m.kind == Trait.VACHE) cow(c, p, d, low, b) else cat(c, p, d, low, b) }
         calls(c, s)
@@ -132,7 +132,7 @@ internal class Habits(private val g: GameView) {
     private fun camel(c: Canvas, p: V2, d: V2, i: Int, still: Boolean) {
         val w = if (still) i * 1.7f else g.clock * 5f + i * 1.7f; val coat = g.mix(0xFFC29A62.toInt(), 0xFF8E7450.toInt(), g.night); val rug = LINE_COLORS[intArrayOf(0, 1, 4)[i % 3]]
         // Une corde les relie.
-        if (i > 0) { val a = p + d * 9f; val b = p + d * 17f - d * 9f; line(c, g.x(a), g.y(a), g.x(b), g.y(b), .9f * g.cam.scale, g.mix(coat, INK, .4f)) }
+        if (i > 0) { val a = p + d * 9f; val b = p + d * (Manners.PACE - 9f); line(c, g.x(a), g.y(a), g.x(b), g.y(b), .9f * g.cam.scale, g.mix(coat, INK, .4f)) }
         at(c, p, d, 1.05f, 4f, 6f) { oval(c, 0f, 0f, 9f, 5f, g.alpha(INK, .18f)) }
         at(c, p + d.perp() * (sin(w * .5f) * .8f), d, 1.05f) {
             for (k in floatArrayOf(-5.5f, 5f)) for (e in floatArrayOf(-1f, 1f)) line(c, k, e * 3f, k + swing(w, k, e) * 2.6f, e * 4.6f, 2f, g.mix(coat, INK, .25f))

@@ -93,6 +93,12 @@ class WildTest {
         for (k in st.roads) { val (a, b) = Cell.ends(k); if (!Cell.next(a, b)) return "troncon $a $b" }
         if (st.roads.toSet().size != st.roads.size) return "troncon en double"
         for (h in st.houses) if (h.pins < 0) return "maison ${h.id} a ${h.pins}"
+        s.manners?.let { m -> val q = m.q
+            if (q.cover.values.any { it !in 0f..1f }) return "neige ${q.cover.values.max()}"; if (q.cover.keys.any { it !in st.roads }) return "neige sur une rue disparue"
+            if (q.fall !in 0f..1f || q.flood !in 0f..1f) return "pluie ${q.fall} ${q.flood}"; if (!q.s.isFinite() || q.halt > 9.5f) return "passage ${q.s} attend ${q.halt}"
+            for (x in q.beasts) { if (x.t !in 0f..60f) return "bete ${x.id} depuis ${x.t}"; if (!m.beast(x).first.let { it.x.isFinite() && it.y.isFinite() }) return "bete perdue" }
+            for (o in m.crossed()) if (m.raised(o) !in 0f..1f || o.half !in 0f..40f || !o.mid.x.isFinite()) return "pont leve de ${m.raised(o)}"
+            if (q.shop >= 0 && st.shops.none { it.id == q.shop }) return "fete nulle part"; for (k in st.roads) { val v = m.pace(k); if (v !in .3f..1f) return "allure $v" } }
         for (v in st.vapos) if (v.riders.size > v.seats) return "bateau ${v.boat.id} plein"
         return null
     }
