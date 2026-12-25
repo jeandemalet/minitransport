@@ -202,7 +202,8 @@ class MainActivity : ComponentActivity() {
 
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
-        if (panel == Panel.NONE && (p == Panel.PAUSE || p == Panel.GIFT)) save()
+        // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
+        if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) save()
         panel = p
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }

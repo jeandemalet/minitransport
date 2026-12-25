@@ -63,26 +63,25 @@ class Store(context: Context) {
     private fun place(s: GameState) = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
     private val lock = Any(); @Volatile private var turn = 0
     /** Sauvegarde en cours de partie, ecrite hors du fil de l'image ; une sauvegarde plus recente l'annule. */
-    fun jot(s: GameState) { val f = place(s); val text = json.encodeToString(s); val mine = synchronized(lock) { ++turn }; scribe.execute { synchronized(lock) { if (turn == mine) write(f, text) } }
+    fun jot(s: GameState) { val f = place(s); val text = json.encodeToString(s); val mine = synchronized(lock) { ++turn }; val eve = s.day.takeIf { s.phase == Phase.CHOICE && lucky(s) }; scribe.execute { synchronized(lock) { if (turn == mine) write(f, text); eve?.let { dusk(f, it, text) } } }
         if (!s.free && s.daily == 0 && last(s.game) != s.city) p.edit().putString("last_${s.game.name}", s.city).apply() }
     fun save(s: GameState) {
         val f = place(s)
-        synchronized(lock) { turn++; if (s.phase == Phase.OVER) f.delete() else write(f, s) }
-        if (s.phase == Phase.CHOICE && lucky(s)) dusk(s)
+        synchronized(lock) { turn++; if (s.phase == Phase.OVER) f.delete() else { val text = json.encodeToString(s); write(f, text); if (s.phase == Phase.CHOICE && lucky(s)) dusk(f, s.day, text) } }
         if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
     // Seconde chance : les quatre derniers soirs d'une partie restent, une seule fois, pour repartir de l'un d'eux.
     private fun lucky(s: GameState) = !s.free && !s.hard && !s.again && s.daily == 0
-    private fun dusks(s: GameState): Map<Int, java.io.File> { val head = place(s).nameWithoutExtension + DUSK; return dir.listFiles { f -> f.name.startsWith(head) && f.name.endsWith(".json") }?.associateBy { it.nameWithoutExtension.removePrefix(head).toIntOrNull() ?: -1 }.orEmpty() }
-    private fun dusk(s: GameState) { for ((d, f) in dusks(s)) if (d !in s.day - 3..s.day) f.delete(); write(java.io.File(dir, place(s).nameWithoutExtension + DUSK + s.day + ".json"), s) }
+    private fun dusks(game: java.io.File): Map<Int, java.io.File> { val head = game.nameWithoutExtension + DUSK; return dir.listFiles { f -> f.name.startsWith(head) && f.name.endsWith(".json") }?.associateBy { it.nameWithoutExtension.removePrefix(head).toIntOrNull() ?: -1 }.orEmpty() }
+    private fun dusk(game: java.io.File, day: Int, text: String) { for ((d, f) in dusks(game)) if (d !in day - 3..day) f.delete(); write(java.io.File(dir, game.nameWithoutExtension + DUSK + day + ".json"), text) }
     /** Soir d'ou repartir apres une defaite : le dernier qui laisse le temps de corriger ce qui a manque. */
     fun past(s: GameState): Int? {
         if (!lucky(s)) return null
-        val left = dusks(s).keys.filter { it in 1..s.day }.associateWith { s.time / Sim.DAY - it }
+        val left = dusks(place(s)).keys.filter { it in 1..s.day }.associateWith { s.time / Sim.DAY - it }
         return left.filter { it.value >= .7f }.keys.maxOrNull() ?: left.filter { it.value >= .3f }.keys.maxOrNull()
     }
     fun rewind(s: GameState, day: Int): GameState? {
-        val all = dusks(s); val old = all[day]?.let(::read); all.values.forEach { it.delete() }
+        val all = dusks(place(s)); val old = all[day]?.let(::read); all.values.forEach { it.delete() }
         return old?.also { it.again = true; it.omen = s.fatal; save(it) }
     }
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
