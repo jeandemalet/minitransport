@@ -60,10 +60,12 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Monument de chaque ville (`stage/Landmarks`) : modèle posé au fond de la maquette 3D. Le plan, lui, n'en montre aucun : seuls le réseau, l'eau et le relief y figurent.
 - Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).
 - Un exploit par ville et par jeu (`core/Feat`) : atteindre un compte de voyageurs en se passant d'une facilité (sans autoroute, trois lignes au plus, que des boucles…), dans une partie ordinaire. Annoncé dès la première étoile, il laisse un insigne à la ville ; cinq secondes de grâce en tout pour se reprendre. `CoreTest.everyTownHasAFeat` vérifie qu'un joueur automatique qui s'y tient y arrive.
+- Plan de ligne (`MainActivity.Lines`) : une ligne par jeu, un arrêt par ville, avec ses étoiles, son insigne ou le compte qui l'ouvre ; toucher un arrêt y mène.
+- Leçons (`GameView.hint`, `roadHint`, `Canals.hint`) : une main montre le geste utile, puis la station, la maison ou le palais oubliés. Retenues dans `Store.tips` ; celles des canaux, à part, dans `Store.wet`.
 - On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
-- Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).
+- Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`). Elle s'écrit aussi toutes les quinze secondes de jeu (`Store.jot`), hors du fil de l'image : un arrêt brutal ne la perd pas.
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
 - Autoroutes qui se croisent : chacune son étage (`tier`).
 - Comprendre où ça coince : `core/Strain` retient, sur une vingtaine de secondes, les rues où des voitures restent arrêtées et les trains partis pleins ; en pause, `Blush` les teinte. À la fin, `core/Verdict` tire de l'état de la ville la cause la plus nette de la défaite, en une phrase.
@@ -106,6 +108,8 @@ Rives relevées sur ESA WorldCover 2021 : © ESA WorldCover project 2021 / Conta
 ## Son et animations
 
 La musique naît du réseau, mais reste calme quelle que soit sa taille : une gamme de cinq sons qui s'accordent tous, une basse et une nappe qui tournent lentement, une tonalité qui glisse d'une note à la fois. `Conductor.sing` limite la densité (environ deux notes par seconde au plus fort) : chaque ligne attend son tour et joue d'autant plus doucement que la ville est grande ; les détails se taisent d'abord.
+
+Chaque région a sa couleur (`Conductor.Mood`) : cinq notes sans demi-ton et quatre accords ; le ton de départ change d'une ville à l'autre.
 
 Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qui rend le délai avant sa note. L'animation part à cet instant, plus le retard mesuré de la sortie audio (`Synth.latency`) : arrêt, voyageur qui monte ou arrive, nouvelle station et alerte se voient et s'entendent ensemble.
 

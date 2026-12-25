@@ -134,13 +134,31 @@ class Synth(private val rate: Int = 48000) {
  * Plus la ville est grande, plus chacun attend son tour et joue doucement : jamais plus de notes, seulement d'autres.
  */
 class Conductor(private val synth: Synth) {
-    private val degrees = intArrayOf(0, 2, 4, 7, 9)
+    /** Couleur d'une region : sa gamme et sa suite d'accords, basse et quinte. Cinq notes et jamais de demi-ton : rien ne frotte, quoi que joue la ville. */
+    enum class Mood(val degrees: IntArray, val roots: IntArray) {
+        CLAIR(intArrayOf(0, 2, 4, 7, 9), intArrayOf(0, 9, 5, 2)),
+        NORD(intArrayOf(0, 3, 5, 7, 10), intArrayOf(0, 8, 3, 10)),
+        SABLE(intArrayOf(0, 2, 5, 7, 10), intArrayOf(0, 10, 5, 7)),
+        ORIENT(intArrayOf(0, 2, 5, 7, 9), intArrayOf(0, 5, 7, 2)),
+        SUD(intArrayOf(0, 2, 4, 7, 9), intArrayOf(9, 2, 5, 0));
+        companion object {
+            private val nord = setOf("berlin", "newyork", "lasvegas", "sanfrancisco", "petersbourg", "budapest", "montreal", "stockholm", "hambourg", "copenhague")
+            private val sable = setOf("lecaire", "istanbul", "jaipur", "srinagar", "alappuzha")
+            private val orient = setOf("tokyo", "osaka", "hongkong", "suzhou", "bangkok", "cantho")
+            private val sud = setOf("recife", "tigre", "lauderdale", "sete", "venise", "chioggia")
+            internal val named = nord + sable + orient + sud
+            fun of(city: String) = when (city.removePrefix("v_")) { in nord -> NORD; in sable -> SABLE; in orient -> ORIENT; in sud -> SUD; else -> CLAIR }
+        }
+    }
+    private var mood = Mood.CLAIR
     /** Tonalites voisines : quatre notes sur cinq restent. */
     private val keys = intArrayOf(2, 7, 0, 7, 2, 9, 4, 9)
-    private val roots = intArrayOf(0, 9, 5, 2)
+    /** Deux villes voisines ne partent ni du meme ton, ni de la meme place dans la gamme. */
+    private var first = 0; private var shift = 0
+    fun tune(city: String) { mood = Mood.of(city); val h = city.sumOf { it.code }; first = h % keys.size; shift = h / 8 % 3; bar = -1; lastPad = -99f; pool = scale(keys[first]) }
     private var pool = scale(keys[0])
     private var root = 50
-    private fun scale(key: Int) = (57..81).filter { (it - key).mod(12) in degrees }.map { it.toFloat() }
+    private fun scale(key: Int) = (57..81).filter { (it - key).mod(12) in mood.degrees }.map { it.toFloat() }
     private val voices = arrayOf(Timbre.FEUTRE, Timbre.BOIS, Timbre.CORDE, Timbre.VERRE, Timbre.FEUTRE, Timbre.BOIS, Timbre.CORDE)
     /** Place de chaque ligne dans la gamme, et la petite phrase de ses arrets. */
     private val home = intArrayOf(3, 0, 4, 6, 1, 5, 2)
@@ -195,8 +213,8 @@ class Conductor(private val synth: Synth) {
         if (playing && clock - lastPad > BAR) {
             lastPad = clock
             bar++
-            val key = keys[bar / 4 % keys.size]
-            pool = scale(key); root = 50 + (key + roots[bar % 4] - 50).mod(12)
+            val key = keys[(bar / 4 + first) % keys.size]
+            pool = scale(key); root = 50 + (key + mood.roots[bar % 4] - 50).mod(12)
             fun pad(midi: Float, vel: Float, pan: Float) = synth.play(Timbre.NAPPE, midi, vel, pan, dur = BAR + 3.4f)
             pad(root.toFloat(), .042f, -.2f)
             pad(root + 7f, .03f, .3f)
@@ -210,7 +228,7 @@ class Conductor(private val synth: Synth) {
         when (e) {
             is Event.Arrive -> {
                 val d = grid(); val k = e.line % voices.size
-                sing(1, e.line, .5f, voices[k], tone(home[k] + phrase[e.stop.mod(4)]), .12f, e.x, d)
+                sing(1, e.line, .5f, voices[k], tone(home[k] + shift + phrase[e.stop.mod(4)]), .12f, e.x, d)
                 return d
             }
             // Les voyageurs ne font qu'effleurer la musique des lignes.

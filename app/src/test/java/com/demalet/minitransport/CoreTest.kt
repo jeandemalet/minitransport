@@ -1008,6 +1008,18 @@ class CoreTest {
         o.writeBytes("RIFF"); i(36 + d.size); o.writeBytes("WAVEfmt "); i(16); h(1); h(2); i(48000); i(192000); h(4); h(16); o.writeBytes("data"); i(d.size); o.write(d)
     }
 
+    /** Chaque gamme : cinq notes sans demi-ton, et la quinte de chaque accord en fait partie ; aucune ville nommee n'est inconnue. */
+    @Test fun townsHaveTheirOwnColour() {
+        for (m in Conductor.Mood.entries) {
+            assertEquals(5, m.degrees.size)
+            for (a in m.degrees) for (b in m.degrees) assertTrue("$m $a $b", (a - b).mod(12) != 1)
+            for (x in m.roots) assertTrue("$m $x", (x + 7).mod(12) in m.degrees)
+        }
+        val ids = Game.entries.flatMap { cities(it) }.map { it.id.removePrefix("v_") }.toSet()
+        assertEquals(emptySet<String>(), Conductor.Mood.named - ids)
+        assertTrue(ids.map { Conductor.Mood.of(it) }.toSet().size == Conductor.Mood.entries.size)
+    }
+
     /** Ecoute hors ligne, a la demande (SON=1) : une minute de chaque jeu, au debut et en pleine partie, puis chaque signal seul. */
     @Test fun listen() {
         org.junit.Assume.assumeTrue(System.getenv("SON") != null)
@@ -1017,10 +1029,11 @@ class CoreTest {
             wav("build/son_$name.wav", pcm.toByteArray())
         }
         for (g in Game.entries) for (late in listOf(false, true)) {
-            val s = Sim.of(g, cities(g)[1].id, 7); val b = Bot(s); var n = 0
+            val town = System.getenv("VILLE")?.takeIf { v -> cities(g).any { it.id == v } } ?: cities(g)[1].id; if (System.getenv("VILLE").let { it != null && it != town }) continue
+            val s = Sim.of(g, town, 7); val b = Bot(s); var n = 0
             fun calm() { s.state.shops.forEach { it.overload = 0f }; s.state.stations.forEach { it.overload = 0f } }
             if (late) while (s.state.day < 6 && s.state.phase != Phase.OVER) { calm(); if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
-            tape("${g.name.lowercase()}_${if (late) "plein" else "debut"}", 60) { k, cond -> if (k % 90 == 0 || s.state.phase == Phase.CHOICE) b.act(); calm(); s.step(.01f); s.events.forEach(cond::on); s.events.clear(); (if (g == Game.RAIL) s.state.network.size else 3) to 0f }
+            tape("${if (System.getenv("VILLE") != null) town + "_" else ""}${g.name.lowercase()}_${if (late) "plein" else "debut"}", 60) { k, cond -> if (k == 0) cond.tune(town); if (k % 90 == 0 || s.state.phase == Phase.CHOICE) b.act(); calm(); s.step(.01f); s.events.forEach(cond::on); s.events.clear(); (if (g == Game.RAIL) s.state.network.size else 3) to 0f }
         }
         val x = 800f
         val signals = listOf<Pair<String, Event>>("feast" to Event.Feast(x), "over" to Event.Over, "dayend" to Event.DayEnd, "refused" to Event.Refused(""), "medal" to Event.Medal(3), "exploit" to Event.Feat(true), "perdu" to Event.Feat(false), "alarm" to Event.Alarm(0), "stream" to Event.Stream(x, 450f, true), "placed" to Event.Placed(x))

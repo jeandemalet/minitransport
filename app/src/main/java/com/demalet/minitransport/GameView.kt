@@ -146,7 +146,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Combien de temps il reste : moins longtemps sur une partie reprise. */
     private var stay = 2.7f
     fun start(s: Sim) {
-        sim = s
+        sim = s; conductor.tune(s.state.city)
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
         picked = -1
         fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); lost.clear(); wayAt.clear(); sweeps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
