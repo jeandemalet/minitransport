@@ -285,6 +285,6 @@ internal class Habits(private val g: GameView) {
         const val RED = 0xFFC4452F.toInt()
         const val MARIGOLD = 0xFFDD8A2E.toInt()
         private const val STORM = 0xFF33506A.toInt()
-        private const val SHOO = 8388608
+        private const val SHOO = 67108864
     }
 }

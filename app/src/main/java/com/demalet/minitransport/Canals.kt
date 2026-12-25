@@ -378,7 +378,7 @@ internal class Canals(private val g: GameView) {
     }
     /** Premier canal qui court : une phrase a cote de lui, une fois. */
     private var met: V2? = null; private var told = -9f; private var words = emptyList<String>(); private var corner = false
-    fun tell(p: V2) { if (g.demo || g.store.tips and FLIP != 0) return; met = p; told = g.clock; corner = false; words = listOf("L'eau court : on va plus vite dans son sens", "Touche le canal pour l'inverser") }
+    fun tell(p: V2) { if (g.demo || g.store.wet and FLIP != 0) return; met = p; told = g.clock; corner = false; words = listOf("L'eau court : on va plus vite dans son sens", "Touche le canal pour l'inverser") }
     private fun note(c: Canvas) {
         val p = met ?: return; val a = g.clock - told; if (a > 7f) { met = null; return }
         val z = g.ease(.3f, .6f, a) * (1f - g.ease(6.6f, 7f, a)); val t = g.text; val dp = g.dp
@@ -390,7 +390,7 @@ internal class Canals(private val g: GameView) {
     /** Un simple toucher sur un canal qui court : l'eau repart dans l'autre sens. */
     fun tap(s: Sim, p: V2): Boolean {
         val q = s.currents!!; val l = q.near(p, max(20f, g.reach() * .5f)) ?: return false
-        q.flip(l); met = null; g.store.tips = g.store.tips or FLIP; g.buzz(HapticFeedbackConstants.CONFIRM); return true
+        q.flip(l); met = null; g.store.wet = g.store.wet or FLIP; g.buzz(HapticFeedbackConstants.CONFIRM); return true
     }
     // ---------------------------------------------------------------- lanternes et fete
     /** Lanterne en vol, du bateau plein jusqu'a sa place sous le compteur. */
@@ -402,7 +402,7 @@ internal class Canals(private val g: GameView) {
     fun full(s: Sim, e: Event.Full, t: Float) {
         val v = s.state.vapos.firstOrNull { it.boat.id == e.boat } ?: return; val p = g.poses[e.boat] ?: s.lagoon!!.where(v)
         val of = if (s.state.lanterns == 0) e.n else s.lagoon!!.garland(); glows += Glow(p, (e.n - .01f) / of * Lagoon.LANTERNS, t); g.rings += GameView.Ring(p, t, PAPER, 46f); g.buzzAt(t, HapticFeedbackConstants.CONFIRM)
-        if (!g.demo && g.store.tips and LAMP == 0) { g.store.tips = g.store.tips or LAMP; met = p; told = t; corner = true; words = listOf("Un bateau rentré plein allume une lanterne", "Toutes allumées : la fête t'offre des canaux") }
+        if (!g.demo && g.store.wet and LAMP == 0) { g.store.wet = g.store.wet or LAMP; met = p; told = t; corner = true; words = listOf("Un bateau rentré plein allume une lanterne", "Toutes allumées : la fête t'offre des canaux") }
     }
     fun feast(s: Sim, t: Float) { feasted = t; val b = s.state.shops; for (i in 0 until 12) { val o = b[i % b.size]; shells += Shell(o.body + V2((i * 37 % 70) - 35f, 0f), g.townColor(o.color), t + i * Conductor.GRID * 1.5f, 74f + i * 29 % 60) } }
     /** Une lanterne de papier ; k : part de lumiere, qui monte du bas. */
@@ -484,22 +484,34 @@ internal class Canals(private val g: GameView) {
     // ---------------------------------------------------------------- lecons
     fun hint(s: Sim, chip: (Gift) -> V2?): GameView.Hint? {
         val st = s.state; val l = s.lagoon!!; val up = V2(0f, g.lift())
-        fun done(bit: Int) = g.store.tips and bit != 0
-        fun mark(bit: Int) { if (!done(bit)) g.store.tips = g.store.tips or bit }
+        fun done(bit: Int) = g.store.wet and bit != 0
+        fun mark(bit: Int) { if (!done(bit)) g.store.wet = g.store.wet or bit }
         if (st.highways.isNotEmpty()) mark(VAULT)
         if (st.piers.isNotEmpty()) mark(PIER)
+        if (st.delivered >= 60) mark(HOMES)
         if (st.vapos.any { it.big }) mark(VAPO)
         if (s.currents!!.streams.isNotEmpty()) mark(LOOP)
         return when {
             // Premier canal : du lieu jusqu'a la porte d'un palais de sa couleur ; puis l'impasse se prolonge jusqu'a l'eau, et le courant s'y met.
             s.roadsFree() > 3 && st.houses.isNotEmpty() && st.houses.none(l::served) -> st.houses.minBy { h -> l.ports(h.color).minOfOrNull { it.pos.dist(h.pos) } ?: 1e9f }.let { h -> l.ports(h.color).minByOrNull { it.pos.dist(h.pos) }?.let { GameView.Hint(g.eye(it.pos), g.eye(h.pos)) } }
             !done(LOOP) && s.roadsFree() > 6 && st.time > 12f -> close(s)?.let { (a, b) -> GameView.Hint(g.eye(Cell.pos(a)), g.eye(Cell.pos(b))) }
+            // Puis chaque palais que rien ne dessert : du canal le plus proche qui mene a son lieu, jusqu'a sa porte.
+            !done(HOMES) && s.roadsFree() > 2 && lonely(s) != null -> lonely(s)!!.let { (h, a, b) -> GameView.Hint(g.eye(a), g.eye(b), key = h) }
             // Un ponton pres de ceux que l'eau ne touche pas ; un vaporetto sur le lieu le plus demande.
             !done(PIER) && l.piersFree() > 0 -> chip(Gift.PONTON)?.let { from -> best(s)?.let { GameView.Hint(from, g.eye(Cell.pos(it)) + up, Gift.PONTON) } }
             !done(VAPO) && l.vaposFree() > 0 -> chip(Gift.VAPORETTO)?.let { from -> st.shops.maxByOrNull { b -> st.houses.sumOf { if (it.color == b.color) it.pins + 1 else 0 } }?.let { GameView.Hint(from, g.eye(it.body) + up, Gift.VAPORETTO) } }
             !done(VAULT) && s.highwaysFree() > 0 && g.tool != 3 -> chip(Gift.AUTOROUTE)?.let { GameView.Hint(it, null) }
             else -> null
         }
+    }
+    private var lonelyKey = -1; private var lonelyAt: Triple<Int, V2, V2>? = null
+    private fun lonely(s: Sim): Triple<Int, V2, V2>? {
+        val st = s.state; val l = s.lagoon!!; val key = s.net.version * 4096 + st.houses.size * 64 + st.time.toInt() / 4 % 64; if (key == lonelyKey) return lonelyAt; lonelyKey = key
+        lonelyAt = st.houses.filter { st.time - it.born > 12f && !l.served(it) }.minByOrNull { it.born }?.let { h ->
+            val quays = l.ports(h.color)
+            val from = (s.net.nodes.filter { n -> n !in s.net.dead && quays.any { s.net.rest(n, it.cell) < 1e8f } }.map(Cell::pos) + quays.map { it.pos }).minByOrNull { it.dist(h.pos) } ?: return@let null
+            Triple(h.id, from, h.pos) }
+        return lonelyAt
     }
     private var closeKey = -1; private var closeAt: Pair<Int, Int>? = null
     private fun close(s: Sim): Pair<Int, Int>? { if (closeKey != s.net.version) { closeKey = s.net.version; closeAt = s.lagoon!!.loose(3)?.let { it.first() to it.last() } }; return closeAt }
@@ -511,7 +523,7 @@ internal class Canals(private val g: GameView) {
         /** Lieux, par rang de couleur. */
         const val MARKET = 0; const val STATION = 1; const val CHURCH = 2; const val GARDEN = 3; const val THEATRE = 4
         private const val SNAP = 74f
-        private const val VAULT = 8192; private const val PIER = 262144; private const val VAPO = 524288; private const val LOOP = 1048576; private const val FLIP = 2097152; private const val LAMP = 4194304
+        private const val VAULT = 8192; private const val PIER = 262144; private const val VAPO = 524288; private const val LOOP = 1048576; private const val FLIP = 2097152; private const val LAMP = 4194304; private const val HOMES = 8388608
         /** Papier d'une lanterne allumee. */ private const val GLOW = 0xFFE9B44C.toInt()
         /** Passants montres devant une porte. */ private const val QUEUE = 12
         private val TREES = listOf(V2(-12f, -34f), V2(10f, -36f), V2(-10f, -18f), V2(12f, -20f), V2(-12f, 16f), V2(11f, 19f), V2(-11f, 34f), V2(12f, 35f), V2(0f, -28f), V2(1f, 27f))

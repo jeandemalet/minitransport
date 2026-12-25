@@ -2028,13 +2028,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     /** Geste montre par une main fantome : d'un point a un autre, ou sur place (to nul) pour un toucher. */
-    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false, /** Lecon retenue une fois montree. */ val bit: Int = 0)
+    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false, /** Lecon retenue une fois montree. */ val bit: Int = 0, /** Station ou maison visee : la main repart aussitot quand elle change. */ val key: Int = -1)
     internal fun drawHint(c: Canvas, s: Sim) {
         // La maquette a sa propre lecon : deux doigts cote a cote qui montent, et la camera se couche.
         val lean = depth >= 1f && store.tips and TILTED == 0 && s.state.phase == Phase.PLAY
         val h = hint(s) ?: if (lean) Hint(V2(width / 2f, height * .56f + 34 * dp), V2(width / 2f, height * .56f - 34 * dp), pair = true) else null
         // Elle s'efface des qu'on touche l'ecran, et revient apres un moment sans rien faire.
         if (h == null || drag != null || covered) { idleAt = clock; return }
+        if (h.key != keyed) { keyed = h.key; if (h.key >= 0) idleAt = clock }
         val x = (clock - idleAt - 1.2f) / 2.1f
         if (x < 0f) { hintOf = -1; return }
         // Deux passages, puis un long silence : la main rappelle, elle n'insiste pas. Les tout premiers pas reviennent plus vite.
@@ -2044,7 +2045,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (pass != hintOf || held?.kind != h.kind) { hintOf = pass; held = h }
         drawHand(c, s, held!!, x)
     }
-    private var hintOf = -1; private var held: Hint? = null
+    private var hintOf = -1; private var held: Hint? = null; private var keyed = -1
     private fun drawHand(c: Canvas, s: Sim, h: Hint, x: Float) {
         val f = x % 1f
         val a = ease(0f, .12f, f) * (1f - ease(.8f, .95f, f))
@@ -2100,12 +2101,23 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             else -> g.fleet.size >= 3 || g.day >= 1
         }
         if (done) store.lessons++
+        if (store.lessons in 2..3) stray(s)?.let { return it }
         return when (store.lessons) {
             0 -> { val a = g.stations[0]; Hint(eye(a.pos), eye(g.stations.filter { it !== a }.minBy { it.pos.dist(a.pos) }.pos)) }
             1 -> g.network.firstOrNull()?.let { l -> s.handle(l, true)?.let { h -> g.stations.filter { it.id !in l.stops }.minByOrNull { it.pos.dist(h) }?.let { Hint(eye(h), eye(it.pos)) } } }
             3 -> chip(Gift.TRAM)?.takeIf { s.tramsFree() > 0 }?.let { c -> g.network.firstOrNull { it.tracks.isNotEmpty() }?.let { l -> Hint(c.eye(), eye(l.tracks[0].let { it.at(it.length / 2) }), Gift.TRAM) } }
             else -> null
         }
+    }
+
+    /** Station oubliee ou l'on attend deja : tirer jusqu'a elle le bout de ligne le plus proche, ou une ligne neuve, sans franchir l'eau s'il ne reste aucun pont. */
+    private fun stray(s: Sim): Hint? {
+        val g = s.state; val lost = g.stations.filter { x -> x.waiting.size >= 2 && g.network.none { x.id in it.stops } }.maxByOrNull { it.waiting.size } ?: return null
+        val dry = s.bridgesFree() <= 0
+        fun clear(a: V2) = !dry || (1..24).none { s.land.water(a + (lost.pos - a) * (it / 24f)) }
+        val ends = g.network.filter { it.mode == Mode.TRAM && !it.loop }.flatMap { l -> listOfNotNull(s.handle(l, false), s.handle(l, true)) }.filter(::clear)
+        val from = ends.minByOrNull { it.dist(lost.pos) } ?: if (s.lineFree() == null) null else g.stations.filter { it !== lost && it.kind != lost.kind && clear(it.pos) }.minByOrNull { it.pos.dist(lost.pos) }?.pos
+        return from?.let { Hint(eye(it), eye(lost.pos), key = lost.id) }
     }
 
     /** Chaque moyen de transport montre son geste, tant qu'il n'a pas servi une premiere fois. */
@@ -2152,6 +2164,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         return if (s.nextLine(picked) == line) Hint(eye(a.pos), eye(b.pos)) else items.firstOrNull { it.kind == null && it.line == line }?.let { Hint(it.eye(), null) }
     }
 
+    private var lonelyKey = -1; private var lonelyAt: Pair<House, V2>? = null
+    private fun lonely(s: Sim): Pair<House, V2>? {
+        val g = s.state; val key = s.net.version * 4096 + g.houses.size * 64 + g.time.toInt() / 4 % 64; if (key == lonelyKey) return lonelyAt; lonelyKey = key
+        lonelyAt = g.houses.filter { g.time - it.born > 8f && !s.net.touches(it.cell) }.minByOrNull { it.born }?.let { h ->
+            val b = g.shops.filter { it.color == h.color }.minByOrNull { it.pos.dist(h.pos) } ?: return@let null; val homes = g.houses.map { it.cell }.toSet()
+            val street = s.net.nodes.filter { it !in homes && it !in s.net.dead && s.net.rest(it, b.cell) < 1e8f }.map(Cell::pos).minByOrNull { it.dist(h.pos) }
+            h to (street?.takeIf { it.dist(h.pos) < b.pos.dist(h.pos) } ?: b.pos) }
+        return lonelyAt
+    }
+
     internal fun roadHint(s: Sim): Hint? {
         if (canal) return canals.hint(s) { chip(it)?.eye() }
         val g = s.state
@@ -2161,11 +2183,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (g.highways.isNotEmpty()) mark(way)
         if (g.rounds.isNotEmpty()) mark(ring)
         if (g.lights.isNotEmpty()) mark(1024)
+        if (g.delivered >= 60) mark(HOMES)
         val knot = s.net.nodes.firstOrNull { s.net.crossing(it) && s.roomy(it) }
         habits.hint(s)?.let { return it }
         return when {
             // Une maison sans route : la tirer jusqu'au batiment de sa couleur.
             s.roadsFree() > 3 && g.houses.isNotEmpty() && g.houses.none { s.net.touches(it.cell) } -> g.houses[0].let { h -> g.shops.firstOrNull { it.color == h.color }?.let { Hint(eye(h.pos), eye(it.pos)) } }
+            // Puis chaque maison qui attend encore sa route, jusqu'a la rue la plus proche qui mene chez elle.
+            !done(HOMES) && s.roadsFree() > 2 && lonely(s) != null -> lonely(s)!!.let { (h, to) -> Hint(eye(h.pos), eye(to), key = h.id) }
             !done(way) && s.highwaysFree() > 0 -> if (tool != 3) chip(Gift.AUTOROUTE)?.let { Hint(it.eye(), null) }
                 else g.shops.firstOrNull()?.let { b -> g.houses.maxByOrNull { it.pos.dist(b.pos) }?.let { Hint(eye(it.pos), eye(b.pos)) } }
             !done(ring) && s.roundsFree() > 0 && knot != null -> chip(Gift.ROND)?.let { Hint(it.eye(), eye(Cell.pos(knot)), Gift.ROND) }
@@ -2207,6 +2232,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         data object Hud : Drag
     }
     internal var drag: Drag? = null
+    /** Un trace est en cours. */
+    val busy get() = drag != null
     internal val dragTram get() = (drag as? Drag.Car)?.id ?: -1
     internal var finger = V2(0f, 0f)
     internal var touchX = 0f
@@ -2731,6 +2758,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         const val TILTED = 131072
         const val TAKEN = 262144
         const val HUBBED = 524288
+        /** Relier les maisons une a une est acquis. */
+        const val HOMES = 134217728
         /** Taxi, monorail, dirigeable : leur geste est-il connu ? */
         val OWN = listOf(TAXI to 1048576, MONO to 2097152, BLIMP to 4194304, BALLOON to 8388608, KITE to 16777216, TUK to 33554432)
         /** Trame des carreaux. */

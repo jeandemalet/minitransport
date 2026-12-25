@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
 
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
+        if (panel == Panel.NONE && (p == Panel.PAUSE || p == Panel.GIFT)) save()
         panel = p
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
@@ -211,10 +212,12 @@ class MainActivity : ComponentActivity() {
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
     }
 
-    override fun onResume() { super.onResume(); sound.start(); immersive(); updater.resumed() }
+    /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
+    private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.sim?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
+    override fun onResume() { super.onResume(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
-        super.onPause()
+        super.onPause(); game.removeCallbacks(jot)
         updater.paused()
         sound.stop()
         save(); Shortcuts.refresh(this, store)

@@ -21,6 +21,8 @@ class Store(context: Context) {
 
     /** Moyens de transport deja apprivoises, un bit chacun. */
     var tips: Int get() = p.getInt("tips", 0); set(v) { if (v != tips) p.edit().putInt("tips", v).apply() }
+    /** Les canaux comptent leurs lecons a part : leurs numeros sont aussi ceux des rails. Pris dans tips : 4 a 4096, 131072 a 268435456 ; libre : 536870912. */
+    var wet: Int get() = p.getInt("tips_port", 0); set(v) { if (v != wet) p.edit().putInt("tips_port", v).apply() }
 
     /** Dernier jeu ouvert a l'accueil. Chacun a ses records et sa partie en cours. */
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
@@ -56,10 +58,16 @@ class Store(context: Context) {
     /** Une partie par ville et par jeu, chacune dans son fichier ; a part, la partie libre et celle du record. */
     private val dir = java.io.File(context.filesDir, "parties").apply { mkdirs() }
     private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
-    private fun write(f: java.io.File, s: GameState) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(json.encodeToString(s)); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
+    private fun write(f: java.io.File, s: GameState) = write(f, json.encodeToString(s))
+    private fun write(f: java.io.File, text: String) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(text); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
+    private fun place(s: GameState) = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
+    private val lock = Any(); @Volatile private var turn = 0
+    /** Sauvegarde en cours de partie, ecrite hors du fil de l'image ; une sauvegarde plus recente l'annule. */
+    fun jot(s: GameState) { val f = place(s); val text = json.encodeToString(s); val mine = synchronized(lock) { ++turn }; scribe.execute { synchronized(lock) { if (turn == mine) write(f, text) } }
+        if (!s.free && s.daily == 0 && last(s.game) != s.city) p.edit().putString("last_${s.game.name}", s.city).apply() }
     fun save(s: GameState) {
-        val f = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
-        if (s.phase == Phase.OVER) f.delete() else write(f, s)
+        val f = place(s)
+        synchronized(lock) { turn++; if (s.phase == Phase.OVER) f.delete() else write(f, s) }
         if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
@@ -109,5 +117,5 @@ class Store(context: Context) {
         // Avant la 8.1, une seule partie par jeu, dans les reglages.
         for ((k, v) in p.all) if (v is String && (k.endsWith("game") || "free_" in k)) { if ("grid_" !in k) read(v)?.let(::save); p.edit().remove(k).apply() }
     }
-    private companion object { const val FREE = "_libre"; const val HARD = "_expert"; const val TOP = "_record" }
+    private companion object { const val FREE = "_libre"; const val HARD = "_expert"; const val TOP = "_record"; val scribe: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "sauvegarde").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } } }
 }

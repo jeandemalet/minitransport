@@ -51,5 +51,5 @@ internal class Blush(private val g: GameView) {
         val x = g.x(p).coerceIn(w + 8 * dp, max(w + 8 * dp, g.width - w - 8 * dp)); val y = (g.y(p) - 48 * dp).coerceIn(h + 118 * dp, max(h + 118 * dp, g.height - g.dock))
         g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x - w, y - h, x + w, y, 10 * dp, 10 * dp, g.fill); t.color = g.alpha(g.ground, z); words.forEachIndexed { i, l -> c.drawText(l, x, y - h + (20 + 18 * i) * dp, t) }
     }
-    companion object { const val SEEN = 16777216; private const val AMBER = 0xFFD98A3C.toInt() }
+    companion object { const val SEEN = 268435456; private const val AMBER = 0xFFD98A3C.toInt() }
 }
