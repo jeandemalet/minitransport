@@ -382,6 +382,27 @@ class GestureTest {
         }
     }
 
+    /** Appareil photo de la maquette : une copie de la ville pose, la photo arrive dans la galerie, la vraie partie n'a pas bouge. */
+    @Test fun finder() = scene { act ->
+        fun shots() = act.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("width", "height"), "_display_name LIKE 'Mini Transport %'", null, "_id DESC")!!.use { c -> List(c.count) { c.moveToNext(); c.getInt(0) to c.getInt(1) } }
+        ui(act) { a -> a.game.start(Sim.of(Game.ROAD, "paris", 5)); a.game.solid(true); a.game.covered = false; a.game.hidden = false }
+        for (i in 0..80) { Thread.sleep(1500); var deep = false; ui(act) { deep = it.game.depth >= 1f }; if (deep) break }
+        Thread.sleep(2500); val had = shots().size; var time = 0f; var truth: Sim? = null
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; assertTrue("maquette", v.depth >= 1f); truth = v.sim; time = v.sim!!.state.time; stroke(v, TOOL_TYPE_FINGER, listOf(v.button(3) to 86 * v.dp)); assertTrue("sorti", v.finder.on); assertNotSame(truth, v.sim); assertSame(truth, v.played); time = truth!!.state.time }
+        Thread.sleep(3000)
+        fun knob(v: GameView, name: String): Pair<Float, Float> { val m = Finder::class.java.getDeclaredMethod("get" + name).apply { isAccessible = true }; @Suppress("UNCHECKED_CAST") return m.invoke(v.finder) as Pair<Float, Float> }
+        fun dial(v: GameView, i: Int): Pair<Float, Float> { val m = Finder::class.java.getDeclaredMethod("dialSpot", Int::class.java).apply { isAccessible = true }; @Suppress("UNCHECKED_CAST") return m.invoke(v.finder, i) as Pair<Float, Float> }
+        ui(act) { a -> val v = a.game; val f = v.finder
+            val noon = f.hour(v.sim!!); stroke(v, TOOL_TYPE_FINGER, listOf(dial(v, 0))); val (x, y) = dial(v, 2); stroke(v, TOOL_TYPE_FINGER, listOf(x to y - 42 * v.dp, x - 90 * v.dp to y - 42 * v.dp)); assertTrue("l'heure tourne", f.hour(v.sim!!) > noon + .1f)
+            stroke(v, TOOL_TYPE_FINGER, listOf(v.width / 2f to v.height * .4f)); assertEquals("rien n'est trace", truth!!.state.roads.size, v.sim!!.state.roads.size); stroke(v, TOOL_TYPE_FINGER, listOf(knob(v, "Shutter"))) }
+        for (i in 0..40) { Thread.sleep(1000); if (shots().size > had) break }
+        assertEquals("une photo", had + 1, shots().size); var wide = 0 to 0; ui(act) { wide = it.game.width to it.game.height }; val (w, h) = shots().first(); assertTrue("fine $w x $h", w >= wide.first && h >= wide.second)
+        ui(act) { a -> val v = a.game; stroke(v, TOOL_TYPE_FINGER, listOf(dial(v, 3))); val (x, y) = dial(v, 2); stroke(v, TOOL_TYPE_FINGER, listOf(x to y - 42 * v.dp, x - 90 * v.dp to y - 42 * v.dp)); stroke(v, TOOL_TYPE_FINGER, listOf(knob(v, "Shutter"))) }
+        for (i in 0..240) { Thread.sleep(1000); if (shots().size > had + 1) break }
+        assertEquals("une pose", had + 2, shots().size)
+        ui(act) { a -> val v = a.game; assertEquals("la vraie partie attend", time, truth!!.state.time, 0f); stroke(v, TOOL_TYPE_FINGER, listOf(knob(v, "Exit"))); assertFalse(v.finder.on); assertSame(truth, v.sim); v.solid(false) }
+    }
+
     /** Telepherique : la croix de la legende, le cable lache dans le vide, le cable repose ailleurs. */
     @Test fun cable() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.day = 9; state.time = Sim.DAY * 9.2f }) }

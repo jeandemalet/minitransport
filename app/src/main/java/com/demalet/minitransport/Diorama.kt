@@ -46,18 +46,21 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     // ================================================================ lumiere
     /** Le soleil fait sa course en un jour de jeu : aube, midi, heure doree. La nuit, la lune prend sa place. */
     private fun sky(s: Sim, n: Float) {
-        val day = s.dayPart; val turn = if (g.cam.upright) -PI.toFloat() / 2 else 0f; val pi = PI.toFloat()
-        val sun = if (g.dark) 0f else g.ease(.955f, 1f, day) + 1f - g.ease(.68f, .77f, day)
+        val day = g.finder.hour(s); val dark = g.dark && !g.finder.free; val turn = if (g.cam.upright) -PI.toFloat() / 2 else 0f; val pi = PI.toFloat()
+        val sun = if (dark) 0f else g.ease(.955f, 1f, day) + 1f - g.ease(.68f, .77f, day)
         val haze: Int; val az: Float; val el: Float; val power: Float; val warm: Float
         if (sun > 0f) {
             val t = if (day > .9f) 0f else day / .77f; val high = sin(pi * (.12f + .8f * t))
             warm = 1f - smooth((high - .3f) / .5f); az = pi + .3f + (pi - .55f) * t; el = .3f + .72f * high; power = 2.5f * min(1f, sun)
         } else {
-            val t = if (g.dark) day else ((day - .77f) / .185f).coerceIn(0f, 1f); warm = 0f
+            val t = if (dark) day else ((day - .77f) / .185f).coerceIn(0f, 1f); warm = 0f
             az = pi + .5f + (pi - 1f) * t; el = .62f + .3f * sin(pi * t); power = 1.7f * smooth(min(t, 1f - t) * 12f)
         }
         haze = g.mix(g.mix(0xFFCADCE2.toInt(), 0xFFEBC6A0.toInt(), warm), 0xFF26303F.toInt(), n)
-        stage.light(n, az + turn, el, power, warm * (1f - n), haze, g.cam.far * 1.2f, g.cam.far * 1.7f)
+        // L'air voile le lointain de la meme facon quelle que soit la focale.
+        val far = g.cam.far; val usual = far * Camera.REACH / g.cam.reach
+        stage.light(n, az + turn, el, power, warm * (1f - n), haze, far + usual * .2f, usual * 1.7f)
+        stage.look = g.finder.look; stage.blur = g.finder.blur; if (stage.blur > 0f) stage.sharp = g.finder.distance()
     }
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {

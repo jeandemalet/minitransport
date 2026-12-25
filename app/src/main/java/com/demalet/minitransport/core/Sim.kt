@@ -1,10 +1,12 @@
 package com.demalet.minitransport.core
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.math.*
 import kotlin.random.Random
 
 /** Moteur du jeu, sans Android : avance par pas fixes et se teste sur ordinateur. */
-class Sim(val state: GameState) {
+class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ given: Terrain? = null) {
     val city = city(state.city)
     /** 0 pour la premiere ville, 1 pour la derniere : la seule mesure de sa difficulte. */
     val rank = cities(state.game).indexOf(city) / (CITIES.size - 1f)
@@ -13,7 +15,7 @@ class Sim(val state: GameState) {
     val peaks = if (state.canal) 0 else if (state.crests) PEAKS[state.city] ?: 0 else if (state.road && state.peaks) PEAKS_6[state.city] ?: 0 else 0
     /** Moyen de transport propre a la ville ; les parties d'avant la 7.0 gardent tous ceux qu'elles ont. */
     val special = if (state.road) null else SPECIAL[state.city]
-    val land = city.terrain(state.layout, if (state.road && !state.peaks && rank > .1f) 1 + (rank * 2.4f).toInt() else 0, peaks)
+    val land = given ?: city.terrain(state.layout, if (state.road && !state.peaks && rank > .1f) 1 + (rank * 2.4f).toInt() else 0, peaks)
     val events = ArrayList<Event>()
     private var cost: Map<Int, FloatArray> = emptyMap()
     // Les jours ont rallonge : une partie reprise garde son heure.
@@ -282,6 +284,9 @@ class Sim(val state: GameState) {
     private fun calls(h: House) = pressure() * CALLS * rush() * if (state.time - h.born < 40f) .6f else 1f
 
     // ---------------------------------------------------------------- temps
+    /** La meme partie, a part : ce qui s'y passe ne touche pas a celle-ci. */
+    fun twin() = Sim(Json.decodeFromString<GameState>(Json.encodeToString(state)), land)
+
     fun step(dt: Float) {
         if (state.phase != Phase.PLAY) return
         state.time += dt; diary.note()

@@ -11,7 +11,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, FILM, BUILD, ERASER, SPROUT, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
+enum class Sign { PLAY, FILM, CAMERA, IRIS, LENS, TIMER, TINT, BUILD, ERASER, SPROUT, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -235,6 +235,13 @@ object Picto {
             Sign.ERASER -> { c.drawLine(-1f, 10.4f, 10.4f, 10.4f, line); c.rotate(-45f); box(-10.6f, -5.4f, 9.4f, 5.4f, 2f); box(-3.4f, -5.4f, -1.4f, 5.4f, 0f) }
             Sign.SPROUT -> { c.drawLine(0f, 11f, 0f, 0f, line); p.moveTo(0f, 2.4f); p.cubicTo(-9f, 2.8f, -11.4f, -2.4f, -11f, -7.6f); p.cubicTo(-4.4f, -8.4f, .4f, -4.8f, 0f, 2.4f); p.close()
                 p.moveTo(0f, -1.6f); p.cubicTo(.2f, -8.6f, 4.8f, -11.6f, 11.2f, -10.8f); p.cubicTo(11.4f, -4.4f, 7.8f, -.8f, 0f, -1.6f); p.close() }
+            Sign.CAMERA -> { box(-11.4f, -6.4f, 11.4f, 9f, 2.6f); dot(0f, 1.4f, 5.4f); dot(0f, 1.4f, 2.6f); c.drawPath(p, fill); p.rewind(); poly(-5f, -6f, -3.2f, -9.6f, 3.2f, -9.6f, 5f, -6f) }
+            // Diaphragme : six lames autour d'une ouverture.
+            Sign.IRIS -> { c.drawCircle(0f, 0f, 10f, line); for (i in 0..5) { val a = i * PI.toFloat() / 3; c.drawLine(cos(a) * 10f, sin(a) * 10f, cos(a + 1.75f) * 5f, sin(a + 1.75f) * 5f, line) } }
+            // Focale : deux regards qui s'ouvrent depuis le meme oeil.
+            Sign.LENS -> { c.drawLine(-10.4f, 0f, 9f, -9.6f, line); c.drawLine(-10.4f, 0f, 9f, 9.6f, line); c.drawArc(-1f, -9.4f, 11f, 9.4f, -62f, 124f, false, line); dot(1.6f, 0f, 2.7f) }
+            Sign.TIMER -> { c.drawCircle(0f, 1.6f, 8.8f, line); c.drawLine(0f, 1.6f, 3.6f, -2.6f, line); c.drawLine(-2.8f, -10.8f, 2.8f, -10.8f, line); c.drawLine(7.4f, -7.6f, 8.8f, -6.2f, line) }
+            Sign.TINT -> { dot(0f, 0f, 10.6f); p.moveTo(0f, -8f); p.arcTo(-8f, -8f, 8f, 8f, -90f, 180f, false); p.close() }
             Sign.FILM -> { box(-11f, -8.6f, 11f, 8.6f, 2.4f); poly(-3.4f, -4.8f, 5f, 0f, -3.4f, 4.8f) }
             Sign.SHARE -> { c.drawLine(-6.4f, 0f, 6.4f, -6.8f, line); c.drawLine(-6.4f, 0f, 6.4f, 6.8f, line); dot(-6.8f, 0f, 3.6f); dot(6.8f, -7f, 3.6f); dot(6.8f, 7f, 3.6f) }
             Sign.DAY -> { c.drawCircle(0f, 0f, 8.6f, line); c.drawLine(0f, -4.6f, 0f, 0f, line); c.drawLine(0f, 0f, 3.4f, 2f, line) }

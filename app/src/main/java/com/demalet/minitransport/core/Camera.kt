@@ -28,7 +28,8 @@ class Camera {
     /** Hauteur du sol, en unites de carte ; absente sur le plan. */
     var rise: ((V2) -> Float)? = null
     /** Recul, en unites de carte : une longue focale, comme sur les photos de maquettes. */
-    val far get() = 2.3f * h / scale
+    var reach = REACH
+    val far get() = reach * h / scale
     /** Direction de la carte qui part vers la droite de l'ecran, et celle qui vient vers le bas. */
     val angle get() = yaw - if (upright) PI.toFloat() / 2 else 0f
     private fun height(p: V2) = if (tilt == 0f) 0f else rise?.invoke(p) ?: 0f
@@ -64,5 +65,5 @@ class Camera {
         }
         return t
     }
-    companion object { const val TILT = .72f; const val LEAST = .12f; const val MOST = 1.22f }
+    companion object { const val REACH = 2.3f; const val TILT = .72f; const val LEAST = .12f; const val MOST = 1.22f }
 }

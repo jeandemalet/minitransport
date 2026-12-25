@@ -180,7 +180,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         drawn++
         val now = System.nanoTime()
-        val dt = if (tempo > 0f) tempo else if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
+        val dt = finder.pulse() ?: if (tempo > 0f) tempo else if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
         lastNs = now
         clock += dt; frame = dt
         val s = sim ?: return
@@ -190,6 +190,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             s.gripped = when (val d = drag) { is Drag.Seg -> d.line; is Drag.End -> d.line; is Drag.Rope -> d.line; else -> -1 }
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
+        finder.tick(s)
         if (demo) { canvas = c; poster?.let { film(c, s, it, dt); return }; showcase(s, dt); return }
         for (e in s.events) react(e)
         s.events.clear()
@@ -210,9 +211,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         settle(s)
         synth.night = nightAt(s.dayPart)
         blush.tick(s)
-        scene(c, s, now)
+        finder.frame(s, dt); scene(c, s, now)
         // Fin de partie : le tableau de bord s'efface pendant que la camera avance.
-        if (focus < .02f) drawHud(c, s)
+        if (finder.k > 0f) { if (finder.k < 1f) { c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * (1f - finder.k)).toInt()); drawHud(c, s); c.restore() }; finder.draw(c) }
+        else if (focus < .02f) drawHud(c, s)
         else if (focus < .9f) {
             c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * (1f - focus / .9f)).toInt())
             drawHud(c, s); c.restore()
@@ -284,6 +286,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val habits = Habits(this)
     private val blush = Blush(this)
     internal val atelier = Atelier(this)
+    internal val finder = Finder(this)
+    /** La partie jouee, meme quand l'appareil photo en montre une copie. */
+    val played get() = finder.real ?: sim
+    /** Change de partie sans rien reposer : la meme ville continue sous les yeux. */
+    internal fun swap(s: Sim) { sim = s; drag = null; acc = 0f; s.events.clear(); shownScore = s.state.delivered; scored = -9f; lastPhase = s.state.phase; invalidate() }
+    /** Range l'appareil photo ; faux s'il ne l'etait pas deja. */
+    fun unzoom(): Boolean { if (!finder.on) return false; finder.close(); return true }
+    internal fun synthClick(k: Int) = conductor.snap(k)
     internal var wasX = 0f
     internal var wasY = 0f
 
@@ -468,7 +478,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         dock = if (dt == 0f || abs(goalDock - dock) > 60 * dp) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
         val held = cam.angle
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
-        cam.oy = (top - dock) / 2
+        cam.oy = (top - dock) / 2; cam.reach = finder.reach
         val r = shownReveal
         val base = if (cam.upright) min(cam.w / (840f * r + 70f), (cam.h - top - dock) / (1600f * r + 120f))
             else min(cam.w / (1600f * r + 120f), (cam.h - dock) / (840f * r + 70f))
@@ -543,7 +553,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Inclinaison permise par le relief devant la camera. */
     private var roof = Camera.MOST
     internal var homing = false
-    private var needle = 0f
+    private var needle = 0f; private var lens = 0f
     internal fun beat() = conductor.beat()
     private var veil: LinearGradient? = null
     private var veilOf = 0
@@ -563,12 +573,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Sous un menu installe, la derniere image reste : rien a recalculer.
         if (!hidden) seenAt = clock
         if (clock - seenAt < 1f) { d.show(s); d.stage.draw(cam, ns) }
-        if (plan > 0f) return
+        if (plan > 0f || finder.k > .5f) return
         val low = height - dock * 1.35f; val high = (if (upright) 150 else 135) * dp
         if (veil == null || veilOf != ground * 31 + height) { veilOf = ground * 31 + height
             veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .86f)), floatArrayOf(0f, high / height, low / height, 1f), Shader.TileMode.CLAMP) }
         blush.above(c, s)
-        glare2.shader = veil; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
+        glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
         if (s.state.road) {
             if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
             else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .82f, bad = barred) }
@@ -585,7 +595,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     internal fun drawWorld(c: Canvas, s: Sim) {
         // Clair reste clair, sombre reste sombre : seul le reglage decide, en fondu.
-        val goal = if (dark) 1f else if (solid && depth > .3f && sim === s) nightAt(s.dayPart) else 0f
+        val goal = if (dark && !finder.free) 1f else if (solid && depth > .3f && sim === s) nightAt(finder.hour(s)) else 0f
         night = if (clock - opened < .1f) goal else night + (goal - night) * min(1f, frame * 7f)
         val m = s.city.colors
         ground = mix(m.groundDay, m.groundNight, night)
@@ -1855,6 +1865,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.restore()
         }
 
+        // Appareil photo, sous le bouton de la maquette.
+        lens += ((if (depth > .9f && s.state.phase == Phase.PLAY) 1f else 0f) - lens) * min(1f, frame * 9f)
+        if (lens > .02f) { val bx = button(SOLID); val by = north; fill.color = ink; c.drawCircle(bx, by, 19 * dp * lens, fill); Picto.draw(c, Sign.CAMERA, bx, by, 21 * dp * lens, ground) }
+
         drawLegend(c, s)
         flies.removeAll { clock - it.t0 > .32f }
         for (f in flies) if (clock >= f.t0) chip(f.kind)?.let { to ->
@@ -2382,6 +2396,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         downX = px; downY = py; moved = false; velX = 0f; velY = 0f; pressAt = clock
         touchX = px; touchY = py; over = -1; hover = -1
         val p = cam.world(px, py); finger = p
+        if (finder.on) { finder.down(s, px, py); return }
+        if (lens > .5f && hypot(px - button(SOLID), py - north) < 23 * dp) { finder.open(s); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
         if (needle > .5f && hypot(px - button(4), py - north) < 23 * dp) { homing = true; s.events += Event.Tap(1); buzz(HapticFeedbackConstants.CLOCK_TICK); drag = Drag.Hud; return }
         for (i in 0..4) if (hypot(px - button(i), py - 40 * dp) < 21.5f * dp) {
             if (i == SOLID) { solid(!solid); store.solid = solid; tapAt[i] = clock; s.events += Event.Tap(if (solid) 4 else 1); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
@@ -2504,6 +2520,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun move(s: Sim, px: Float, py: Float) {
         val g = drag ?: return
         if (hypot(px - downX, py - downY) > 10 * dp) moved = true
+        if (finder.on && finder.move(px)) return
         val p = cam.world(px, py)
         when (g) {
             Drag.Pan -> {
@@ -2588,6 +2605,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         .minByOrNull { l -> l.tracks.minOf { it.dist(p) } }?.takeIf { l -> l.tracks.minOf { it.dist(p) } < reach() * 1.5f }
 
     internal fun up(s: Sim, px: Float, py: Float) {
+        if (finder.on) { finder.up(px, py); drag = null; return }
         val g = drag
         // L'icone flotte au-dessus du doigt : c'est elle qui vise.
         val p = if (g is Drag.Item || g is Drag.Car || g is Drag.Plane || g is Drag.Pier || g is Drag.Vapo) cam.world(px, py - lift()) else cam.world(px, py)

@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
                         }
                         BackHandler(panel != Panel.HOME) {
                             when (panel) {
-                                Panel.NONE -> show(Panel.PAUSE)
+                                Panel.NONE -> if (!game.unzoom()) show(Panel.PAUSE)
                                 Panel.PAUSE -> show(Panel.NONE)
                                 Panel.SETTINGS -> show(back)
                                 Panel.OVER -> show(if ((game.sim?.state?.daily ?: 0) > 0) Panel.DAILY else Panel.HOME)
@@ -213,17 +213,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
-    private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.sim?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
+    private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
     override fun onResume() { super.onResume(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
         super.onPause(); game.removeCallbacks(jot)
         updater.paused()
         sound.stop()
-        save(); Shortcuts.refresh(this, store)
+        game.unzoom(); save(); Shortcuts.refresh(this, store)
         if (panel == Panel.NONE) show(Panel.PAUSE)
     }
-    private fun save() { game.sim?.state?.takeIf { it.phase != Phase.OVER }?.let { store.save(it); store.record(it) } }
+    private fun save() { game.played?.state?.takeIf { it.phase != Phase.OVER }?.let { store.save(it); store.record(it) } }
     private fun immersive() = WindowInsetsControllerCompat(window, window.decorView).run {
         hide(WindowInsetsCompat.Type.systemBars())
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

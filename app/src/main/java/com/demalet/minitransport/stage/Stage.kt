@@ -54,10 +54,11 @@ class Stage(context: Context) : SurfaceView(context) {
     var ready = false; private set
     private val m = FloatArray(16)
     private val base = 1.0f
+    private val looks = HashMap<Look, ColorGrading>()
 
     init {
         helper.renderCallback = object : UiHelper.RendererCallback {
-            override fun onNativeWindowChanged(s: Surface) { chain?.let { engine.destroySwapChain(it) }; chain = engine.createSwapChain(s, helper.swapChainFlags); ready = true }
+            override fun onNativeWindowChanged(s: Surface) { chain?.let { engine.destroySwapChain(it) }; chain = engine.createSwapChain(s, helper.swapChainFlags or SwapChainFlags.CONFIG_READABLE); ready = true }
             override fun onDetachedFromSurface() { ready = false; chain?.let { engine.destroySwapChain(it); engine.flushAndWait(); chain = null } }
             override fun onResized(w: Int, h: Int) { view.viewport = Viewport(0, 0, w, h) }
         }
@@ -71,11 +72,36 @@ class Stage(context: Context) : SurfaceView(context) {
         fine(1f)
         view.bloomOptions = View.BloomOptions().apply { enabled = true; strength = .14f; threshold = true }
         view.vignetteOptions = View.VignetteOptions().apply { enabled = true; midPoint = .74f; roundness = .4f; feather = .9f; color = floatArrayOf(.09f, .08f, .11f, 1f) }
-        view.colorGrading = ColorGrading.Builder().toneMapper(ToneMapper.PBRNeutralToneMapper()).contrast(1.05f).saturation(1.08f).build(engine)
+        view.colorGrading = grade(Look.NATUREL)
         lens.setExposure(1f)
         LightManager.Builder(LightManager.Type.SUN).color(1f, .95f, .86f).intensity(2.6f).direction(.62f, -.78f, .36f).castShadows(true)
             .shadowOptions(LightManager.ShadowOptions().apply { mapSize = 4096; shadowCascades = 1; stable = true; screenSpaceContactShadows = false; shadowBulbRadius = .06f; constantBias = .012f; normalBias = 2.2f }).build(engine, sun)
         scene.addEntity(sun)
+    }
+
+    // ================================================================ appareil photo
+    /** Rendu de la photo, comme on choisit sa pellicule. */
+    var look = Look.NATUREL; set(v) { if (field == v) return; field = v; view.colorGrading = grade(v) }
+    private fun grade(l: Look) = looks.getOrPut(l) { ColorGrading.Builder().toneMapper(ToneMapper.PBRNeutralToneMapper()).also(l.grade).build(engine) }
+    /** Flou a l'infini, en part de la hauteur de l'image, et distance ou tout est net, en unites de carte. */
+    var blur = 0f; var sharp = 0f; private var fuzzy = false
+    private fun soften(c: Camera) {
+        if (blur < .0004f) { if (fuzzy) { fuzzy = false; view.depthOfFieldOptions = View.DepthOfFieldOptions().apply { enabled = false } }; return }
+        fuzzy = true; val z = max(.5f, sharp * U); val f = .024f * c.reach
+        lens.focusDistance = z
+        view.depthOfFieldOptions = View.DepthOfFieldOptions().apply { enabled = true; cocScale = blur * .024f * (z - f) / (f * f); filter = View.DepthOfFieldOptions.Filter.MEDIAN }
+    }
+    /** Image rendue a relire : a part et plus fine que l'ecran, ou l'ecran lui-meme. */
+    private class Grab(val w: Int, val h: Int, val apart: Boolean, val into: ByteBuffer, val done: () -> Unit)
+    private val grabs = ArrayDeque<Grab>(); private val hand = android.os.Handler(android.os.Looper.getMainLooper())
+    fun grab(w: Int, h: Int, apart: Boolean, into: ByteBuffer, done: () -> Unit) { into.clear(); grabs += Grab(w, h, apart, into, done) }
+    private fun tray(q: Grab, end: () -> Unit) = Texture.PixelBufferDescriptor(q.into, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0, hand) { end(); q.done() }
+    private fun print(q: Grab) {
+        val t = Texture.Builder().width(q.w).height(q.h).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA8).usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC).build(engine)
+        val r = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, t).build(engine); val was = view.viewport; val k = grain
+        fine(1f); view.renderTarget = r; view.viewport = Viewport(0, 0, q.w, q.h); renderer.render(view)
+        renderer.readPixels(r, 0, 0, q.w, q.h, tray(q) { engine.destroyRenderTarget(r); engine.destroyTexture(t) })
+        view.renderTarget = null; view.viewport = was; fine(k)
     }
 
     // ================================================================ finesse
@@ -284,16 +310,21 @@ class Stage(context: Context) : SurfaceView(context) {
         val sc = chain ?: return
         if (!helper.isReadyToRender) return
         val t = c.tilt; val d = c.far * U; val ct = cos(t); val st = sin(t)
-        val f = (c.scale * c.far).toDouble(); val near = d * .3; val far = d * (cos(t) / cos(min(1.42f, t + .29f))) * 1.06 + 3.0
+        val f = (c.scale * c.far).toDouble(); val near = d * .3; val far = d * (cos(t) / cos(min(1.42f, t + atan(.5f / c.reach) + .076f))) * 1.06 + 3.0
         val p = DoubleArray(16)
         p[0] = 2 * f / c.w; p[5] = 2 * f / c.h; p[9] = 2.0 * c.oy / c.h; p[10] = -(far + near) / (far - near); p[11] = -1.0; p[14] = -2 * far * near / (far - near)
-        lens.setCustomProjection(p, near, far)
+        // Le flou se calcule sur une profondeur sans fin : la projection oublie alors son plan lointain, qui ne sert plus qu'a trier les pieces.
+        if (blur < .0004f) lens.setCustomProjection(p, near, far) else lens.setCustomProjection(p.copyOf().also { it[10] = -1.0; it[14] = -2 * near }, p, near, far)
         // Axes sur la carte : vers la droite de l'ecran, et vers son bas.
         val ca = cos(c.angle); val sa = sin(c.angle); val r = floatArrayOf(ca, 0f, sa); val b = floatArrayOf(-sa, 0f, ca)
         val k = floatArrayOf(r[0], r[1], r[2], 0f, -b[0] * ct, st, -b[2] * ct, 0f, b[0] * st, ct, b[2] * st, 0f, c.cx * U + b[0] * st * d, ct * d, c.cy * U + b[2] * st * d, 1f)
         lens.setModelMatrix(k)
-        pace(ns)
-        if (renderer.beginFrame(sc, ns)) { renderer.render(view); renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
+        soften(c); pace(ns)
+        if (renderer.beginFrame(sc, ns)) {
+            grabs.firstOrNull()?.takeIf { it.apart }?.let { grabs.removeFirst(); print(it) }
+            renderer.render(view)
+            grabs.firstOrNull()?.takeIf { !it.apart }?.let { q -> grabs.removeFirst(); renderer.readPixels(0, 0, q.w, q.h, tray(q) {}) }
+            renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
     }
     fun close() {
         works.shutdownNow(); helper.detach()
@@ -307,4 +338,12 @@ class Stage(context: Context) : SurfaceView(context) {
         init { Filament.init() }
         private fun lin(c: Int): Float { val s = (c and 255) / 255f; return if (s <= .04045f) s / 12.92f else ((s + .055f) / 1.055f).pow(2.4f) }
     }
+}
+
+/** Pellicules de l'appareil photo ; grain : force du grain, en tons sur 255. */
+enum class Look(val title: String, val grain: Float, internal val grade: (ColorGrading.Builder) -> Unit) {
+    NATUREL("Naturel", 0f, { it.contrast(1.05f).saturation(1.08f) }),
+    ARGENTIQUE("Argentique", 13f, { it.whiteBalance(.09f, .03f).contrast(.94f).saturation(.88f).shadowsMidtonesHighlights(floatArrayOf(.95f, 1.03f, 1.05f, .012f), floatArrayOf(1.02f, 1f, .97f, 0f), floatArrayOf(1.03f, 1f, .93f, 0f), floatArrayOf(0f, .33f, .55f, 1f)) }),
+    DIAPOSITIVE("Diapositive", 0f, { it.contrast(1.2f).vibrance(1.15f).saturation(1.25f) }),
+    NOIR("Noir et blanc", 18f, { it.channelMixer(floatArrayOf(.46f, .42f, .12f), floatArrayOf(.46f, .42f, .12f), floatArrayOf(.46f, .42f, .12f)).contrast(1.2f) }),
 }

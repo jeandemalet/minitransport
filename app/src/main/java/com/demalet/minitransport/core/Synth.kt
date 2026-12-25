@@ -223,6 +223,15 @@ class Conductor(private val synth: Synth) {
         }
     }
 
+    /** Appareil photo : 0 sorti, 1 range, 2 et 3 reglages, 4 le rideau s'ouvre, 5 il se ferme. */
+    fun snap(k: Int) { when (k) {
+        0 -> { synth.play(Timbre.CLIC, 74f, .16f); synth.play(Timbre.CORDE, tone(4), .1f, delay = .05f) }
+        1 -> { synth.play(Timbre.CLIC, 69f, .16f); synth.play(Timbre.CORDE, tone(1), .09f, delay = .05f) }
+        2, 3 -> synth.play(Timbre.CLIC, tone(k + 3), .1f)
+        // Le miroir se leve, le rideau file, le miroir retombe.
+        4 -> { synth.play(Timbre.CLIC, 91f, .3f); synth.play(Timbre.BOIS, 62f, .09f); synth.play(Timbre.CLIC, 84f, .24f, delay = .07f) }
+        else -> { synth.play(Timbre.CLIC, 86f, .26f); synth.play(Timbre.BOIS, 57f, .1f, delay = .03f) } } }
+
     /** Un jour de plus dans le film d'une partie : un degre plus haut ; le dernier pose l'accord. */
     fun day(d: Int, last: Boolean) { if (last) for (i in 0..3) synth.play(Timbre.CORDE, tone(2 * i), .16f, delay = i * GRID / 3) else if (d > 0) synth.play(Timbre.CORDE, tone(d + 1), .11f) }
 
