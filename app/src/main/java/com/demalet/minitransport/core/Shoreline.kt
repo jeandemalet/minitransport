@@ -19,14 +19,43 @@ class Shoreline(rivers: List<River>, lakes: List<List<V2>>) {
         for (l in lakes) { one.fill(FAR); lake(one, l); blend(base, one, 14f) }
     }
 
-    /** Traces creuses (milieux, demi-largeur wide), darses (quatre coins) et bassins ronds. Rend des boucles fermees, l'eau toujours du meme cote. */
-    fun contour(dug: List<List<V2>>, wide: Float, docks: List<List<V2>> = emptyList(), pools: List<Pair<V2, Float>> = emptyList()): List<List<V2>> {
+    /** Traces creuses (milieux, demi-largeur wide), darses (quatre coins) et bassins ronds. Rend le bord de toute l'eau. */
+    fun contour(dug: List<List<V2>>, wide: Float, docks: List<List<V2>> = emptyList(), pools: List<Pair<V2, Float>> = emptyList()): Coast {
         val all = base.copyOf(); val one = FloatArray(W * H) { FAR }
         for (l in dug) stroke(one, l, wide)
         for (l in docks) box(one, l)
         for ((o, r) in pools) stroke(one, listOf(o, o + V2(.1f, 0f)), r)
         blend(all, one, FILLET)
-        return loops(all)
+        return Coast(loops(all), all, base)
+    }
+
+    /** Bord de l'eau en boucles fermees, et distance a ce bord en tout point, negative dans l'eau. */
+    class Coast(val loops: List<List<V2>>, private val all: FloatArray, private val base: FloatArray) {
+        private fun read(a: FloatArray, p: V2): Float {
+            val u = (p.x - LEFT) / STEP; val v = (p.y - TOP) / STEP; val i = u.toInt(); val j = v.toInt(); if (u < 0 || v < 0 || i >= W - 1 || j >= H - 1) return FAR; val k = j * W + i
+            return lerp(lerp(a[k], a[k + 1], u - i), lerp(a[k + W], a[k + W + 1], u - i), v - j)
+        }
+        fun at(p: V2) = read(all, p)
+        /** Distance a l'eau d'origine. */
+        fun wild(p: V2) = read(base, p)
+        /** Distance au bord creuse ; tres loin la ou l'eau est d'origine. */
+        fun dug(p: V2): Float { val v = at(p); return if (wild(p) - v > .5f) v else FAR }
+        /** Quai : son trace, et s'il fait tout le tour d'une ile ; un ilot n'est que pierre, et son trace en est le bord. */
+        class Quay(val pts: List<V2>, val ring: Boolean, val islet: Boolean)
+        /** Quais : le bord creuse, lisse, repousse de off vers la terre. bare : la ou rien ne se pose. */
+        fun quays(off: Float, bare: (V2) -> Boolean): List<Quay> {
+            val out = ArrayList<Quay>()
+            for (l in loops) { val ok = l.map { wild(it) > 2.5f && !bare(it) }; val whole = ok.all { it }; val from = if (whole) 0 else ok.indexOfFirst { !it }; var run = ArrayList<V2>()
+                fun end() { if (run.size > 2) { val r = if (whole) run + run[0] else run; val t = Track(r); val p = soft(t.samples(4f), whole); if (whole && abs(area(p)) < 5000f) out += Quay(p.dropLast(1), true, true) else if (t.length > 9f) out += Quay(push(p, off, whole), whole, false) }; run = ArrayList() }
+                for (i in l.indices) { val k = (from + i) % l.size; if (ok[k]) run += l[k] else end() }; end() }
+            return out
+        }
+        private fun soft(p: List<V2>, ring: Boolean): List<V2> { var o = p; repeat(2) { val q = o; o = q.indices.map { i -> if (!ring && (i == 0 || i == q.size - 1)) q[i] else { val a = q[if (i == 0) q.size - 2 else i - 1]; val b = q[if (i == q.size - 1) 1 else i + 1]; q[i] * .5f + (a + b) * .25f } } }; return o }
+        private fun area(l: List<V2>): Float { var a = 0f; for (i in l.indices) { val u = l[i]; val v = l[(i + 1) % l.size]; a += u.x * v.y - v.x * u.y }; return a }
+        private fun push(p: List<V2>, off: Float, ring: Boolean): List<V2> { val e = p.size - 1; val n = p.indices.map { (p[if (it < e) it + 1 else if (ring) 1 else e] - p[if (it > 0) it - 1 else if (ring) e - 1 else 0]).unit().perp() }; val m = p.size / 2; val side = if (at(p[m] + n[m] * off) > at(p[m] - n[m] * off)) off else -off; return p.indices.map { p[it] + n[it] * side }.let { if (ring) it + it.subList(1, 3) else it } }
+        /** Mailles d'eau creusee, avec un pas de marge sous les quais. */
+        fun cells(f: (V2, Float) -> Unit) { for (j in 0 until H - 1) for (i in 0 until W - 1) { val k = j * W + i
+            if (min(min(all[k], all[k + 1]), min(all[k + W], all[k + W + 1])) < .5f && max(max(base[k], base[k + 1]), max(base[k + W], base[k + W + 1])) > -20f && (base[k] - all[k] > .1f || base[k + 1] - all[k + 1] > .1f || base[k + W] - all[k + W] > .1f || base[k + W + 1] - all[k + W + 1] > .1f)) f(V2(LEFT + i * STEP, TOP + j * STEP), STEP) } }
     }
 
     private inline fun around(x0: Float, y0: Float, x1: Float, y1: Float, m: Float, f: (Int, Float, Float) -> Unit) {

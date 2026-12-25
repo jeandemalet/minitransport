@@ -30,7 +30,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val n = g.night; names.clear(); stage.clock = g.clock
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s)
-        if (s.state.canal) plumb(s) else if (trenches.isNotEmpty()) trenches = emptyList()
+        shape = if (s.state.canal) g.canals.shore.of(s, true) else null
         sky(s, n); country(n); scatter(s, n)
         if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
         glows(s, n); balloons(s, n); air(s, n)
@@ -69,8 +69,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val c = e.clime; val soil = g.mix(g.mix(g.ground, c.soil or (255 shl 24), if (c == Clime.DESERT) .8f else .5f), 0xFF5C6A68.toInt(), n)
         for (i in e.patches.indices) { names += "ground$i"; names += "water$i"
             val cut = if (i == 0) gatesNow else emptyList()
-            val dig = if (i == 0) trenches else emptyList()
-            if (dig.isNotEmpty()) stage.later("ground0", made to dugOf, soil, .92f, kind = 1, make = e.patches[0].dig(dig)) else stage.later("ground$i", if (cut.isEmpty()) made else made to cut, soil, .92f, kind = 1, cast = i < 2, make = if (cut.isEmpty()) e.patches[i].land else { { e.relief.centre(cut).land(this) } })
+            val dig = if (i == 0) shape else null
+            if (dig != null) stage.later("ground0", made to dig, soil, .92f, kind = 1, make = e.patches[0].dig(dig.coast)) else stage.later("ground$i", if (cut.isEmpty()) made else made to cut, soil, .92f, kind = 1, cast = i < 2, make = if (cut.isEmpty()) e.patches[i].land else { { e.relief.centre(cut).land(this) } })
             stage.later("water$i", made, sea, kind = 2, cast = false, make = e.patches[i].water) }
         names += "huts"; names += "woods"; names += "towns"; names += "fields"
         stage.later("huts", made, g.mix(when (c) { Clime.NORD -> 0xFF7D848D; Clime.JAPON -> 0xFF6E747C; Clime.DESERT -> 0xFFD6BC90; Clime.TROPIQUE -> 0xFFBE9C60; else -> 0xFFC4775A }.toInt(), 0xFF6B5D62.toInt(), n), .85f, n * 1.6f, 3, false, e.huts)
@@ -616,60 +616,29 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
     }
     // ================================================================ canaux
-    /** Lits a creuser, axes des canaux et darses, recalcules quand le trace change. */
-    private var trenches = emptyList<com.demalet.minitransport.stage.Relief.Trench>()
-    private var axes = emptyList<List<V2>>(); private var dugOf: Any = 0; private var dugMade = -1
-    private fun plumb(s: Sim) {
-        val of: Any = listOf(s.net.version, s.state.shops.size, s.state.houses.size, s.state.rounds.size); if (of == dugOf && dugMade == made) return; dugOf = of; dugMade = made
-        val roads = s.state.roads.toHashSet(); val out = ArrayList<List<V2>>()
-        for (c in s.net.nodes) {
-            val p = Cell.pos(c); val near = s.net.around(c).filter { Cell.key(c, it) in roads }
-            fun mid(m: Int) = p + (Cell.pos(m) - p) * .5f
-            if (near.size == 1 || near.size > 2) for (m in near) out += listOf(p, mid(m))
-            for (i in near.indices) for (j in i + 1 until near.size) { val a = mid(near[i]); val b = mid(near[j]); out += (0..8).map { val t = it / 8f; a * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + b * (t * t) } }
-        }
-        axes = out
-        trenches = out.flatMap { l -> l.zipWithNext().map { (a, b) -> com.demalet.minitransport.stage.Relief.Trench(a, b, 11.5f) } } +
-            s.state.shops.map { com.demalet.minitransport.stage.Relief.Trench(it.pos + it.way * 15f + it.way.perp() * 6f, it.pos + it.way * 15f - it.way.perp() * 6f, 19f) } +
-            s.state.rounds.map { com.demalet.minitransport.stage.Relief.Trench(Cell.pos(it), Cell.pos(it) + V2(1f, 0f), 27f) }
-    }
-    /** Morceaux d'un bord qui ne coupent aucune autre eau. */
-    private fun clear(s: Sim, l: List<V2>, m: Float): List<List<V2>> {
-        val e = here!!.relief; val out = ArrayList<List<V2>>(); var run = ArrayList<V2>()
-        for (p in Track(l).samples(3f)) {
-            val ok = e.dry(p) > -3f && trenches.none { t -> abs(t.a.x - p.x) < 70f && abs(t.a.y - p.y) < 70f && distToSegment(p, t.a, t.b) < t.half + m } && s.state.rounds.none { Cell.pos(it).dist(p) < 28f + m }
-            if (ok) run += p else { if (run.size > 1) out += run; run = ArrayList() }
-        }
-        if (run.size > 1) out += run
-        return out
-    }
-    private fun basin(b: Shop): List<V2> { val w = b.way.perp() * 28f; return listOf(b.pos + b.way * 25f + w, b.pos - b.way * 7f + w, b.pos - b.way * 7f - w, b.pos + b.way * 25f - w) }
+    /** Rive du moment : lits a creuser, quais et eau des canaux. */
+    private var shape: Shore.Shape? = null
     private fun canals(s: Sim, n: Float) {
-        val q = s.state; val e = here?.relief ?: return; val v = s.net.version; val stone = g.mix(0xFFE2DACA.toInt(), 0xFF7C7D86.toInt(), n); val key = listOf(v, q.shops.size, q.houses.size, q.rounds.size)
-        val lines = axes; val rel = e
-        fix("quays", key, stone) {
-            fun rim(l: List<V2>) { for (r in clear(s, l, 3.4f)) ribbon(r, 7.5f, 15f, Kit.tone(1f), Kit.tone(.8f)) { 1.7f } }
-            for (l in lines) { val t = Track(l); val p = t.samples(4f); if (p.size < 2) continue; val o = p.indices.map { (p[min(it + 1, p.size - 1)] - p[max(0, it - 1)]).unit().perp() * 15.4f }; rim(p.mapIndexed { i, x -> x + o[i] }); rim(p.mapIndexed { i, x -> x - o[i] }) }
-            for (b in q.shops) rim(basin(b))
-            for (c in q.rounds) { val o = Cell.pos(c); rim((0..36).map { o + V2(cos(it * .1745f), sin(it * .1745f)) * 31.8f }) }
-        }
-        // L'eau du canal, au ras du quai, jusque devant chaque porte.
-        val full = q.shops.toList(); val rounds = q.rounds.toList()
-        names += "canal"
-        stage.later("canal", made to key, sea, kind = 2, cast = false) {
-            fun pour(l: List<V2>, w: Float) { val t = Track(l); if (t.length < 1f) return; val p = t.samples(6f); var run = ArrayList<V2>()
-                fun end() { if (run.size > 1) { val r = run; val u = Track(r); ribbon(r, w, .2f, 0x660000, ends = false) { d -> u.at(d).let { rel.lift(it.x, it.y) } - 6.1f } }; run = ArrayList() }
-                for (x in p) if (rel.dry(x) > -6f) run += x else end(); end() }
-            for (l in lines) pour(l, 23.6f)
-            for (b in full) pour(listOf(b.pos - b.way * 4f, b.pos + b.way * 25f), 50f)
-            for (c in rounds) { val o = Cell.pos(c); pour(listOf(o - V2(20f, 0f), o + V2(20f, 0f)), 40f); pour((0..24).map { o + V2(cos(it * .2618f), sin(it * .2618f)) * 20f }, 18f) }
+        val q = s.state; val rel = here?.relief ?: return; val stone = g.mix(0xFFE2DACA.toInt(), 0xFF7C7D86.toInt(), n)
+        shape?.let { o ->
+            // Le parvis ferme deja sa darse.
+            val fronts = q.shops.filter { it.cell in o.shops }
+            fix("quays", o, stone) { for (l in o.coast.quays(3.6f) { p -> fronts.any { b -> val v = p - b.pos; val m = v.x * b.way.x + v.y * b.way.y; m > 21f && m < 60f && abs(v.x * b.way.y - v.y * b.way.x) < 32f } }) if (l.islet) extrude(l.pts, -13f, 1.7f, 1f, Kit.tone(.8f), Kit.tone(1f), true) else ribbon(l.pts, 7.5f, 15f, Kit.tone(1f), Kit.tone(.8f)) { 1.7f } }
+            // L'eau du canal, au ras du quai, jusque devant chaque porte.
+            names += "canal"
+            stage.later("canal", made to o, sea, kind = 2, cast = false) {
+                val at = HashMap<Long, Int>()
+                fun v(x: Float, z: Float) = at.getOrPut(x.toRawBits().toLong() shl 32 or (z.toRawBits().toLong() and 0xFFFFFFFFL)) {
+                    val p = V2(x, z); val w = o.coast.wild(p); val free = .15f + .85f * ((1.83f - w) / 70f).coerceIn(0f, 1f); val c = lerp(free, max(free, .4f), smooth((w - o.coast.at(p)) / 7f)); vertex(x, rel.lift(x, z) - 6.1f, z, 0f, 1f, 0f, (255 * c).toInt() shl 16) }
+                o.coast.cells { p, k -> quad(v(p.x, p.y), v(p.x + k, p.y), v(p.x + k, p.y + k), v(p.x, p.y + k)) }
+            }
         }
         val lagoon = s.lagoon!!; val crowd = { k: Int -> g.canals.crowd(k) }
         // Canal couvert : deux tetes de voute, et des puits de lumiere entre elles.
         for (k in q.highways) {
             val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val z = g.wayGrown(k); val d = (b - a).unit(); val l = a.dist(b)
             stage.put("vault", a.x, a.y, 0f, d.yaw(), min(1f, z * 3f), make = Venice.mouth); if (z > .9f) stage.put("vault", b.x, b.y, 0f, (d * -1f).yaw(), g.spring((z - .9f) * 10f), make = Venice.mouth)
-            var x = 46f; while (x < l * z - 40f) { val p = a + d * x; if (trenches.none { distToSegment(p, it.a, it.b) < it.half + 9f } && q.houses.none { it.pos.dist(p) < 30f } && q.shops.none { it.body.dist(p) < 62f }) stage.put("well", p.x, p.y, 0f, 0f, 1f, make = Venice.well); x += 40f }
+            var x = 46f; while (x < l * z - 40f) { val p = a + d * x; if ((shape?.coast?.dug(p) ?: 99f) > 9f && q.houses.none { it.pos.dist(p) < 30f } && q.shops.none { it.body.dist(p) < 62f }) stage.put("well", p.x, p.y, 0f, 0f, 1f, make = Venice.well); x += 40f }
         }
         for (c in q.rounds) Cell.pos(c).let { stage.put("islet", it.x, it.y, 0f, 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), make = Kit.islet) }
         for ((c, d) in lagoon.spans()) Cell.pos(c).let { stage.put("span", it.x, it.y, 0f, d.yaw(), 1f, make = Venice.span) }

@@ -880,7 +880,7 @@ class CoreTest {
             val s = Sim.of(Game.PORT, city.id, 5); val b = Bot(s); var n = 0
             while (s.state.day < 2 && s.state.phase != Phase.OVER) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
             val base = Shoreline(s.land.rivers, s.land.lakes); val dug = s.state.roads.map { Cell.ends(it).let { (a, b) -> listOf(Cell.pos(a), Cell.pos(b)) } }
-            val t0 = System.nanoTime(); val loops = base.contour(dug, 11.5f); worst = max(worst, System.nanoTime() - t0)
+            val t0 = System.nanoTime(); val loops = base.contour(dug, 11.5f).loops; worst = max(worst, System.nanoTime() - t0)
             fun wet(p: V2): Boolean { var odd = false; for (l in loops) for (i in l.indices) { val q = l[i]; val r = l[(i + 1) % l.size]; if ((q.y > p.y) != (r.y > p.y) && p.x < q.x + (r.x - q.x) * (p.y - q.y) / (r.y - q.y)) odd = !odd }; return odd }
             for (l in loops) for (i in l.indices) assertTrue(city.id, l[i].dist(l[(i + 1) % l.size]) < 7.2f)
             fun edge(p: V2) = s.land.lakes.minOfOrNull { l -> l.indices.minOf { distToSegment(p, l[it], l[(it + 1) % l.size]) } } ?: 99f
