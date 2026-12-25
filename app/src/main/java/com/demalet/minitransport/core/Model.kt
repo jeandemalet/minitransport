@@ -190,6 +190,8 @@ class GameState(
     val book: MutableList<Page> = mutableListOf(),
     /** Defi du jour : sa date, aaaammjj, et sa regle. */
     val daily: Int = 0, val twist: Twist? = null,
+    /** Partie expert : ce qui est trace ne se retire plus. */
+    val hard: Boolean = false,
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {

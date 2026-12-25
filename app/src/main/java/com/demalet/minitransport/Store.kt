@@ -23,13 +23,19 @@ class Store(context: Context) {
     /** Dernier jeu ouvert a l'accueil. Chacun a ses records et sa partie en cours. */
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
     private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_" }
-    fun best(city: String, g: Game) = p.getInt("best_${key(g)}$city", 0)
+    fun best(city: String, g: Game, hard: Boolean = false) = p.getInt("best_${if (hard) "expert_" else ""}${key(g)}$city", 0)
+    /** Mode expert : ouvert dans une ville par sa deuxieme etoile, et retenu ville par ville. */
+    fun expert(g: Game, city: String) = stars(g, city, best(city, g)) >= 2
+    fun hard(g: Game, city: String) = expert(g, city) && p.getBoolean("expert_${g.name}_$city", false)
+    fun hard(g: Game, city: String, on: Boolean) = p.edit().putBoolean("expert_${g.name}_$city", on).apply()
+    /** Le mode expert a deja ete annonce. */
+    var expertSeen: Boolean get() = p.getBoolean("expertSeen", false); set(v) = p.edit().putBoolean("expertSeen", v).apply()
     /** Defi d'un jour : son meilleur compte, ou -1 s'il n'a jamais ete joue. */
     fun best(day: Daily) = p.getInt("day_${day.id}", -1)
-    fun best(s: GameState) = if (s.daily > 0) best(Daily.of(s.daily)) else best(s.city, s.game)
+    fun best(s: GameState) = if (s.daily > 0) best(Daily.of(s.daily)) else best(s.city, s.game, s.hard)
     /** Jours de defi joues de suite, jusqu'a aujourd'hui ou hier. */
     fun streak(today: java.time.LocalDate): Int { var d = today; if (best(Daily(d)) < 0) d = d.minusDays(1); var n = 0; while (best(Daily(d)) >= 0) { n++; d = d.minusDays(1) }; return n }
-    fun record(s: GameState) { if (s.daily > 0) { if (s.delivered > best(s)) p.edit().putInt("day_${s.daily}", s.delivered).apply() } else if (!s.free && s.delivered > best(s.city, s.game)) p.edit().putInt("best_${key(s.game)}${s.city}", s.delivered).apply() }
+    fun record(s: GameState) { if (s.daily > 0) { if (s.delivered > best(s)) p.edit().putInt("day_${s.daily}", s.delivered).apply() } else if (!s.free && s.delivered > best(s)) p.edit().putInt("best_${if (s.hard) "expert_" else ""}${key(s.game)}${s.city}", s.delivered).apply() }
     /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux de l'eau et de l'electricite, retires en 6.1, comptent encore. */
     fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
@@ -46,12 +52,12 @@ class Store(context: Context) {
     private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
     private fun write(f: java.io.File, s: GameState) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(json.encodeToString(s)); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
     fun save(s: GameState) {
-        val f = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else "")
+        val f = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
         if (s.phase == Phase.OVER) f.delete() else write(f, s)
         if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
-    fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s)) write(if (s.daily > 0) challenge(s.daily, TOP) else file(s.game, s.city, TOP), s) }
+    fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s)) write(if (s.daily > 0) challenge(s.daily, TOP) else file(s.game, s.city, if (s.hard) HARD + TOP else TOP), s) }
     private fun challenge(day: Int, tag: String = "") = java.io.File(dir, "defi_$day$tag.json")
     fun load(d: Daily) = read(challenge(d.id))
     fun has(d: Daily) = challenge(d.id).exists()
@@ -66,10 +72,11 @@ class Store(context: Context) {
         ?.takeIf { !it.port && (!it.canal || PORTS.any { c -> c.id == it.city }) }
     private fun read(f: java.io.File) = if (f.exists()) read(runCatching { f.readText() }.getOrNull()) else null
     fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
-    fun load(g: Game, city: String) = read(file(g, city))
-    fun has(g: Game, city: String) = file(g, city).exists()
-    fun top(g: Game, city: String) = read(file(g, city, TOP))
-    fun hasTop(g: Game, city: String) = file(g, city, TOP).exists()
+    private fun tag(hard: Boolean) = if (hard) HARD else ""
+    fun load(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard)))
+    fun has(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard)).exists()
+    fun top(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard) + TOP))
+    fun hasTop(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard) + TOP).exists()
     /** Derniere ville jouee de ce jeu. */
     fun last(g: Game): String? = p.getString("last_${g.name}", null)
 
@@ -96,5 +103,5 @@ class Store(context: Context) {
         // Avant la 8.1, une seule partie par jeu, dans les reglages.
         for ((k, v) in p.all) if (v is String && (k.endsWith("game") || "free_" in k)) { if ("grid_" !in k) read(v)?.let(::save); p.edit().remove(k).apply() }
     }
-    private companion object { const val FREE = "_libre"; const val TOP = "_record" }
+    private companion object { const val FREE = "_libre"; const val HARD = "_expert"; const val TOP = "_record" }
 }

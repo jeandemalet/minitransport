@@ -63,7 +63,7 @@ class Sim(val state: GameState) {
         state.fleet.forEach { if (it.home == -2) it.home = if (it.line in TRAMS until AIR) it.line else -1; restorePath(it); spill(it) }
     }
 
-    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, canal: Boolean = false, daily: Int = 0, twist: Twist? = null) : this(GameState(cityId, seed, layout, free = free, road = road || canal, port = port, canal = canal, tours = canal, peaks = true, crests = true, pace = DAY, daily = daily, twist = twist)) {
+    constructor(cityId: String, seed: Long, layout: Long = seed, free: Boolean = false, road: Boolean = false, port: Boolean = false, canal: Boolean = false, daily: Int = 0, twist: Twist? = null, hard: Boolean = false) : this(GameState(cityId, seed, layout, free = free, road = road || canal, port = port, canal = canal, tours = canal, peaks = true, crests = true, pace = DAY, daily = daily, twist = twist, hard = hard)) {
         state.bridges = city.bridges
         if (road || canal) {
             state.roadStock = if (canal) CANALS_START else ROADS_START
@@ -286,6 +286,12 @@ class Sim(val state: GameState) {
         for (t in state.fleet) move(t, dt)
     }
 
+    // ---------------------------------------------------------------- partie expert
+    private var kept: Set<Int> = emptySet(); private var tied: Map<Int, Pair<List<Int>, Boolean>> = emptyMap()
+    /** Debut d'un geste : tout ce qui est deja trace devient definitif. Le geste en cours, lui, peut encore revenir sur ses pas. */
+    fun settle() { if (!state.hard) return; kept = HashSet(state.roads); tied = state.network.associate { it.id to (it.stops to it.loop) } }
+    private fun stuck(): Boolean { refuse(LASTING); return true }
+
     // ---------------------------------------------------------------- routes et voitures
     fun roadsFree() = state.roadStock - state.roads.size
     fun tunnelsFree() = state.tunnels - tunnelsUsed()
@@ -317,9 +323,11 @@ class Sim(val state: GameState) {
             if (state.shops.any { it.cell == c }) { refuse("Une seule entrée par bâtiment"); return false }
             gone += Cell.key(c, n)
         }
+        if (gone.any { it in kept }) { stuck(); return false }
         val third = net.around(a).filter { n -> n !in net.dead && Cell.next(n, a) && Cell.next(n, b) && !net.natural(n, a) && !net.natural(n, b) && net.has(n, b) && !net.fast(n, a) && !net.fast(n, b) && Cell.key(a, n) !in gone && Cell.key(b, n) !in gone }
         if (third.isNotEmpty()) {
             val n = third.singleOrNull()?.takeIf { a % 64 != b % 64 && a / 64 != b / 64 && net.around(it).size == 2 } ?: return true
+            if (Cell.key(a, n) in kept || Cell.key(n, b) in kept) return true
             gone += Cell.key(a, n); gone += Cell.key(n, b)
         }
         if (roadsFree() + gone.size <= 0) { refuse("Plus de route en réserve"); return false }
@@ -349,7 +357,7 @@ class Sim(val state: GameState) {
     fun undoRoad(a: Int, b: Int) { dropRoad(a, b); if (!net.has(a, b)) swaps.remove(Cell.key(a, b))?.let(::restore) }
     fun dropRoad(a: Int, b: Int) {
         if (!net.has(a, b)) return
-        if (net.natural(a, b)) return
+        if (net.natural(a, b) || Cell.key(a, b) in kept && stuck()) return
         val before = bridgesUsed(); val dug = net.tunnels
         net.drop(a, b)
         // Couper un pont en deux en demanderait un de plus.
@@ -418,7 +426,7 @@ class Sim(val state: GameState) {
     }
     /** Une bretelle se pose sur la terre ferme, contre une route ou seule en attendant la sienne. Un canal couvert s'ouvre aussi droit sur l'eau. */
     fun ramp(c: Int) = c !in blocked && Cell.pos(c).let { (net.open(c) || !land.water(it, 8f)) && !land.hill(it, 8f) && it.x in 40f..WORLD_W - 40f && it.y in 40f..WORLD_H - 40f }
-    fun dropHighway(k: Int) = net.dropFast(k)
+    fun dropHighway(k: Int) { if (!state.hard || !stuck()) net.dropFast(k) }
     fun lightsFree() = state.lightStock - state.lights.size
     fun addLight(c: Int): Boolean {
         if (c in state.lights || c in state.rounds) return false
@@ -1135,6 +1143,7 @@ class Sim(val state: GameState) {
     }
     /** Redessine un troncon sous le doigt ; les rames qui y roulent suivent. */
     fun reshape(l: Line, seg: Int, p: V2): Boolean {
+        if (l.id in tied && stuck()) return false
         val (k, _) = wish(l, seg, p) ?: return false
         val a = l.stops[seg]; val b = l.stops[(seg + 1) % l.stops.size]; val key = pair(a, b); val old = state.bends[key]; val before = bridgesUsed(); val holes = tunnelsUsed()
         state.bends[key] = k; rebuild()
@@ -1399,19 +1408,21 @@ class Sim(val state: GameState) {
     }
 
     fun remove(l: Line, s: Int) {
-        if (s !in l.stops) return
+        if (s !in l.stops || tied[l.id]?.first?.contains(s) == true && stuck()) return
         if (l.stops.size <= 2) { close(l); return }
         if (edit(l, l.stops - s, l.loop)) events += Event.Unlinked
     }
 
     /** Rouvre une boucle, sans rien retirer. */
-    fun loosen(l: Line) { if (l.loop && edit(l, l.stops, false)) events += Event.Unlinked }
+    fun loosen(l: Line) { if (l.loop && !(tied[l.id]?.second == true && stuck()) && edit(l, l.stops, false)) events += Event.Unlinked }
 
-    fun close(l: Line) {
+    fun close(l: Line): Boolean {
+        if (l.id in tied && stuck()) return false
         state.network -= l
         state.fleet.filter { it.line == l.id }.forEach { stow(it) }
         rebuild(); prune()
         events += Event.Unlinked
+        return true
     }
 
     /** Pose une rame sur sa ligne, la ou on l'a lachee : elle repart de ce point, ses voyageurs a bord. */
@@ -1551,7 +1562,8 @@ class Sim(val state: GameState) {
         const val CALLS = .1f
         const val HOUSE_ROOM = 6
         const val MAX_STATIONS = 30
-        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false, daily: Int = 0, twist: Twist? = null) = Sim(city, seed, layout, free, game == Game.ROAD, canal = game == Game.PORT, daily = daily, twist = twist)
+        const val LASTING = "Mode expert : ce qui est tracé reste"
+        fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false, daily: Int = 0, twist: Twist? = null, hard: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, canal = game == Game.PORT, daily = daily, twist = twist, hard = hard)
         const val ACCEL = 110f
         const val CAR_GAP = 41f
         const val BULLET_STOPS = 4

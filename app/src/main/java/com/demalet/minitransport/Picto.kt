@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -184,6 +184,9 @@ object Picto {
             Sign.SUN -> { dot(0f, 0f, 4.6f); for (i in 0..7) { val a = i * PI.toFloat() / 4; c.drawLine(cos(a) * 7.8f, sin(a) * 7.8f, cos(a) * 10.2f, sin(a) * 10.2f, line) } }
             Sign.MOON -> { p.addArc(-9f, -9f, 9f, 9f, 40f, 250f); p.arcTo(-4.6f, -11.4f, 10.6f, 3.8f, 230f, -160f, false); p.close() }
             Sign.LOCK -> { box(-7f, -1f, 7f, 9.6f, 2.2f); dot(0f, 4.2f, 1.7f); c.drawArc(-4.4f, -9f, 4.4f, 1f, 180f, 180f, false, line); c.drawLine(-4.4f, -4f, -4.4f, -1f, line); c.drawLine(4.4f, -4f, 4.4f, -1f, line) }
+            // Flamme : une langue haute, une petite a cote, et le coeur evide.
+            Sign.FLAME -> { p.moveTo(1.2f, -12f); p.cubicTo(2.2f, -7.2f, 9f, -3.6f, 9f, 3.4f); p.cubicTo(9f, 8.4f, 5f, 11.6f, 0f, 11.6f); p.cubicTo(-5f, 11.6f, -9f, 8.4f, -9f, 3.4f); p.cubicTo(-9f, -.2f, -7.4f, -3f, -5.2f, -5f); p.cubicTo(-5f, -2.8f, -4f, -1.4f, -2.6f, -.6f); p.cubicTo(-3f, -5f, -1.6f, -9.4f, 1.2f, -12f); p.close()
+                p.moveTo(.4f, 2f); p.cubicTo(1.2f, 4f, 3.8f, 4.8f, 3.8f, 7f); p.cubicTo(3.8f, 8.8f, 2.2f, 9.8f, 0f, 9.8f); p.cubicTo(-2.2f, 9.8f, -3.8f, 8.8f, -3.8f, 7f); p.cubicTo(-3.8f, 5f, -.6f, 4.2f, .4f, 2f); p.close() }
             Sign.CROWN -> { poly(-10f, 8f, -11f, -5f, -5f, 0f, 0f, -9f, 5f, 0f, 11f, -5f, 10f, 8f) }
             Sign.STAR -> { for (i in 0 until 10) { val a = -PI.toFloat() / 2 + i * PI.toFloat() / 5; val r = if (i % 2 == 0) 10f else 4.4f; if (i == 0) p.moveTo(cos(a) * r, sin(a) * r) else p.lineTo(cos(a) * r, sin(a) * r) }; p.close() }
             // Calendrier : deux anneaux, un bandeau, et le jour marque d'une etoile.

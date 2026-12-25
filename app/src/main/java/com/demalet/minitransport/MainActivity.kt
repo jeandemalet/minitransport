@@ -69,6 +69,8 @@ internal var still = false
 /** Papier : jamais de blanc pur. */
 private val Cream = Color(0xFFF8F4EA)
 private val Dark = Color(0xFF2B2B30)
+/** Braise du mode expert. */
+private val EMBER = Color(0xFF8C2F24)
 private val Ink get() = if (dark) Color(0xFFF8F4EA) else Color(0xFF2B2B30)
 private val Paper get() = if (dark) Color(0xFF23262D) else Color(0xFFF3EFE5)
 private val Accent get() = if (dark) Color(0xFF7BA6B6) else Color(0xFF2F5D8A)
@@ -372,9 +374,11 @@ class MainActivity : ComponentActivity() {
         val allowed = remember { store.opened(game) }
         val open = total >= c.unlock && allowed
         val lack = maxOf(c.unlock, if (allowed) 0 else game.need) - total
-        val best = store.best(c.id, game)
-        val mine = remember { store.has(game, c.id) }; val top = remember { store.hasTop(game, c.id) }
-        val col = hue((i + 3 * game.ordinal) % TRAMS)
+        // Mode expert, ouvert par la deuxieme etoile : la flamme bascule la ville, avec son record et sa partie a lui.
+        val expert = remember { store.expert(game, c.id) }; var hard by remember { mutableStateOf(store.hard(game, c.id)) }
+        val best = store.best(c.id, game, hard)
+        val mine = remember(hard) { store.has(game, c.id, hard) }; val top = remember(hard) { store.hasTop(game, c.id, hard) }
+        val col by androidx.compose.animation.animateColorAsState(if (hard) EMBER else hue((i + 3 * game.ordinal) % TRAMS), tween(260), label = "")
         val y = high * level(i, upright)
         val big = if (upright) 120.dp else 92.dp; val small = if (upright) 72.dp else 62.dp; val swap = if (upright) 58.dp else 46.dp
         // La vitrine se construit hors du fil d'affichage, puis apparait : le glissement d'une ville a l'autre reste fluide.
@@ -440,9 +444,10 @@ class MainActivity : ComponentActivity() {
             Arrangement.Bottom, if (side == 0) Alignment.Start else if (side == 1) Alignment.End else Alignment.CenterHorizontally) {
             Text(c.name, fontSize = (if (!upright) 44 else if (c.name.length > 14) 38 else if (c.name.length > 10) 46 else 52).sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
             // Toucher le record rejoue la partie qui l'a fait.
-            Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
-                else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink) }
+                else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
+                    if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) } }
             }
         }
         val plain = if (night) Paper else Cream
@@ -451,8 +456,8 @@ class MainActivity : ComponentActivity() {
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
                 Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
-                Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id) ?: Sim.of(game, c.id, seed).state) }
-                if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed).state) } else Spacer(Modifier.width(small))
+                Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) }
+                if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) } else Spacer(Modifier.width(small))
             }
         }
         Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp)) {
@@ -491,7 +496,11 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(sign(t.gift, t.game == Game.PORT), 34.dp, hue(2)); Text(t.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text(t.boon, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
         }
-        Spacer(Modifier.height(if (game.sim?.state?.twist == null) 36.dp else 20.dp))
+        if (game.sim?.state?.hard == true) {
+            Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(Sign.FLAME, 34.dp, hue(2)); Text("Expert", fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
+            Text("Ce qui est tracé ne se retire plus", Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
+        }
+        Spacer(Modifier.height(if (game.sim?.state?.let { it.twist != null || it.hard } != true) 36.dp else 20.dp))
         Rail(Cream, Dark, 128.dp) {
             Stop(Sign.HOME, "Villes", tint = hue(1), note = 57) { save(); show(Panel.HOME) }
             Stop(Sign.PLAY, "Continuer", 124.dp, tint = hue(1), note = 69) { show(Panel.NONE) }
@@ -693,10 +702,14 @@ class MainActivity : ComponentActivity() {
             // Les etoiles gagnees tombent une a une pendant que le compte monte.
             if (!s.state.free) Row(Modifier.padding(horizontal = 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
-                Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } } }
+                Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
+                if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) } }
             // Un jeu vient de s'ouvrir : il s'annonce.
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
-            if (fresh != null) Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(face(fresh), 48.dp, hue(2)); Text(when (fresh) { Game.ROAD -> "Routes"; else -> "Canaux" }, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
+            // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.
+            val expert = remember { (fresh == null && !s.state.free && !s.state.hard && s.state.daily == 0 && !store.expertSeen && store.expert(s.state.game, s.state.city)).also { if (it) store.expertSeen = true } }
+            @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
+            if (fresh != null) band(face(fresh), if (fresh == Game.ROAD) "Routes" else "Canaux") else if (expert) band(Sign.FLAME, "Expert")
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
                 Spacer(Modifier.weight(1f))
@@ -713,8 +726,8 @@ class MainActivity : ComponentActivity() {
                     return@Rail
                 }
                 Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { show(Panel.HOME) }
-                Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L).state) }
-                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.seed, s.state.layout).state) }
+                Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, hard = s.state.hard).state) }
+                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.seed, s.state.layout, hard = s.state.hard).state) }
             }
         }
     }

@@ -98,14 +98,17 @@ class WildTest {
     }
 
     private fun run(game: Game, city: String, seed: Long, days: Int, bad: MutableMap<String, String>, acts: AtomicInteger) {
-        var s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L); val r = Random(seed * 31 + city.hashCode()); if (r.nextInt(2) == 0) Twist.entries.filter { it.game == game }.let { s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L, daily = 20261225, twist = it[r.nextInt(it.size)]) }; val last = ArrayDeque<String>(); var n = 0
+        var s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L); val r = Random(seed * 31 + city.hashCode()); if (r.nextInt(2) == 0) Twist.entries.filter { it.game == game }.let { s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L, daily = 20261225, twist = it[r.nextInt(it.size)]) } else if (r.nextInt(2) == 0) s = Sim.of(game, city, seed * 982_451_653L % 1_000_000_007L, hard = true); val last = ArrayDeque<String>(); var n = 0
         fun fail(w: String) { bad.putIfAbsent("${game.name} $w".replace(Regex("[0-9]+"), "#"), "$city $seed pas $n : $w | ${last.takeLast(5)}") }
         try {
             if (r.nextInt(3) == 0) s.state.run { lines = 6; trams = 12; wagons = 20; bridges = 40; tunnels = 40; hubs = 5; airports = 4; planes = 3; ports = 3; metros = 2; if (game == Game.ROAD || game == Game.PORT) { roadStock = 300; highwayStock = 5; roundStock = 5; lightStock = 5 }; if (game == Game.PORT) { pierStock = 6; vapoStock = 4 } }
             while (s.state.day < days && n < days * 4000) {
                 n++
                 if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts.random(r))
-                if (r.nextInt(12) == 0) { val had = s.state.delivered; last += if (game == Game.RAIL) rail(s, r) else town(s, r); if (last.size > 8) last.removeFirst(); acts.incrementAndGet(); if (s.state.delivered != had) fail("un geste livre du monde") }
+                if (r.nextInt(12) == 0) { val had = s.state.delivered; s.settle(); val firm = if (s.state.hard) Triple(s.state.roads.toSet(), s.state.highways.toSet(), s.state.network.map { Triple(it.id, it.stops.toSet(), it.loop) }) else null; last += if (game == Game.RAIL) rail(s, r) else town(s, r); if (last.size > 8) last.removeFirst(); acts.incrementAndGet(); if (s.state.delivered != had) fail("un geste livre du monde")
+                    // Partie expert : aucun geste ne retire ce qui etait trace avant lui.
+                    if (firm != null) { if (!s.state.roads.containsAll(firm.first)) fail("expert : rue retiree"); if (!s.state.highways.containsAll(firm.second)) fail("expert : autoroute retiree")
+                        for ((id, stops, loop) in firm.third) if (id != SEA && !flies(id)) { val l = s.line(id); if (l == null || !l.stops.containsAll(stops) || loop && !l.loop) fail("expert : ligne defaite") } } }
                 // La ville tient : c'est l'usure qu'on cherche, pas la defaite.
                 s.state.stations.forEach { it.overload = 0f }; s.state.shops.forEach { it.overload = 0f }; s.state.houses.forEach { it.overload = 0f }
                 s.step(dt); s.events.clear()

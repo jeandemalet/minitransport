@@ -285,6 +285,40 @@ class GestureTest {
     }
     private fun three(vararg more: Station) = Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 560f, 340f, 0f), Station(901, Place.CARRE, 860f, 340f, 0f), Station(902, Place.TRIANGLE, 860f, 600f, 0f)) + more; state.bridges = 99; state.nextStation = 1e9f }
 
+    /** Partie expert : le geste en cours revient sur ses pas, jamais sur les precedents ; ni poignee, ni troncon, ni pastille, ni gomme. */
+    @Test fun lasting() = scene { act ->
+        ui(act) { a -> a.game.start(Sim("bordeaux", 5, hard = true).apply { val o = three().state; state.stations.clear(); state.stations += o.stations; state.bridges = 99; state.nextStation = 1e9f }) }
+        Thread.sleep(5000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            fun at(id: Int) = at(s.station(id).pos)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(900), at(901), at(902), at(901)))
+            val l = s.state.network.single(); assertEquals("le geste revient sur ses pas", listOf(900, 901), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, true)!!), at(901), at(V2(760f, 420f)))); assertEquals("la poignee ne decroche pas", listOf(900, 901), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(s.handle(l, true)!!), at(902))); assertEquals("elle prolonge", listOf(900, 901, 902), l.stops)
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(901)), BUTTON_STYLUS_PRIMARY); assertEquals("la gomme non plus", listOf(900, 901, 902), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(710f, 340f)), at(V2(710f, 470f)))); assertTrue("trace garde", s.state.bends.isEmpty())
+            stroke(v, TOOL_TYPE_FINGER, listOf(dot(v, l.id))); stroke(v, TOOL_TYPE_FINGER, listOf(dot(v, l.id).let { (x, y) -> x to y - 47 * v.resources.displayMetrics.density }))
+            assertEquals("la pastille non plus", listOf(900, 901, 902), s.state.network.single().stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(710f, 340f)), at(V2(710f, 470f))))
+        }
+        Thread.sleep(900)
+        ui(act) { a -> val shot = android.graphics.Bitmap.createBitmap(a.game.width, a.game.height, android.graphics.Bitmap.Config.ARGB_8888); a.game.draw(android.graphics.Canvas(shot))
+            java.io.File(a.filesDir, "over.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        var h = 0; var b = 0
+        ui(act) { a -> val s = Sim("bordeaux", 5, road = true, hard = true); s.state.nextHouse = 1e9f; s.state.roadStock = 60; s.state.bridges = 9; s.state.highwayStock = 1
+            h = s.state.houses[0].cell; b = s.state.shops.first { it.color == s.state.houses[0].color }.cell; a.game.start(s) }
+        Thread.sleep(3500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
+            s.settle(); assertTrue("relie", s.link(h, b, .5f)); val was = s.state.roads.toSet()
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(h), at(b)), BUTTON_STYLUS_PRIMARY); assertEquals("la gomme laisse la rue", was, s.state.roads.toSet())
+            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.ROUTE))); stroke(v, TOOL_TYPE_FINGER, listOf(at(h), at(b))); assertTrue("l'outil ne gomme pas", s.state.roads.containsAll(was))
+        }
+    }
+
     /** Villes d'eau : creuser d'un lieu a une porte, prolonger jusqu'a l'eau, inverser d'un toucher, poser ponton et vaporetto, tout reprendre. */
     @Test fun canals() = scene { act ->
         ui(act) { a -> a.game.start(Sim.of(Game.PORT, "v_venise", 5).apply { state.nextHouse = 1e9f; state.roadStock = 90; state.pierStock = 2; state.vapoStock = 1 }) }

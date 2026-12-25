@@ -250,6 +250,20 @@ class CoreTest {
         assertTrue(problems.toString(), problems.isEmpty())
     }
 
+    /** Partie expert : un geste peut revenir sur lui-meme, jamais sur les precedents ; et la partie se relit comme telle. */
+    @Test fun lasting() {
+        val s = Sim.of(Game.RAIL, "londres", 5, hard = true); val (a, b, c) = s.state.stations.map { it.id }
+        s.settle(); val l = s.open(a, b)!!; s.extend(l, true, c); s.remove(l, c); assertEquals(listOf(a, b), l.stops)
+        s.extend(l, true, c); s.extend(l, true, a); assertTrue(l.loop); s.loosen(l); assertFalse(l.loop); s.extend(l, true, a); assertTrue(l.loop)
+        s.settle(); s.loosen(l); s.remove(l, b); assertFalse(s.close(l)); assertTrue(l.loop && l.stops.size == 3 && s.line(l.id) === l)
+        assertTrue(s.events.any { it is Event.Refused && it.why == Sim.LASTING })
+        val r = Sim.of(Game.ROAD, cities(Game.ROAD)[0].id, 5, hard = true); val h = r.state.houses[0]; val x = r.state.shops.first { it.color == h.color }
+        r.settle(); assertTrue(r.link(h.cell, x.cell, .5f)); val k = r.state.roads.toList(); assertTrue(k.isNotEmpty())
+        Cell.ends(k.last()).let { (p, q) -> r.dropRoad(p, q); assertFalse(k.last() in r.state.roads); assertTrue(r.addRoad(p, q)) }
+        r.settle(); for (e in r.state.roads.toList()) Cell.ends(e).let { (p, q) -> r.dropRoad(p, q) }; assertEquals(k.toSet(), r.state.roads.toSet())
+        assertTrue(Json.decodeFromString<GameState>(Json.encodeToString(r.state)).hard)
+    }
+
     /** Defi du jour : la date donne tout, chaque regle revient, et chacune fait une partie qui dure sans s'eterniser. */
     @Test fun dailies() {
         val from = java.time.LocalDate.of(2026, 12, 25); val year = List(400) { Daily(from.plusDays(it.toLong())) }
