@@ -56,6 +56,9 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 - Dix-neuf villes et dix-neuf villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
 - Trois étoiles par ville et par jeu (`goals`).
+- Monument de chaque ville (`stage/Landmarks`) : modèle en 3D, dont `Shade` tire la silhouette posée sous le réseau en plan, à l'accueil et sur l'affiche. La troisième étoile la dore (`GameView.drawSight`).
+- Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).
+- Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
