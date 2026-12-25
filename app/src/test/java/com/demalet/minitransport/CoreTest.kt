@@ -150,6 +150,16 @@ class CoreTest {
         return s
     }
 
+    /** Chaque defaite s'explique en une phrase courte, et jamais toujours la meme. */
+    @Test fun everyLossIsExplained() {
+        for (g in Game.entries) {
+            val all = cities(g).flatMap { c -> (1L..4L).map { c.id to it } }.parallelStream().map { (c, k) -> play(c, k, k > 1, 60, game = g).let { s -> if (s.state.phase == Phase.OVER) Triple(c, k, s.verdict()) else null } }.toList().filterNotNull()
+            assertTrue("${g.name} : ${all.size} defaites", all.size > 40); for ((c, k, v) in all) { assertNotNull("${g.name} $c $k", v); assertTrue(v!!.text, v.text.length in 12..100) }
+            val kinds = all.groupingBy { it.third!!.text.replace(Regex("[0-9]+"), "#").replace(Regex("un [a-zé-]+ (qu|:)"), "un X $1") }.eachCount().entries.sortedByDescending { it.value }
+            for ((t, n) in kinds) println("VERDICT ${g.name} $n $t"); assertTrue(g.name, kinds.size >= 3)
+        }
+    }
+
     /** Une grande gare arrive d'elle-meme le deuxieme soir, dans toutes les villes, puis d'autres. */
     @Test fun hubsAreGiven() {
         for (c in CITIES) {

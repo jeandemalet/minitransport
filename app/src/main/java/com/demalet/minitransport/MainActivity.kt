@@ -756,7 +756,13 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
                 if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) } } }
             // Telephone couche : etoiles et compte sur une meme ligne, pour que les arrets du bas restent entiers.
-            if (wide) Row(verticalAlignment = Alignment.CenterVertically) { medals(); count() } else { count(); medals() }
+            // Ce qui a manque, en une phrase : de quoi mieux faire a la suivante.
+            val verdict = remember { s.verdict() }
+            @Composable fun why(m: Modifier) { if (verdict != null) Row(m.enter(entrance(1.1f), .9f), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(if (verdict.line >= 0) Color(LINE_COLORS[verdict.line]) else Dark, CircleShape).then(if (verdict.line >= 0) Modifier.border(3.dp, Cream, CircleShape) else Modifier), Alignment.Center) { Icon(sign(verdict.gift, s.state.canal), 28.dp, Cream) }
+                Text(verdict.text, Modifier.weight(1f), fontSize = 18.sp, lineHeight = 23.sp, color = Cream) } }
+            if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { if (verdict != null) why(Modifier.weight(1f).padding(start = 28.dp, end = 12.dp)) else Spacer(Modifier.weight(1f)); medals(); count() }
+            else { count(); medals(); why(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 16.dp)) }
             // Un jeu vient de s'ouvrir : il s'annonce.
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
             // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.

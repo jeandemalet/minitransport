@@ -40,12 +40,14 @@ class Shoreline(rivers: List<River>, lakes: List<List<V2>>) {
         fun wild(p: V2) = read(base, p)
         /** Distance au bord creuse ; tres loin la ou l'eau est d'origine. */
         fun dug(p: V2): Float { val v = at(p); return if (wild(p) - v > .5f) v else FAR }
+        /** Au ras de la grille, le contour se ferme en travers de l'eau : ce n'est pas une rive. */
+        private fun rim(p: V2) = p.x < LEFT + 2 * STEP || p.y < TOP + 2 * STEP || p.x > LEFT + (W - 3) * STEP || p.y > TOP + (H - 3) * STEP
         /** Quai : son trace, et s'il fait tout le tour d'une ile ; un ilot n'est que pierre, et son trace en est le bord. */
         class Quay(val pts: List<V2>, val ring: Boolean, val islet: Boolean)
         /** Quais : le bord creuse, lisse, repousse de off vers la terre. bare : la ou rien ne se pose. */
         fun quays(off: Float, bare: (V2) -> Boolean): List<Quay> {
             val out = ArrayList<Quay>()
-            for (l in loops) { val ok = l.map { wild(it) > 2.5f && !bare(it) }; val whole = ok.all { it }; val from = if (whole) 0 else ok.indexOfFirst { !it }; var run = ArrayList<V2>()
+            for (l in loops) { val ok = l.map { wild(it) > 2.5f && !rim(it) && !bare(it) }; val whole = ok.all { it }; val from = if (whole) 0 else ok.indexOfFirst { !it }; var run = ArrayList<V2>()
                 fun end() { if (run.size > 2) { val r = if (whole) run + run[0] else run; val t = Track(r); val p = soft(t.samples(4f), whole); if (whole && abs(area(p)) < 5000f) out += Quay(p.dropLast(1), true, true) else if (t.length > 9f) out += Quay(push(p, off, whole), whole, false) }; run = ArrayList() }
                 for (i in l.indices) { val k = (from + i) % l.size; if (ok[k]) run += l[k] else end() }; end() }
             return out
