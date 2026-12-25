@@ -584,6 +584,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                     val l = t.length; val o = GameView.SEAM - .5f + i * MELT / 6f; val p = (0..2).map { t.at((o + it * 2.8f).let { m -> if (e == 0) m else l - m }) }.let { if (e == 0) it else it.reversed() }; val m0 = if (e == 0) o else l - o - 5.6f
                     ribbon(p, 25f + i * .5f, 4f, Kit.tone(1f), Kit.tone(.8f), ends = false) { 2.1f + rise(m0 + it, l, tier) * z + .2f + i * .05f } }
         }
+        for (e in g.lost) { val z = e.left(g.clock); if (z > .02f) fix("lost${e.key}", listOf((z * 40).toInt(), e.t.pts, e.tier, v), LINE_COLORS[2], .6f, make = highway(s, e.t, z, e.tier)) }
         for (c in q.rounds) Cell.pos(c).let { stage.put("island", it.x, it.y, .4f + slopes(it), 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), 0xFF7FA06B.toInt(), make = Kit.island) }
         for (c in q.lights) {
             val p = Cell.pos(c); val z = g.spring((g.clock - (g.roundAt[-c] ?: -9f)) / .4f)

@@ -18,7 +18,8 @@ import kotlin.math.sqrt
  * aucun raccord ne se voit. Une rue neuve se deroule depuis la rue d'ou elle part, puis ses angles s'arrondissent.
  */
 class Pavement(private val g: GameView) {
-    private class Step(val t0: Float, val from: Int)
+    /** Depart, bout d'ou la rue pousse, duree de la pousse. */
+    private class Step(val t0: Float, val from: Int, val d: Float = .15f)
     private val born = HashMap<Int, Step>(); private val gone = HashMap<Int, Step>()
     private var seen = -1; private var key = -1L; private var last = 0f
     private val lines = Path(); private val drives = Path(); private val inner = Path(); private val outer = Path(); private val marks = Path()
@@ -36,16 +37,16 @@ class Pavement(private val g: GameView) {
         seen = s.net.version; val now = s.state.roads; val set = now.toHashSet(); val fresh = g.clock - g.opened < .1f
         for (k in born.keys.filter { it !in set }) { val b = born.remove(k)!!; if (!fresh) gone[k] = Step(g.clock, b.from) }
         val add = now.filter { it !in born }; val used = HashSet<Int>(); for (k in born.keys) Cell.ends(k).toList().forEach(used::add)
-        // Plusieurs troncons d'un coup : ils se deroulent l'un apres l'autre.
-        val gap = if (add.size > 1) min(.035f, .5f / add.size) else 0f
-        for ((i, k) in add.withIndex()) { val (a, b) = Cell.ends(k); val from = if (b in used && a !in used) b else a; used += a; used += b; gone.remove(k)
-            born[k] = Step(if (fresh) -9f else g.clock + i * gap, from) }
+        // Les troncons se deroulent l'un apres l'autre, d'autant plus vite que le doigt a pris de l'avance.
+        val tip = HashMap<Int, Step>(); for ((k, e) in born) if (g.clock - e.t0 < e.d) Cell.ends(k).let { (a, b) -> tip[if (e.from == a) b else a] = e }
+        for (k in add) { val (a, b) = Cell.ends(k); val from = if (b in used && a !in used) b else a; used += a; used += b; gone.remove(k)
+            val t0 = max(g.clock, tip[from]?.let { it.t0 + .6f * it.d } ?: 0f); val e = Step(if (fresh) -9f else t0, from, (.15f - .3f * (t0 - g.clock)).coerceIn(.05f, .15f)); born[k] = e; tip[if (from == a) b else a] = e }
     }
 
     private fun build(s: Sim) {
         val edges = ArrayList<Streets.Edge>(); val t = g.clock
         for (k in s.state.roads) { val (a, b) = Cell.ends(k); val e = born[k] ?: continue; if (t < e.t0) continue
-            edges += Streets.Edge(a, b, g.ease(-.02f, .15f, t - e.t0), g.ease(.13f, .4f, t - e.t0), e.from) }
+            edges += Streets.Edge(a, b, g.ease(-.02f, e.d, t - e.t0), g.ease(e.d - .02f, e.d + .25f, t - e.t0), e.from) }
         for ((k, e) in gone) { val (a, b) = Cell.ends(k); val x = 1f - g.ease(.08f, .24f, t - e.t0); if (x > .01f) edges += Streets.Edge(a, b, x, 1f - g.ease(0f, .1f, t - e.t0), e.from) }
         for (k in s.state.highways) { val (a, b) = Cell.ends(k); edges += Streets.Edge(a, b, fast = true) }
         val w = Streets(edges, s.net.homes, s.state.shops.associate { it.cell to it.way }, s.net::lead)
