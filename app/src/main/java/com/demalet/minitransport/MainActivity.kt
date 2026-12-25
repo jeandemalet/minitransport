@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(look) { splashScreen.setSplashScreenTheme(when (look) { 1 -> R.style.Theme_Mini_Sun; 2 -> R.style.Theme_Mini_Moon; else -> R.style.Theme_Mini }) }
             MaterialTheme(colorScheme = if (night) darkColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)
                 else lightColorScheme(primary = Accent, surface = Paper, background = Paper, onSurface = Ink, onBackground = Ink)) {
-                ProvideTextStyle(TextStyle(fontFamily = Lexend, color = Ink, fontSize = 15.sp)) {
+                ProvideTextStyle(TextStyle(fontFamily = Lexend, color = Ink, fontSize = 15.sp, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)) {
                     Box(Modifier.fillMaxSize().background(Paper)) {
                         AndroidView({ floor3 }, Modifier.fillMaxSize())
                         AndroidView({ game }, Modifier.fillMaxSize())
@@ -737,12 +737,14 @@ class MainActivity : ComponentActivity() {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }
             LaunchedEffect(Unit) { n.animateTo(s.state.delivered.toFloat(), tween(1300, easing = FastOutSlowInEasing)) }
-            Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
+            @Composable fun count() = Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
             // Les etoiles gagnees tombent une a une pendant que le compte monte.
-            if (!s.state.free) Row(Modifier.padding(horizontal = 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
+            @Composable fun medals() { if (!s.state.free) Row(Modifier.padding(horizontal = if (wide) 4.dp else 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
-                if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) } }
+                if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) } } }
+            // Telephone couche : etoiles et compte sur une meme ligne, pour que les arrets du bas restent entiers.
+            if (wide) Row(verticalAlignment = Alignment.CenterVertically) { medals(); count() } else { count(); medals() }
             // Un jeu vient de s'ouvrir : il s'annonce.
             val fresh = remember { Game.entries.filter { it.need > 0 && store.total() >= it.need && store.seen < it.ordinal }.lastOrNull()?.also { store.seen = it.ordinal } }
             // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.

@@ -674,7 +674,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         for (h in s.state.houses) drawHouse(c, h)
         drawHighways(c, s)
         // La maison au bout d'une bretelle reste visible.
-        for (h in s.state.houses) if (s.state.highways.any { k -> Cell.ends(k).toList().contains(h.cell) }) drawHouse(c, h)
+        for (h in s.state.houses) if (s.net.landing(h.cell)) drawHouse(c, h)
         for (k in s.state.cars) if (up(k)) drawAuto(c, s, k)
         drawRings(c)
         drawPins(c, s)

@@ -71,6 +71,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private class Tree(val far: FloatArray, val up: IntArray)
     private val trees = HashMap<Int, Tree>()
     private val rank = IntArray(CELLS)
+    /** Autoroutes du trace en cours, dans un simple tableau : la question est posee des milliers de fois par image. */
+    private var skies = IntArray(0)
     /** Carreaux relies. Declare avant init, qui le remplit des la reprise d'une partie. */
     var nodes: Set<Int> = emptySet(); private set
     private var linked = IntArray(0)
@@ -108,7 +110,9 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun meets(c: Int) = c in many.indices && many[c]
     /** Un rond-point laisse entrer plusieurs voitures a la fois. */
     fun crossing(c: Int) = meets(c) && c !in rounds && c !in lights
-    fun fast(a: Int, b: Int) = highways.isNotEmpty() && Cell.key(a, b) in highways
+    fun fast(a: Int, b: Int): Boolean { val l = skies; if (l.isEmpty()) return false; val k = Cell.key(a, b); for (x in l) if (x == k) return true; return false }
+    /** Une autoroute se pose sur ce carreau. */
+    fun landing(c: Int): Boolean { for (x in skies) if (x / 4096 == c || x % 4096 == c) return true; return false }
     fun addFast(a: Int, b: Int) { highways += Cell.key(a, b); refresh() }
     fun dropFast(k: Int) { highways.remove(k); refresh() }
     /** Rues qui partent de ce carreau, autoroutes a part ; s'il n'y en a pas, les autres autoroutes qui s'y posent. */
@@ -156,7 +160,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Change a chaque modification du trace. */
     var version = 0; private set
     private fun refresh() {
-        version++
+        version++; skies = highways.toIntArray()
         near.fill(null); trees.clear(); turns.clear(); flights.clear()
         val all = HashSet<Int>()
         fun tie(a: Int, b: Int) { (near[a] ?: ArrayList<Int>(4).also { near[a] = it; all += a }) += b }
