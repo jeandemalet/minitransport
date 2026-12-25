@@ -180,7 +180,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         drawn++
         val now = System.nanoTime()
-        val dt = if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
+        val dt = if (tempo > 0f) tempo else if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
         lastNs = now
         clock += dt; frame = dt
         val s = sim ?: return
@@ -221,10 +221,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Affiche de la partie : la ville y repousse en accelere. */
     internal var poster: Poster? = null
+    /** Pas fixe d'une image, en secondes, quand on tourne un film ; 0 : le temps qui passe. */
+    internal var tempo = 0f
     private fun film(c: Canvas, s: Sim, p: Poster, dt: Float) {
         p.advance(dt)
         for (e in s.events) if (e is Event.NewStation) { births[e.id] = clock; s.state.stations.firstOrNull { it.id == e.id }?.let { rings += Ring(it.pos, clock + .05f, 0, 60f) } }
-        s.events.clear(); p.calm(s)
+        p.onEvent?.let { s.events.forEach(it) }; s.events.clear(); p.calm(s)
         if (clock - opened > .1f) { for (h in s.state.houses) births.getOrPut(h.id) { clock }; for (b in s.state.shops) births.getOrPut(b.id) { clock } }
         else { for (h in s.state.houses) births[h.id] = -9f; for (b in s.state.shops) births[b.id] = -9f }
         p.frame(cam, width.toFloat(), height.toFloat()); settle(s); drawWorld(c, s); p.draw(c, width.toFloat(), height.toFloat(), ink, ground)

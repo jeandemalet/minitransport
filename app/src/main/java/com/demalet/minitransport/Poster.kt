@@ -25,6 +25,20 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
     /** Appele a chaque jour franchi : son rang, et vrai au dernier. */
     var onDay: (Int, Boolean) -> Unit = { _, _ -> }
     val done get() = replay.done && t > long + 1.6f
+    /** Part du rejeu deja vue, de 0 a 1. */
+    val gone get() = (t / (long + 1.6f)).coerceIn(0f, 1f)
+    /** Ce que vit la ville pendant qu'elle repousse. */
+    var onEvent: ((Event) -> Unit)? = null
+    /** Chaque jour monte d'un degre ; le dernier pose l'accord. */
+    fun chime(synth: Synth, d: Int, last: Boolean) {
+        if (last) for ((i, n) in intArrayOf(60, 67, 72, 76).withIndex()) synth.play(Timbre.CORDE, n.toFloat(), .16f, delay = i * .06f)
+        else if (d > 0) synth.play(Timbre.CORDE, 60f + intArrayOf(0, 2, 4, 7, 9)[d % 5] + 12 * (d / 5 % 2), .11f)
+    }
+    /** Au bas de ce qui se partage : le jeu, et la date. */
+    fun sign(c: Canvas, w: Float, h: Float) {
+        val u = w / 400f; text.textSize = 13 * u; text.color = g.mix(g.ground, g.ink, .6f); text.textAlign = Paint.Align.LEFT; c.drawText("Mini Transport", 24 * u, h - 18 * u, text); text.textAlign = Paint.Align.RIGHT
+        c.drawText((if (end.daily > 0) Daily.of(end.daily).date else java.time.LocalDate.now()).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)), w - 24 * u, h - 18 * u, text)
+    }
     /** Une ville ne desapprend pas : revoir la partie en repart d'une neuve. */
     fun again() { t = -.35f; chimed = -1; replay = Replay(end); g.start(replay.sim) }
 
@@ -104,17 +118,15 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
             val v = GameView(context, store, synth, demo = true); v.dark = dark
             val p = Poster(v, end) { 34f * w / 400 }; p.finish(); v.poster = p; v.start(p.replay.sim)
             v.layout(0, 0, w, h); val c = Canvas(out); v.draw(c)
-            val u = w / 400f; val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = v.heavy; textSize = 13 * u; color = v.mix(v.ground, v.ink, .6f) }
-            c.drawText("Mini Transport", 24 * u, h - 18 * u, t); t.textAlign = Paint.Align.RIGHT
-            c.drawText((if (end.daily > 0) Daily.of(end.daily).date else java.time.LocalDate.now()).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)), w - 24 * u, h - 18 * u, t)
+            p.sign(c, w.toFloat(), h.toFloat())
             return out
         }
-        /** Ecrit l'image et ouvre la feuille de partage du telephone. */
-        fun share(context: Context, image: Bitmap, city: String, n: Int): Intent {
-            val dir = File(context.cacheDir, "affiche").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-            val f = File(dir, "mini-transport-$city-$n.png"); f.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        /** Fichier a partager, a la place du precedent. */
+        fun room(context: Context, end: GameState, ext: String): File { val dir = File(context.cacheDir, "affiche").apply { mkdirs(); listFiles()?.forEach { it.delete() } }; return File(dir, "mini-transport-${end.city}-${end.delivered}.$ext") }
+        /** La feuille de partage du telephone. */
+        fun share(context: Context, f: File, mime: String): Intent {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
-            return Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }, null)
+            return Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }, null)
         }
     }
 }

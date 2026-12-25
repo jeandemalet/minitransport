@@ -789,21 +789,28 @@ class MainActivity : ComponentActivity() {
         val end = shown ?: return; val scope = rememberCoroutineScope(); val night = dark
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val foot = with(androidx.compose.ui.platform.LocalDensity.current) { (if (wide) 92.dp else 132.dp).toPx() }
-        val room = rememberUpdatedState(foot); var busy by remember { mutableStateOf(false) }
+        val room = rememberUpdatedState(foot); var busy by remember { mutableStateOf(false) }; var part by remember { mutableFloatStateOf(0f) }
         val view = remember(end) { GameView(this, store, synth, demo = true).also { v -> v.dark = night
             val p = Poster(v, end) { room.value }; v.poster = p; v.start(p.replay.sim)
-            // Chaque jour monte d'un degre ; le dernier pose l'accord.
-            p.onDay = { d, last -> if (last) for ((i, n) in intArrayOf(60, 67, 72, 76).withIndex()) synth.play(Timbre.CORDE, n.toFloat(), .16f, delay = i * .06f) else if (d > 0) synth.play(Timbre.CORDE, 60f + intArrayOf(0, 2, 4, 7, 9)[d % 5] + 12 * (d / 5 % 2), .11f) } } }
+            p.onDay = { d, last -> p.chime(synth, d, last) } } }
         val c = view.sim!!.city
         Box(Modifier.fillMaxSize().background(Color(if (night) c.colors.groundNight else c.colors.groundDay))) {
             AndroidView({ view }, Modifier.fillMaxSize()) { it.dark = night }
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 6.dp else 18.dp)) {
                 Rail(Ink, hue(0), if (wide) 84.dp else 108.dp) {
-                    val a = if (wide) 56.dp else 66.dp; val b = if (wide) 80.dp else 100.dp
+                    val a = 56.dp; val b = if (wide) 72.dp else 80.dp
                     Stop(Sign.CLOSE, "Fermer", a, if (night) Paper else Cream, Ink, Ink, 57) { show(shownFrom) }
+                    // Le film se tourne pendant que l'on regarde ; son bouton se remplit.
+                    Box(contentAlignment = Alignment.Center) {
+                        Stop(Sign.FILM, "Partager le film", b, hue(0), Cream, Ink, 64) { if (!busy) { busy = true; part = .001f; scope.launch {
+                            val f = Poster.room(this@MainActivity, end, "mp4"); val ok = runCatching { Reel(this@MainActivity, store, end, night).shoot(f) { part = it } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "film", it) }.isSuccess
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "video/mp4")) else synth.play(Timbre.BOIS, 57f, .16f)
+                            part = 0f; busy = false } } }
+                        if (part > 0f) Canvas(Modifier.size(b)) { val w = b.toPx() * .085f; drawArc(hue(2), -90f, 360f * part, false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
+                    }
                     Stop(Sign.SHARE, "Partager l'affiche", b, hue(0), Cream, Ink, 69) { if (!busy) { busy = true
                         val pic = Poster.image(this@MainActivity, store, synth, end, night)
-                        scope.launch { val i = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Poster.share(this@MainActivity, pic, end.city, end.delivered) }; startActivity(i); busy = false } } }
+                        scope.launch { val f = Poster.room(this@MainActivity, end, "png"); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }; startActivity(Poster.share(this@MainActivity, f, "image/png")); busy = false } } }
                     Stop(Sign.AGAIN, "Revoir", a, if (night) Paper else Cream, Ink, Ink, 62) { view.poster?.again() }
                 }
             }

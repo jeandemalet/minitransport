@@ -61,6 +61,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).
 - Un exploit par ville et par jeu (`core/Feat`) : atteindre un compte de voyageurs en se passant d'une facilité (sans autoroute, trois lignes au plus, que des boucles…), dans une partie ordinaire. Annoncé dès la première étoile, il laisse un insigne à la ville ; cinq secondes de grâce en tout pour se reprendre. `CoreTest.everyTownHasAFeat` vérifie qu'un joueur automatique qui s'y tient y arrive.
 - Plan de ligne (`MainActivity.Lines`) : une ligne par jeu, un arrêt par ville, avec ses étoiles, son insigne ou le compte qui l'ouvre ; toucher un arrêt y mène.
+- Rejeu (`Poster`, `core/Chronicle.kt`) : la partie repousse en accéléré. Il se partage en image ou en film (`Reel`) : 1080 × 1920, trente images par seconde, musique de la ville ; image et son avancent du même pas, hors du temps réel.
 - Leçons (`GameView.hint`, `roadHint`, `Canals.hint`) : une main montre le geste utile, puis la station, la maison ou le palais oubliés. Retenues dans `Store.tips` ; celles des canaux, à part, dans `Store.wet`.
 - On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).

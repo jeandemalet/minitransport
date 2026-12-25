@@ -223,6 +223,9 @@ class Conductor(private val synth: Synth) {
         }
     }
 
+    /** Un jour de plus dans le film d'une partie : un degre plus haut ; le dernier pose l'accord. */
+    fun day(d: Int, last: Boolean) { if (last) for (i in 0..3) synth.play(Timbre.CORDE, tone(2 * i), .16f, delay = i * GRID / 3) else if (d > 0) synth.play(Timbre.CORDE, tone(d + 1), .11f) }
+
     /** Joue l'evenement et rend le delai avant sa note : l'animation frappe au meme instant. */
     fun on(e: Event): Float {
         when (e) {
