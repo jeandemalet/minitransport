@@ -627,9 +627,11 @@ class MainActivity : ComponentActivity() {
                 Text(water.boon, Modifier.enter(entrance(Conductor.GRID * 3 + synth.latency)).padding(horizontal = 28.dp).padding(top = if (wide) 4.dp else 10.dp), fontSize = (if (wide) 16 else 19).sp, fontFamily = Heavy, color = Cream, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(Modifier.height(if (wide) 8.dp else 30.dp))
+            val spot = here.current
             Rail(Cream, Dark, big + 4.dp) {
                 s.state.gifts.forEachIndexed { i, g ->
-                    Box(Modifier.enter(entrance(Conductor.GRID * (3 + 2 * i) + synth.latency), .3f)) {
+                    // La ligne qui descend vers la partie part de celle des cadeaux, a leur hauteur exacte.
+                    Box(Modifier.onGloballyPositioned { c -> if (i == 0 && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[Panel.GIFT to Sign.PLAY] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }.enter(entrance(Conductor.GRID * (3 + 2 * i) + synth.latency), .3f)) {
                         Stop(face(g), title(g), big, tint = when (g) {
                             Gift.LIGNE -> hue(s.state.lines.coerceAtMost(TRAMS - 1))
                             Gift.METRO -> hue(TRAMS + s.state.metros.coerceIn(0, METROS - 1))
