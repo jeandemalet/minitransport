@@ -136,15 +136,25 @@ class Sim(val state: GameState) {
     internal fun redraw() { rebuild(); for (t in state.fleet) restorePath(t) }
     internal fun lend(l: Line, at: Int, like: Tram?) { launch(l, at, like?.wagons ?: 0, like?.home ?: -1).let { it.locos = like?.locos ?: 1 } }
     internal fun settleShop(b: Shop) { lagoon?.gondola(b) }
+    /** Partie libre : ce que le joueur batit de sa main. */
+    val mason = Mason(this)
+    /** Une station a disparu : les voies se refont, et ces rames repartent de l'endroit ou elles etaient. */
+    internal fun mend(lost: List<Pair<Tram, V2>>) { rebuild(); prune(); for ((t, p) in lost) place(t, p) }
+    internal fun dwell(color: Int, c: Int) = House(state.nextId++, color, c, state.time).also { h ->
+        state.houses += h; mapTown()
+        if (!state.canal) repeat(CARS) { state.cars += Car(state.nextId++, h.id, timer = 1f + it) }
+        events += Event.NewHouse(h.id, h.pos.x)
+    }
+    internal fun trader(b: Shop) = Shop(state.nextId++, b.color, b.cell, b.dir, state.time).also { state.shops += it; mapTown(); if (state.canal) lagoon!!.gondola(it); events += Event.NewShop(it.id, it.pos.x) }
     fun station(id: Int) = state.stations.first { it.id == id }
     fun line(id: Int) = state.network.firstOrNull { it.id == id }
     val dayPart get() = (state.time % DAY) / DAY
 
     // ---------------------------------------------------------------- ville
     /** Part de la carte deja ouverte a la construction. */
-    fun reveal(): Float = (0.50f + 0.5f * (state.time / (DAY * 9f))).coerceAtMost(1f)
+    fun reveal(): Float = if (state.vast) 1f else (0.50f + 0.5f * (state.time / (DAY * 9f))).coerceAtMost(1f)
 
-    private fun free(q: V2): Boolean {
+    internal fun free(q: V2): Boolean {
         val r = reveal()
         return q.x in 90f..WORLD_W - 90f && q.y in 85f..WORLD_H - 95f && !masked(q - land.center, r) &&
             abs(q.x - land.center.x) < 800f * r && abs(q.y - land.center.y) < 420f * r &&
@@ -152,7 +162,7 @@ class Sim(val state: GameState) {
     }
 
     /** Les stations tombent sur une trame : tous les traces restent a 0, 45 ou 90 degres. */
-    private fun snap(q: V2) = V2((q.x / GRID).roundToInt() * GRID, (q.y / GRID).roundToInt() * GRID)
+    internal fun snap(q: V2) = V2((q.x / GRID).roundToInt() * GRID, (q.y / GRID).roundToInt() * GRID)
 
     private fun addStation(kind: Place, q: V2) {
         val s = Station(state.nextId++, kind, q.x, q.y, state.time)
@@ -277,10 +287,10 @@ class Sim(val state: GameState) {
         state.time += dt; diary.note()
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
         strain.step(dt); vow(dt)
-        if (state.canal) { growTown(dt); if (gather(dt)) { lagoon!!.step(dt); net.flow(state.vapos.map { it.boat }, dt, arrive = lagoon::docked, lost = lagoon::lost) }; return }
-        if (state.road) { growTown(dt); manners?.step(dt); if (trade(dt)) traffic(dt); return }
+        if (state.canal) { if (!state.craft) growTown(dt); if (gather(dt)) { lagoon!!.step(dt); net.flow(state.vapos.map { it.boat }, dt, arrive = lagoon::docked, lost = lagoon::lost) }; return }
+        if (state.road) { if (!state.craft) growTown(dt); manners?.step(dt); if (trade(dt)) traffic(dt); return }
         if (crew() != crewed) route()
-        state.nextStation -= dt
+        if (!state.craft) state.nextStation -= dt
         if (state.nextStation <= 0) {
             state.nextStation = max(14f, 31f - state.day * 1.2f) * (.8f + rng.nextFloat() * .4f)
             growCity()
@@ -490,7 +500,10 @@ class Sim(val state: GameState) {
         return q.x in 60f..WORLD_W - 60f && q.y in 70f..WORLD_H - 80f && !masked(q - land.center, r) &&
             abs(q.x - land.center.x) < 780f * r && abs(q.y - land.center.y) < 420f * r && !land.water(q, margin) && (up || !land.hill(q, margin))
     }
-    private fun vacant(c: Int, up: Boolean = false): Boolean {
+    /** Au-dela de la carte ou la ville peut s'etendre. */
+    internal fun off(q: V2) = (q - land.center).let { abs(it.x) > 780f || abs(it.y) > 420f || masked(it, 1f) }
+    internal fun vacant(c: Int) = vacant(c, false)
+    private fun vacant(c: Int, up: Boolean): Boolean {
         val q = Cell.pos(c)
         return open(q, if (state.canal) BANK else 22f, up) && c !in blocked && !net.touches(c) && c !in net.dead && !net.under(q, 40f)
     }
@@ -528,7 +541,7 @@ class Sim(val state: GameState) {
             // Rien ne nait qui murerait un voisin, ni soi-meme.
             if (score > top && airy(more = s) > before) { top = score; best = s }
         }
-        return best?.let { b -> Shop(state.nextId++, color, b.cell, b.dir, state.time).also { state.shops += it; mapTown(); if (state.canal) lagoon!!.gondola(it); events += Event.NewShop(it.id, it.pos.x) } }
+        return best?.let(::trader)
     }
     private fun buildHouse(color: Int): House? {
         val shops = state.shops.filter { it.color == color }.ifEmpty { return null }
@@ -551,11 +564,7 @@ class Sim(val state: GameState) {
             if (score > top && airy(c) > before) { top = score; best = c }
         }
         if (best < 0) return null
-        return House(state.nextId++, color, best, state.time).also { h ->
-            state.houses += h; mapTown()
-            if (!state.canal) repeat(CARS) { state.cars += Car(state.nextId++, h.id, timer = 1f + it) }
-            events += Event.NewHouse(h.id, h.pos.x)
-        }
+        return dwell(color, best)
     }
 
     /** Un garage de taxis : pres des rues deja tracees, au milieu des quartiers. */

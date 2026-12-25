@@ -170,6 +170,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
 
     /** Change a chaque modification du trace. */
     var version = 0; private set
+    /** Une maison ou un immeuble a disparu : chemins et caches se refont. */
+    fun renew() = refresh()
     private fun refresh() {
         version++; skies = highways.toIntArray()
         near.fill(null); trees.clear(); turns.clear(); flights.clear()

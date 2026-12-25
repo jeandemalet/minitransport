@@ -66,6 +66,18 @@ class WildTest {
         }
     }
 
+    /** Partie libre : on batit et on rase au hasard. */
+    private fun craft(s: Sim, r: Random): String {
+        val st = s.state; val m = s.mason; val p = V2(r.nextFloat() * WORLD_W, r.nextFloat() * WORLD_H); st.vast = true
+        return if (st.game == Game.RAIL) if (r.nextInt(5) < 3) { val k = Place.entries[r.nextInt(8)]; m.found(k, p)?.let { "pose $k ${it.id}" } ?: "refuse" } else st.stations.randomOrNull(r)?.let { m.raze(it); "rase ${it.id}" } ?: ""
+        else when (r.nextInt(8)) {
+            0, 1, 2 -> { m.house(r.nextInt(5), p); "maison" }
+            3, 4 -> { m.shop(r.nextInt(5), p); "immeuble" }
+            5, 6 -> { st.houses.randomOrNull(r)?.let(m::raze); "rase une maison" }
+            else -> { st.shops.randomOrNull(r)?.let(m::raze); "rase un immeuble" }
+        }
+    }
+
     private fun check(s: Sim): String? {
         val st = s.state
         if (!st.free) {
@@ -130,6 +142,31 @@ class WildTest {
             if (a.stations.size != b.stations.size || a.houses.size != b.houses.size || a.shops.size != b.shops.size) fail("rejeu : ville"); if (p.score != b.delivered) fail("rejeu : compte"); if (was != json.encodeToString(s.state)) fail("rejeu : la partie a change")
             if (json.encodeToString(b.book).length > 90_000) fail("carnet trop lourd ${json.encodeToString(b.book).length} pour ${b.book.size} pages")
         } catch (e: Throwable) { fail("${e.javaClass.simpleName} ${e.message?.take(90)} @ ${e.stackTrace.filter { "minitransport" in it.className }.take(4).joinToString { it.fileName + ":" + it.lineNumber }}") }
+    }
+
+    /** Batir soi-meme dans une partie libre : tout raser, tout reposer, et la ville roule encore. */
+    @Test fun ownTown() {
+        val bad = ConcurrentHashMap<String, String>(); val put = AtomicInteger(); val per = (System.getenv("WILD") ?: "2").toInt()
+        val all = Game.entries.flatMap { g -> cities(g).flatMap { c -> (1L..per).map { Triple(g, c.id, it) } } }
+        IntStream.range(0, all.size).parallel().forEach { i -> val (game, city, seed) = all[i]; var n = 0; val last = ArrayList<String>()
+            fun fail(w: String) { bad.putIfAbsent("${game.name} $w".replace(Regex("[0-9]+"), "#"), "$city $seed pas $n : $w | ${last.takeLast(5)}") }
+            try {
+                var s = Sim.of(game, city, seed * 7_451_653L % 1_000_000_007L, free = true); val r = Random(seed * 37 + city.hashCode())
+                while (n < 9000) { n++
+                    if (r.nextInt(10) == 0) { val st = s.state; val empty = if (st.game == Game.RAIL) st.stations.isEmpty() else st.houses.isEmpty() || st.shops.isEmpty() || s.net.nodes.isEmpty()
+                        last += if (r.nextInt(3) == 0 || empty) craft(s, r) else if (st.game == Game.RAIL) rail(s, r) else town(s, r) }
+                    // De temps en temps, table rase.
+                    if (n % 2500 == 0) s.state.run { val m = s.mason; stations.toList().forEach(m::raze); shops.toList().forEach(m::raze); houses.toList().forEach(m::raze); last += "table rase"; check(s)?.let { fail("$it, table rase"); return@forEach }
+                        if (stations.size + shops.size + houses.size + fleet.size + cars.size + vapos.size > 0) { fail("il reste ${stations.size} ${shops.size} ${houses.size} ${fleet.size} ${cars.size} ${vapos.size}"); return@forEach } }
+                    if (s.state.craft) { val k = s.state.run { stations.size + houses.size + shops.size }; s.step(dt); if (s.state.run { stations.size + houses.size + shops.size } > k && s.manners?.kind != Trait.TAXI) { fail("la ville pousse seule"); return@forEach } } else s.step(dt)
+                    s.events.clear(); if (n % 6 == 0) check(s)?.let { fail(it); return@forEach }
+                    if (n % 1500 == 0) { s = Sim(json.decodeFromString<GameState>(json.encodeToString(s.state))); check(s)?.let { fail("a la reprise : $it"); return@forEach } }
+                }
+                put.addAndGet(s.state.delivered)
+            } catch (e: Throwable) { fail("${e.javaClass.simpleName} ${e.message?.take(90)} @ ${e.stackTrace.filter { "minitransport" in it.className }.take(5).joinToString { it.fileName + ":" + it.lineNumber }}") }
+        }
+        println("BATIR ${all.size} parties, ${put.get()} arrives, ${bad.size} fautes"); bad.values.forEach { println("  FAUTE $it") }
+        assertTrue("${bad.size} fautes\n" + bad.values.joinToString("\n"), bad.isEmpty())
     }
 
     @Test fun anythingGoes() {

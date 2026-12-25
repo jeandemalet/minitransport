@@ -402,9 +402,9 @@ internal class Canals(private val g: GameView) {
     fun full(s: Sim, e: Event.Full, t: Float) {
         val v = s.state.vapos.firstOrNull { it.boat.id == e.boat } ?: return; val p = g.poses[e.boat] ?: s.lagoon!!.where(v)
         val of = if (s.state.lanterns == 0) e.n else s.lagoon!!.garland(); glows += Glow(p, (e.n - .01f) / of * Lagoon.LANTERNS, t); g.rings += GameView.Ring(p, t, PAPER, 46f); g.buzzAt(t, HapticFeedbackConstants.CONFIRM)
-        if (!g.demo && g.store.wet and LAMP == 0) { g.store.wet = g.store.wet or LAMP; met = p; told = t; corner = true; words = listOf("Un bateau rentré plein allume une lanterne", "Toutes allumées : la fête t'offre des canaux") }
+        if (!g.demo && !s.state.free && g.store.wet and LAMP == 0) { g.store.wet = g.store.wet or LAMP; met = p; told = t; corner = true; words = listOf("Un bateau rentré plein allume une lanterne", "Toutes allumées : la fête t'offre des canaux") }
     }
-    fun feast(s: Sim, t: Float) { feasted = t; val b = s.state.shops; for (i in 0 until 12) { val o = b[i % b.size]; shells += Shell(o.body + V2((i * 37 % 70) - 35f, 0f), g.townColor(o.color), t + i * Conductor.GRID * 1.5f, 74f + i * 29 % 60) } }
+    fun feast(s: Sim, t: Float) { feasted = t; val b = s.state.shops; if (b.isEmpty()) return; for (i in 0 until 12) { val o = b[i % b.size]; shells += Shell(o.body + V2((i * 37 % 70) - 35f, 0f), g.townColor(o.color), t + i * Conductor.GRID * 1.5f, 74f + i * 29 % 60) } }
     /** Une lanterne de papier ; k : part de lumiere, qui monte du bas. */
     private fun lantern(c: Canvas, x: Float, y: Float, r: Float, k: Float) {
         if (k > 0f) { if (k >= 1f) disc(c, x, y, r * 1.8f, g.alpha(GLOW, .2f)); c.save(); c.clipRect(x - r, y + r - 2 * r * k, x + r, y + r); disc(c, x, y, r, GLOW); c.restore() }

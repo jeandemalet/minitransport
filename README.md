@@ -66,6 +66,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
+- Bâtir soi-même (`Atelier`, `core/Mason.kt`), dans une partie libre : le marteau ouvre une palette ; on glisse une station, une maison ou un immeuble sur la carte, ou on le touche pour en poser à la chaîne ; la gomme retire. Dès la première pièce posée, la ville cesse de pousser seule ; la pousse verte la relance.
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`). Elle s'écrit aussi toutes les quinze secondes de jeu (`Store.jot`), hors du fil de l'image : un arrêt brutal ne la perd pas.
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
 - Autoroutes qui se croisent : chacune son étage (`tier`).

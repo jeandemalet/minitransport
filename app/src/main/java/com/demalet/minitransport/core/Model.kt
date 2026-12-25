@@ -202,6 +202,8 @@ class GameState(
     val habit: Habit? = null,
     /** Exploit de la ville : temps passe a y manquer, et s'il est accompli. */
     var blot: Float = 0f, var feat: Boolean = false,
+    /** Partie libre que le joueur batit lui-meme : la ville ne pousse plus seule. vast : toute la carte est ouverte. */
+    var craft: Boolean = false, var vast: Boolean = false,
 ) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {

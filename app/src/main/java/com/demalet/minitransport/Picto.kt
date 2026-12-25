@@ -11,7 +11,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, FILM, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
+enum class Sign { PLAY, FILM, BUILD, ERASER, SPROUT, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -230,6 +230,11 @@ object Picto {
             Sign.DAILY -> { box(-10.4f, -9f, 10.4f, 11f, 2.6f); box(-8f, -3.6f, 8f, 8.6f, .8f); box(-6.6f, -12f, -4f, -6.6f, 1.2f); box(4f, -12f, 6.6f, -6.6f, 1.2f); dot(0f, 2.5f, 3.3f) }
             // Affiche : un plan dans son cadre. Partage : trois stations reliees.
             Sign.POSTER -> { box(-9f, -11.4f, 9f, 11.4f, 2f); box(-6.8f, -9.2f, 6.8f, 9.2f, .8f); c.drawLine(-3f, -5f, -3f, 1.4f, line); c.drawLine(-3f, 1.4f, 3f, 5f, line); dot(-3f, -5f, 2.6f); dot(3f, 5f, 2.6f) }
+            // Batir : un marteau, tete pleine et manche. La gomme et son ruban. Une pousse, deux feuilles.
+            Sign.BUILD -> { c.rotate(45f); poly(-8.6f, -9.4f, 5.4f, -9.4f, 9f, -5.4f, 9f, -3f, -8.6f, -3f); box(-2.1f, -1.2f, 2.1f, 11.6f, 1.4f) }
+            Sign.ERASER -> { c.drawLine(-1f, 10.4f, 10.4f, 10.4f, line); c.rotate(-45f); box(-10.6f, -5.4f, 9.4f, 5.4f, 2f); box(-3.4f, -5.4f, -1.4f, 5.4f, 0f) }
+            Sign.SPROUT -> { c.drawLine(0f, 11f, 0f, 0f, line); p.moveTo(0f, 2.4f); p.cubicTo(-9f, 2.8f, -11.4f, -2.4f, -11f, -7.6f); p.cubicTo(-4.4f, -8.4f, .4f, -4.8f, 0f, 2.4f); p.close()
+                p.moveTo(0f, -1.6f); p.cubicTo(.2f, -8.6f, 4.8f, -11.6f, 11.2f, -10.8f); p.cubicTo(11.4f, -4.4f, 7.8f, -.8f, 0f, -1.6f); p.close() }
             Sign.FILM -> { box(-11f, -8.6f, 11f, 8.6f, 2.4f); poly(-3.4f, -4.8f, 5f, 0f, -3.4f, 4.8f) }
             Sign.SHARE -> { c.drawLine(-6.4f, 0f, 6.4f, -6.8f, line); c.drawLine(-6.4f, 0f, 6.4f, 6.8f, line); dot(-6.8f, 0f, 3.6f); dot(6.8f, -7f, 3.6f); dot(6.8f, 7f, 3.6f) }
             Sign.DAY -> { c.drawCircle(0f, 0f, 8.6f, line); c.drawLine(0f, -4.6f, 0f, 0f, line); c.drawLine(0f, 0f, 3.4f, 2f, line) }
