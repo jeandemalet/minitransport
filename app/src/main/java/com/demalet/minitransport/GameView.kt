@@ -153,6 +153,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
+        // Partie d'avant les exploits, deja hors des clous : on n'annonce pas un exploit perdu d'avance.
+        if (s.state.blot == 0f && s.state.time > 5f && s.feat?.broken(s) == true) s.state.blot = Feat.GRACE
         if (s.feat != null && !demo) { s.honored = store.badge(s.state.game, s.state.city); if (store.dared(s.state.game, s.state.city)) s.featOpen = true; pinned = if (s.featOpen) -9f else 1e9f }; honor = -9f; flunk = -9f
         opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
