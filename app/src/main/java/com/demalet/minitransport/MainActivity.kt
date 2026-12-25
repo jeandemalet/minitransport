@@ -27,6 +27,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -94,20 +95,24 @@ class MainActivity : ComponentActivity() {
     private var back = Panel.HOME
     /** La ville de l'accueil est construite : l'ouverture peut s'effacer. */
     private var landed = false
+    /** Arret « Jouer » de la ville regardee, dans la fenetre, et sa teinte. */
+    private var stand: Pair<android.graphics.RectF, Int>? = null
     private var look by mutableIntStateOf(0)
 
     private lateinit var haptic: Haptics
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        // L'ouverture se referme sur sa station : l'accueil apparait par les bords, puis la station s'efface.
+        // L'ouverture passe la main a un rideau dessine ici : sa station va se poser sur l'arret « Jouer ».
         splashScreen.setOnExitAnimationListener { v ->
-            val r = kotlin.math.hypot(v.width / 2f, v.height / 2f); val icon = v.iconView; val stop = (icon?.width ?: 0) * 16f / 108
-            fun gone() { runCatching { v.remove() } }
-            fun shut() { if (!v.isAttachedToWindow || r <= 0f) gone() else android.view.ViewAnimationUtils.createCircularReveal(v, v.width / 2, v.height / 2, r, stop).apply {
-                duration = 420; interpolator = android.view.animation.PathInterpolator(.5f, 0f, .2f, 1f)
-                addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) {
-                    v.animate().scaleX(0f).scaleY(0f).setDuration(160).setInterpolator(android.view.animation.AnticipateInterpolator()).withEndAction { gone() } } })
-            }.start() }
+            fun shut() { runCatching {
+                val at = IntArray(2); val icon = v.iconView; icon?.getLocationInWindow(at); val top = window.decorView as android.view.ViewGroup
+                if (icon == null || icon.width == 0 || panel != Panel.HOME) { v.remove(); return }
+                // Le dessin deborde de moitie le cadre que le telephone annonce.
+                val x = at[0] + icon.width / 2f; val y = at[1] + icon.height / 2f; val h = icon.width * .75f
+                val veil = Curtain(this, android.graphics.RectF(x - h, y - h, x + h, y + h), Paper.toArgb(), Ink.toArgb(), (if (dark) Paper else Cream).toArgb()) { stand }
+                veil.onDrawn = { runCatching { v.remove() } }; veil.onEnd = { top.removeView(veil) }
+                top.addView(veil, android.view.ViewGroup.LayoutParams(-1, -1))
+            }.onFailure { runCatching { v.remove() } } }
             // La premiere ville est prete ; ou bien elle tarde, et l'on n'attend pas plus d'une seconde.
             val since = android.os.SystemClock.uptimeMillis()
             fun wait() { if (landed || android.os.SystemClock.uptimeMillis() - since > 1000) v.postDelayed(::shut, 60) else v.postOnAnimation(::wait) }
@@ -474,7 +479,8 @@ class MainActivity : ComponentActivity() {
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
                 Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
-                Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) }
+                Box(Modifier.onGloballyPositioned { if (live) stand = it.boundsInWindow().let { b -> android.graphics.RectF(b.left, b.top, b.right, b.bottom) } to col.toArgb() }) {
+                    Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) } }
                 if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) } else Spacer(Modifier.width(small))
             }
         }
