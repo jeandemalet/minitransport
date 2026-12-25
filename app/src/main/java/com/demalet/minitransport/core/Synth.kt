@@ -236,7 +236,7 @@ class Conductor(private val synth: Synth) {
             // Etoile : arpege qui monte d'autant plus haut que le rang, puis l'accord tenu.
             is Event.Medal -> { for (i in 0..3 + e.rank) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .14f, delay = (4 + e.rank) * GRID) }
             // Exploit : les cordes montent par quintes, puis le verre repond. Perdu : deux notes qui descendent.
-            is Event.Feat -> if (e.won) { for (i in 0..4) synth.play(Timbre.CORDE, tone(3 * i), .13f, delay = i * GRID); for (i in 0..3) synth.play(Timbre.VERRE, tone(8 + 2 * i), .07f, delay = (5 + i) * GRID) } else for (i in 0..1) synth.play(Timbre.CORDE, tone(1 - i), .09f, delay = i * GRID)
+            is Event.Feat -> if (e.won) { for (i in 0..4) synth.play(Timbre.CORDE, tone(3 * i), .16f, delay = i * GRID); for (i in 0..3) synth.play(Timbre.VERRE, tone(8 + 2 * i), .085f, delay = (5 + i) * GRID) } else for (i in 0..1) synth.play(Timbre.CORDE, tone(1 - i), .09f, delay = i * GRID)
             is Event.Milestone -> for (i in 0..3) synth.play(Timbre.CORDE, tone(2 * i), .1f, delay = i * GRID)
             is Event.Pin -> { val d = grid(GRID / 2); sing(0, 301, 1.6f, Timbre.BOIS, tone(8), .014f, e.x, d); return d }
             is Event.Picked -> { val d = soon(GRID / 2, lead); sing(1, 500 + e.shop % 7, .8f, if (e.shop % 2 == 0) Timbre.CORDE else Timbre.VERRE, tone(home[e.shop % 7] + phrase[e.car.mod(4)]), .07f, e.x, d); return d }

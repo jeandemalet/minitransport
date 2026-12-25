@@ -85,7 +85,7 @@ private fun hue(i: Int) = apart.let { Color(LINE_COLORS[i]) }
 /** Teintes ecartees : lu par chaque aplat, pour que tout se repeigne d'un coup. */
 private var apart by mutableStateOf(false)
 
-private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER, DAILY }
+private enum class Panel { NONE, HOME, PAUSE, SETTINGS, GIFT, ENDING, OVER, POSTER, DAILY, LINES }
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
                                 Panel.OVER -> Over()
                                 Panel.POSTER -> Affiche()
                                 Panel.DAILY -> Challenge()
+                                Panel.LINES -> Lines()
                                 Panel.NONE, Panel.ENDING -> Unit
                             }
                         }
@@ -181,7 +182,7 @@ class MainActivity : ComponentActivity() {
                                 Panel.PAUSE -> show(Panel.NONE)
                                 Panel.SETTINGS -> show(back)
                                 Panel.OVER -> show(if ((game.sim?.state?.daily ?: 0) > 0) Panel.DAILY else Panel.HOME)
-                                Panel.DAILY -> show(Panel.HOME)
+                                Panel.DAILY, Panel.LINES -> show(Panel.HOME)
                                 Panel.POSTER -> show(shownFrom)
                                 else -> Unit
                             }
@@ -233,13 +234,14 @@ class MainActivity : ComponentActivity() {
     private val ports = mutableStateMapOf<Pair<Panel, Sign>, Offset>()
     private val here = staticCompositionLocalOf<Pair<Panel, () -> androidx.compose.ui.layout.LayoutCoordinates?>?> { null }
     private class Trip(val from: Panel, val to: Panel)
-    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); Panel.DAILY -> hue(2); else -> Color.Transparent }
+    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); Panel.DAILY -> hue(2); Panel.LINES -> hue(4); else -> Color.Transparent }
     /** Ordre du plan, de haut en bas : reglages, villes, pause et bilans, partie. */
-    private fun floor(p: Panel) = when (p) { Panel.SETTINGS, Panel.DAILY -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
+    private fun floor(p: Panel) = when (p) { Panel.SETTINGS, Panel.DAILY, Panel.LINES -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
     /** Arret de depart et arret d'arrivee, du haut vers le bas. */
     private fun link(up: Panel, low: Panel): Pair<Sign?, Sign?> = when {
         up == Panel.SETTINGS -> Sign.CLOSE to Sign.GEAR
         up == Panel.DAILY && low == Panel.HOME -> Sign.CLOSE to Sign.DAILY
+        up == Panel.LINES && low == Panel.HOME -> Sign.CLOSE to Sign.STOPS
         up == Panel.HOME && floor(low) == 2 -> Sign.PLAY to Sign.HOME
         else -> null to null
     }
@@ -348,7 +350,7 @@ class MainActivity : ComponentActivity() {
         // Chaque partie lancee retire les cartes au sort : celle qu'on voit est celle qu'on joue.
         val draw = remember { deal }
         val total = remember { store.total() }
-        val pager = rememberPagerState(cities(store.game).indexOfFirst { it.id == store.last(store.game) }.coerceAtLeast(0)) { CITIES.size }
+        val pager = rememberPagerState(remember { aim.also { aim = -1 }.takeIf { it >= 0 } ?: cities(store.game).indexOfFirst { it.id == store.last(store.game) }.coerceAtLeast(0) }) { CITIES.size }
         // Quatre etages : rails, routes, port, reseaux. On glisse vers le haut ou le bas pour en changer.
         val mode = remember { Animatable(store.game.ordinal.toFloat()) }
         fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
@@ -386,13 +388,13 @@ class MainActivity : ComponentActivity() {
             Text(if (upright || maxWidth < 560.dp) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
-                if (!upright) UpdateButton()
+                if (!upright) { UpdateButton(); Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) } }
                 // Jaune tant que le defi du jour attend.
                 val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
                 Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
-            if (upright) Box(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp)) { UpdateButton() }
+            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) } }
             // Un echec de mise a jour s'explique sous son bouton.
             (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
                 Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
@@ -697,6 +699,60 @@ class MainActivity : ComponentActivity() {
                 Stop(Sign.CLOSE, "Fermer", a, Dark, hue(2), note = 57) { show(Panel.HOME) }
                 Stop(Sign.PLAY, if (mine) "Reprendre le défi" else "Jouer le défi", b, Dark, hue(2), note = 69) { chosen = day; play(store.load(d) ?: d.start().state) }
                 if (top) Stop(Sign.POSTER, "Revoir le défi", a, Dark, hue(2), note = 62) { store.top(d)?.let { poster(it, Panel.DAILY) } } else Spacer(Modifier.width(a))
+            }
+        }
+    }
+    /** Ville a montrer en revenant a l'accueil ; -1 : celle de la derniere partie. */
+    private var aim = -1
+    /** Plan de ligne : chaque jeu est une ligne, chaque ville un arret, avec ses etoiles et son insigne. Toucher un arret y mene. */
+    @Composable private fun Lines() {
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }; val total = remember { store.total() }
+        val scope = rememberCoroutineScope()
+        @Composable fun Count(g: Game, m: Modifier = Modifier) = Row(m, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+            Icon(Sign.STAR, 20.dp, hue(2)); Text("${cities(g).sumOf { stars(g, it.id, store.best(it.id, g)) }}", fontSize = 20.sp, fontFamily = Heavy, color = Cream)
+            Spacer(Modifier.width(6.dp)); Box(Modifier.size(20.dp).background(hue(2), CircleShape), Alignment.Center) { Icon(Sign.CHECK, 15.dp, Dark) }; Text("${cities(g).count { store.badge(g, it.id) }}", fontSize = 20.sp, fontFamily = Heavy, color = Cream)
+        }
+        @Composable fun Track(g: Game, step: Dp, tail: Dp) = Box(Modifier.fillMaxWidth()) {
+            val all = cities(g); val allowed = remember { store.opened(g) }; val open = remember { all.map { allowed && total >= it.unlock } }; val at = remember { all.indexOfFirst { it.id == store.last(g) } }
+            // La ligne serpente comme sur un plan : deux pans a 45 degres, et l'arret suit.
+            fun lane(i: Int) = if (i in 7..12 && !wide) 1 else 0
+            Canvas(Modifier.matchParentSize()) {
+                val u = 1.dp.toPx(); val s = step.toPx()
+                fun px(i: Int) = (34 + 22 * lane(i)) * u
+                fun py(i: Int) = s * (i + .5f)
+                fun way(a: Int, b: Int) = Path().apply { moveTo(px(a), py(a)); for (i in a + 1..b) { if (px(i) != px(i - 1)) { val m = (py(i - 1) + py(i)) / 2; val d = kotlin.math.abs(px(i) - px(i - 1)) / 2; lineTo(px(i - 1), m - d); lineTo(px(i), m + d) }; lineTo(px(i), py(i)) } }
+                val last = open.lastIndexOf(true); val dim = Cream.copy(alpha = .3f).compositeOver(hue(4))
+                drawPath(way(0, all.lastIndex), dim, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                if (last > 0) drawPath(way(0, last), Cream, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
+                if (tail > 0.dp) drawLine(if (last == all.lastIndex) Cream else dim, Offset(px(all.lastIndex), py(all.lastIndex)), Offset(px(all.lastIndex), size.height + tail.toPx()), 9 * u)
+                for (i in all.indices) { val o = Offset(px(i), py(i)); if (open[i]) { drawCircle(Dark, 9.5f * u, o); drawCircle(Cream, 6f * u, o) } else drawLine(dim, o, o + Offset(12 * u, 0f), 5 * u) }
+                if (at >= 0) { val o = Offset(px(at), py(at)); drawCircle(Cream, 13 * u, o); drawCircle(hue(0), 9.5f * u, o) }
+            }
+            Column { all.forEachIndexed { i, c ->
+                Row(Modifier.fillMaxWidth().height(step).clickable { synth.play(Timbre.CORDE, 52f + i, .18f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM); store.game = g; aim = i; show(Panel.HOME) }.semantics { contentDescription = c.name + if (open[i]) "" else ", fermée"; role = Role.Button }.padding(start = (56 + 22 * lane(i)).dp, end = 18.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                    // Telephone couche, trois lignes de front : les etoiles passent sous le nom.
+                    val n = stars(g, c.id, store.best(c.id, g))
+                    Column(Modifier.weight(1f)) { Text(c.name, fontSize = (if (wide) 16 else 17).sp, lineHeight = 19.sp, fontFamily = Heavy, color = Cream.copy(alpha = if (open[i]) 1f else .5f), maxLines = 1, softWrap = false)
+                        if (wide && n > 0) Medals(n, 13.dp, Cream.copy(alpha = .25f)) }
+                    if (open[i]) { if (!wide) Medals(n, 17.dp, Cream.copy(alpha = .25f)); val f = Feat.of(g, c.id); if (store.dared(g, c.id)) { val won = store.badge(g, c.id); Badge(f, 24.dp, if (won) hue(2) else Cream.copy(alpha = .25f), if (won) Dark else Cream, base = hue(4)) } else Spacer(Modifier.width(24.dp)) }
+                    else { Icon(Sign.LOCK, 15.dp, Cream.copy(alpha = .5f)); Text("${if (allowed) c.unlock else maxOf(c.unlock, g.need)}", fontSize = 14.sp, color = Cream.copy(alpha = .6f)) } } } }
+        }
+        CompositionLocalProvider(LocalContentColor provides Cream) {
+            if (wide) Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(92.dp).fillMaxHeight().padding(bottom = 20.dp), Alignment.BottomCenter) { Stop(Sign.CLOSE, "Fermer", 64.dp, Cream, hue(4), note = 57) { show(Panel.HOME) } }
+                Row(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 18.dp)) { for (g in Game.entries) Column(Modifier.weight(1f)) {
+                    Row(Modifier.padding(start = 16.dp, bottom = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Box(Modifier.size(38.dp).background(Cream, CircleShape), Alignment.Center) { Icon(face(g), 24.dp, hue(4)) }; Count(g) }
+                    Track(g, 40.dp, 0.dp) } }
+            }
+            else BoxWithConstraints(Modifier.fillMaxSize()) {
+                val step = ((maxHeight - 214.dp) / CITIES.size).coerceIn(27.dp, 38.dp); val pages = rememberPagerState(store.game.ordinal) { Game.entries.size }
+                Column(Modifier.fillMaxSize().padding(top = 46.dp)) {
+                    Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        for (g in Game.entries) { val on = pages.targetPage == g.ordinal; Stop(face(g), listOf("Lignes de rails", "Lignes de routes", "Lignes de canaux")[g.ordinal], 52.dp, if (on) Cream else hue(4), if (on) hue(4) else Cream, Cream, 57 + 4 * g.ordinal, port = false) { scope.launch { pages.animateScrollToPage(g.ordinal) } } }
+                        Spacer(Modifier.weight(1f)); Count(Game.entries[pages.targetPage]) }
+                    HorizontalPager(pages, Modifier.fillMaxWidth().weight(1f)) { Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Track(Game.entries[it], step, 60.dp) } }
+                    Box(Modifier.padding(start = 6.dp, bottom = 26.dp)) { Stop(Sign.CLOSE, "Fermer", 56.dp, Cream, hue(4), note = 57) { show(Panel.HOME) } }
+                }
             }
         }
     }

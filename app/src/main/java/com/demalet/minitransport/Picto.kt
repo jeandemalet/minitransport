@@ -11,7 +11,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM }
+enum class Sign { PLAY, GEAR, HOME, CLOSE, UPDATE, CHECK, SOUND, BUZZ, PEN, AUTO, SUN, MOON, DICE, AGAIN, LOCK, STAR, DAY, LINE, TRAM, WAGON, HUB, BRIDGE, METRO, PLANE, TERMINAL, ROAD, FERRY, HIGHWAY, ROUND, LIGHT, TUNNEL, CAR, FREE, BULLET, PIER, CANAL, GONDOLA, VAPO, VAULT, CABLE, TAXI, MONO, BLIMP, BALLOON, KITE, TUK, CROWN, TIDE, STREAM, WIND, FROST, LOTUS, POSTER, SHARE, DAILY, FLAME, EYE, BIKE, LIFT, SLOPE, CAMEL, RAIN, PARTY, COW, CAT, PEAK, TRIO, LOOP, ALARM, STOPS }
 
 fun sign(g: Gift) = when (g) {
     Gift.LIGNE -> Sign.LINE; Gift.TRAM -> Sign.TRAM; Gift.WAGON -> Sign.WAGON; Gift.PONT -> Sign.BRIDGE; Gift.POLE -> Sign.HUB; Gift.METRO -> Sign.METRO
@@ -189,6 +189,8 @@ object Picto {
             // Route en perspective, ligne blanche decoupee.
             Sign.ROAD -> { poly(-4.4f, -10f, 4.4f, -10f, 10f, 10f, -10f, 10f); box(-.9f, -7.6f, .9f, -4.4f, .3f); box(-1.1f, -1.8f, 1.1f, 1.8f, .3f); box(-1.4f, 4.6f, 1.4f, 8.4f, .3f) }
             Sign.LINE -> dot(0f, 0f, 10f)
+            // Plan de ligne : trois arrets l'un sous l'autre, leur nom a cote.
+            Sign.STOPS -> { c.drawLine(-7f, -8f, -7f, 8f, line); for (i in -1..1) { dot(-7f, i * 8f, 3.4f); c.drawLine(.4f, i * 8f, if (i == 0) 7f else 10f, i * 8f, line) } }
             // Un trois ; une ligne qui tourne en rond avec ses arrets ; une station cernee par son alerte.
             Sign.TRIO -> { line.strokeWidth = 3.8f; c.drawArc(-5.4f, -10.4f, 4.6f, -.4f, 205f, 245f, false, line); c.drawArc(-6.6f, -.6f, 5.4f, 11.2f, -90f, 245f, false, line); c.drawLine(-1.6f, -.5f, -.4f, -.5f, line); line.strokeWidth = 2.2f }
             Sign.LOOP -> { c.drawCircle(0f, 0f, 8.8f, line); for (i in 0..2) { val a = (i * 120 - 90) * PI.toFloat() / 180; dot(8.8f * cos(a), 8.8f * sin(a), 3f) } }

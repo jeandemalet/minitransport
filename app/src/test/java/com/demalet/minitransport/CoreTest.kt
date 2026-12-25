@@ -1023,7 +1023,7 @@ class CoreTest {
             tape("${g.name.lowercase()}_${if (late) "plein" else "debut"}", 60) { k, cond -> if (k % 90 == 0 || s.state.phase == Phase.CHOICE) b.act(); calm(); s.step(.01f); s.events.forEach(cond::on); s.events.clear(); (if (g == Game.RAIL) s.state.network.size else 3) to 0f }
         }
         val x = 800f
-        val signals = listOf<Pair<String, Event>>("feast" to Event.Feast(x), "over" to Event.Over, "dayend" to Event.DayEnd, "refused" to Event.Refused(""), "medal" to Event.Medal(3), "alarm" to Event.Alarm(0), "stream" to Event.Stream(x, 450f, true), "placed" to Event.Placed(x))
+        val signals = listOf<Pair<String, Event>>("feast" to Event.Feast(x), "over" to Event.Over, "dayend" to Event.DayEnd, "refused" to Event.Refused(""), "medal" to Event.Medal(3), "exploit" to Event.Feat(true), "perdu" to Event.Feat(false), "alarm" to Event.Alarm(0), "stream" to Event.Stream(x, 450f, true), "placed" to Event.Placed(x))
         for ((name, e) in signals) tape("signal_$name", 9) { k, cond -> if (k == 100) cond.on(e); 0 to 0f }
     }
 
