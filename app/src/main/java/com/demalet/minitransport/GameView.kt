@@ -839,7 +839,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (mute) return
         val m = Shade.of(s.city.id, poster != null) ?: return; val film = poster
         // En vitrine et sur l'affiche, le cadre est fixe : le monument se range dedans. En partie, il attend au bord, la ou la ville n'arrive que tard.
-        val of = s.state.layout * 31 + s.city.id.hashCode() + if (demo) (if (upright) 1 else 2) else 0
+        val of = s.state.layout * 31 + s.city.id.hashCode() + if (upright) 1 else 2
         if (sightOf != of) { sightOf = of; sightKey = -1; groveKey = -1; sightIn = 0f; sight = settleSight(s, m) }
         val p = sight ?: return; val n = s.state.stations.size + s.state.houses.size + s.state.shops.size
         if (n != sightKey) { sightKey = n; sightTo = if (nodes(s).any { crowds(it, p, m, sightBig, 10f) }) .4f else 1f }
@@ -862,9 +862,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (steps.any { i -> steps.any { j -> at(p, i, j).let { q -> q.x !in 6f..WORLD_W - 6f || q.y !in 6f..WORLD_H - 6f || (if (wet) !s.land.water(q, 0f) else s.land.water(q, 6f)) || s.land.hill(q, 8f) } } }) continue
                 if (demo) { val a = x(p); val b = y(p); val r = h * cam.scale; val e = w * cam.scale
                     if (a - e < 8 * dp || a + e > cam.w - 8 * dp || b - r < (if (film != null) 0f else 128 * dp) || film?.bare(b, r) == true || film == null && (if (upright) b + r > cam.h * .56f else a - e < cam.w * .42f || b + r > cam.h * .56f)) continue }
-                // Loin du trace en vitrine ; en partie, vers le bord du fond.
-                val near = all.minOfOrNull { it.dist(p) } ?: 200f; val rim = max(abs(p.x - 800f) / 800f, abs(p.y - 450f) / 450f)
-                val z = if (demo) abs(near - 150f) else abs(rim - .74f) * 400f + p.x * .05f
+                // Loin du trace en vitrine ; en partie, sur un cote de l'ecran, a mi-hauteur : ni sous le compte, ni sous la reserve.
+                val near = all.minOfOrNull { it.dist(p) } ?: 200f; val u = abs(p.x - 800f) / 800f; val v = abs(p.y - 450f) / 450f; val side = if (upright) v else u; val rise = if (upright) u else v
+                val z = if (demo) abs(near - 150f) else abs(side - .7f) * 400f + max(0f, rise - .35f) * 600f + rise * 40f
                 if (z < least) { least = z; best = p } }
             if (best != null) { sightBig = k; return best }
         }
