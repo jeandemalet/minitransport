@@ -834,20 +834,25 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val leafy = FloatArray(150)
     /** Le monument de la ville, pale comme sur les plans des visiteurs : pose sur le sol, sous le reseau, et plus pale encore si une station s'y installe. */
     private var sight: V2? = null; private var sightOf = 0L; private var sightKey = -1; private var sightIn = 0f; private var sightTo = 1f; private var sightBig = 1f
+    private var gilt = 0f; private var gilded = false; private var giltAt = 0f
     private val stamp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); private val spot = RectF()
     internal fun drawSight(c: Canvas, s: Sim) {
         if (mute) return
         val m = Shade.of(s.city.id, poster != null) ?: return; val film = poster
         // En vitrine et sur l'affiche, le cadre est fixe : le monument se range dedans. En partie, il attend au bord, la ou la ville n'arrive que tard.
         val of = s.state.layout * 31 + s.city.id.hashCode() + if (upright) 1 else 2
-        if (sightOf != of) { sightOf = of; sightKey = -1; groveKey = -1; sightIn = 0f; sight = settleSight(s, m) }
+        if (sightOf != of) { sightOf = of; sightKey = -1; groveKey = -1; sightIn = 0f; giltAt = 0f; sight = settleSight(s, m) }
         val p = sight ?: return; val n = s.state.stations.size + s.state.houses.size + s.state.shops.size
         if (n != sightKey) { sightKey = n; sightTo = if (nodes(s).any { crowds(it, p, m, sightBig, 10f) }) .4f else 1f }
         sightIn = if (film != null) sightTo else sightIn + (sightTo - sightIn) * min(1f, frame * 3f); if (sightIn < .01f) return
-        val u = cam.scale * sightBig * (if (film == null && !demo) .9f + .1f * min(1f, sightIn / sightTo) else 1f); val a = x(p); val b = y(p)
+        val u = cam.scale * sightBig * (if (film == null && !demo) (.9f + .1f * min(1f, sightIn / sightTo)) * (if (rank == 3) 1f + .3f * bounce(clock - medal - 2.2f) else 1f) else 1f); val a = x(p); val b = y(p)
         spot.set(a - m.w * u / 2, b - m.h * u / 2, a + m.w * u / 2, b + m.h * u / 2)
         if (spot.right < 0 || spot.left > cam.w || spot.bottom < 0 || spot.top > cam.h) return
-        stamp.color = alpha(ink, (if (demo) .15f else .11f) * sightIn); c.drawBitmap(m.pic, null, spot, stamp)
+        // La troisieme etoile dore le monument : dans la partie, sur l'affiche, puis a l'accueil, tant que le record tient.
+        if (film != null || clock >= giltAt) { giltAt = clock + .5f; val t = s.state.twist; val top = goals(s.state.game, s.state.city, t).last()
+            gilded = if (demo && film == null) store.best(s.state.city, s.state.game) >= top else !s.state.free && s.state.delivered >= top && (rank < 3 || clock - medal > 2.2f) }
+        val goal = if (gilded) 1f else 0f; gilt = if (film != null || clock - opened < .1f) goal else gilt + (goal - gilt) * min(1f, frame * 2.5f)
+        stamp.color = alpha(mix(ink, LINE_COLORS[2], gilt), lerp(if (demo) .15f else .11f, if (demo) .85f else .5f, gilt) * sightIn); c.drawBitmap(m.pic, null, spot, stamp)
     }
     private fun nodes(s: Sim) = s.state.stations.map { it.pos } + s.state.houses.map { it.pos } + s.state.shops.map { it.body }
     /** Ce point mord-il sur l'image, telephone debout ou couche ? */
