@@ -158,6 +158,8 @@ class Stage(context: Context) : SurfaceView(context) {
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
     private var fence: Fence? = null
     private var warm = false
+    /** L'image a blanc est partie : rien d'autre a envoyer tant qu'elle n'est pas sortie. */
+    val warming get() = fence != null
     /** Une image complete est sortie de la carte graphique. */
     fun warm(): Boolean {
         val f = fence ?: return warm

@@ -1,0 +1,41 @@
+package com.demalet.minitransport.core
+
+import kotlin.math.*
+
+/** Ou la ville coince : une memoire des dernieres secondes de jeu, que la carte montre en pause. */
+class Strain(private val g: Sim) {
+    private val heat = HashMap<Long, Float>()
+    private val runs = HashMap<Int, Long>()
+    private var due = 0f
+
+    fun step(dt: Float) { due += dt; if (due >= EVERY) { sample(due); due = 0f } }
+
+    private fun sample(d: Float) {
+        if (!g.state.road) { for (t in g.state.fleet) pass(t); return }
+        // Rues et canaux : combien de voitures y restent arretees, en moyenne.
+        val fade = exp(-d / SPAN); val i = heat.entries.iterator()
+        while (i.hasNext()) { val e = i.next(); if (e.value < .02f) i.remove() else e.setValue(e.value * fade) }
+        if (g.state.canal) for (v in g.state.vapos) wait(v.boat, d) else for (c in g.state.cars) if (!c.bike) wait(c, d)
+    }
+    private fun wait(c: Car, d: Float) {
+        if (c.stopped || c.i + 1 >= c.way.size) return
+        val slow = 1f - c.v / 22f; if (slow > 0f) heat.merge(Cell.key(c.way[c.i], c.way[c.i + 1]).toLong(), slow * d / SPAN, Float::plus)
+    }
+    /** Rails : une rame qui part pleine en laissant du monde a quai charge son troncon ; une rame qui emmene tout le monde le soulage. */
+    private fun pass(t: Tram) {
+        if (t.stopped || flies(t.line) || t.line == SEA) return
+        val k = seg(t.line, t.from, t.to); if (runs.put(t.id, k) == k) return
+        val s = g.state.stations.firstOrNull { it.id == t.from } ?: return
+        val left = if (t.riders.size < t.capacity) 0f else min(1f, s.waiting.size / (.7f * g.room(s)))
+        heat[k] = (heat[k] ?: 0f) * .6f + left * .4f
+    }
+    private fun seg(l: Int, a: Int, b: Int) = l * 1_000_000_000_000L + min(a, b) * 1_000_000L + max(a, b)
+
+    /** Rues chargees : troncon et intensite, de 0 a 1. */
+    fun streets(): Map<Int, Float> = heat.entries.mapNotNull { (k, v) -> val x = level((v - .5f) / 2.2f); if (x > 0f && Cell.ends(k.toInt()).let { (a, b) -> g.net.has(a, b) }) k.toInt() to x else null }.toMap()
+    /** Troncon i de la ligne : intensite, de 0 a 1. */
+    fun rail(l: Line, i: Int): Float = level(((heat[seg(l.id, l.stops[i], l.stops[(i + 1) % l.stops.size])] ?: 0f) - .2f) / .6f)
+    private fun level(x: Float) = x.coerceIn(0f, 1f)
+
+    companion object { private const val EVERY = .25f; /** Duree de la memoire, en secondes de jeu. */ private const val SPAN = 18f }
+}

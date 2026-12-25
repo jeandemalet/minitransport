@@ -1,0 +1,55 @@
+package com.demalet.minitransport
+
+import android.graphics.*
+import com.demalet.minitransport.core.*
+import com.demalet.minitransport.GameView.Companion.ALERT
+import kotlin.math.*
+
+/** En pause, la carte rougit la ou ca coince : rues bouchees, trains qui partent pleins en laissant du monde a quai. */
+internal class Blush(private val g: GameView) {
+    /** Une gare en volume ne se laisse pas recouvrir : au-dessus de la maquette, le halo s'arrete a son pied. */
+    private class Spot(val pts: List<V2>, val heat: Float, val inner: List<V2> = pts)
+    private var k = 0f; private var readAt = -9f; private var of: Sim? = null
+    private var low = emptyList<Spot>(); private var high = emptyList<Spot>()
+    private var since = -9f
+
+    fun tick(s: Sim) {
+        val on = g.speed == 0 && !g.demo && s.state.phase == Phase.PLAY && !s.state.canal
+        if (!on) since = g.clock
+        k += ((if (on) 1f else 0f) - k) * min(1f, g.frame * 6f); if (k < .01f) { k = 0f; if (!on) return }
+        if (of !== s || on && g.clock - readAt > .3f) { of = s; readAt = g.clock; read(s) }
+    }
+    private fun read(s: Sim) {
+        if (s.state.road) {
+            val (sky, ground) = s.strain.streets().entries.partition { Cell.ends(it.key).let { (a, b) -> s.net.fast(a, b) } }
+            low = ground.map { (e, x) -> Cell.ends(e).let { (a, b) -> Spot(listOf(Cell.pos(a), Cell.pos(b)), x) } }.sortedBy { it.heat }
+            high = sky.filter { it.key in s.state.highways }.map { (e, x) -> Spot(g.flown(s, e).pts, x) }
+        } else low = s.state.network.flatMap { l -> l.tracks.indices.mapNotNull { i -> s.strain.rail(l, i).let { if (it > .15f) Spot(l.tracks[i].pts, it, l.tracks[i].let { t -> val m = min(27f, t.length * .4f); (0..16).map { j -> t.at(lerp(m, t.length - m, j / 16f)) } }) else null } } }.sortedBy { it.heat }
+    }
+    /** Un halo sous la rue ou les voies, a deux couronnes. */
+    fun halo(c: Canvas, s: Sim) { val w = if (s.state.road) 2 * Streets.WIDE else GameView.LINE_W; paint(c, low, w + 34f, .2f); paint(c, low, w + 19f, .42f) }
+    /** La chaussee elle-meme se teinte, sous les voitures. */
+    fun ground(c: Canvas) = paint(c, low, 2 * Streets.WIDE, .62f)
+    fun sky(c: Canvas) = paint(c, high, 23f, .6f)
+    /** Par-dessus la maquette. */
+    fun above(c: Canvas, s: Sim) { val w = if (s.state.road) 2 * Streets.WIDE else GameView.LINE_W; paint(c, low, w + 26f, .24f, true); paint(c, low, w + 7f, .5f, true); paint(c, high, 23f, .5f) }
+    private fun paint(c: Canvas, l: List<Spot>, w: Float, most: Float, inner: Boolean = false) {
+        if (k <= 0f || l.isEmpty() || g.mute) return
+        // Une seule couche : deux troncons qui se touchent ne se foncent pas l'un l'autre.
+        val z = c.saveLayerAlpha(0f, 0f, g.width.toFloat(), g.height.toFloat(), (255 * k * most * (.93f + .07f * sin(g.clock * 3f))).toInt()); val pen = g.stroke; pen.strokeCap = Paint.Cap.ROUND
+        for (e in l) { pen.color = g.mix(AMBER, ALERT, g.ease(.2f, .75f, e.heat)); g.band(c, if (inner) e.inner else e.pts, w * (.72f + .28f * e.heat)) }
+        c.restoreToCount(z)
+    }
+    /** La premiere fois, une phrase le dit, pres du pire endroit. */
+    fun word(c: Canvas, s: Sim) {
+        if (k <= 0f || g.demo || g.store.tips and SEEN != 0 || g.drag != null) return
+        val top = (low + high).maxByOrNull { it.heat }?.takeIf { it.heat > .35f } ?: return; val a = g.clock - since; if (a > 6f) { g.store.tips = g.store.tips or SEEN; return }
+        val z = g.ease(.5f, .8f, a) * (1f - g.ease(5.6f, 6f, a)); if (z <= 0f) return
+        val p = top.pts[top.pts.size / 2]; val t = g.text; val dp = g.dp; t.textSize = 13.5f * dp; t.textAlign = Paint.Align.CENTER
+        val words = listOf("En pause, la carte rougit où ça coince", if (s.state.road) "Ici, les voitures n'avancent plus" else "Ici, les trains partent pleins")
+        val w = words.maxOf { t.measureText(it) } / 2 + 14 * dp; val h = 50 * dp
+        val x = g.x(p).coerceIn(w + 8 * dp, max(w + 8 * dp, g.width - w - 8 * dp)); val y = (g.y(p) - 48 * dp).coerceIn(h + 118 * dp, max(h + 118 * dp, g.height - g.dock))
+        g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x - w, y - h, x + w, y, 10 * dp, 10 * dp, g.fill); t.color = g.alpha(g.ground, z); words.forEachIndexed { i, l -> c.drawText(l, x, y - h + (20 + 18 * i) * dp, t) }
+    }
+    companion object { const val SEEN = 16777216; private const val AMBER = 0xFFD98A3C.toInt() }
+}

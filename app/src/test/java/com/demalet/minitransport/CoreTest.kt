@@ -160,6 +160,19 @@ class CoreTest {
         }
     }
 
+    /** En pause, la carte ne rougit que la ou ca coince : jamais partout, et presque toujours quand la partie se perd. */
+    @Test fun strainShowsTheBottleneck() {
+        for (g in Game.entries) {
+            val r = cities(g).flatMap { c -> (2L..4L).map { c.id to it } }.parallelStream().map { (c, k) ->
+                val s = Sim.of(g, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0; val share = ArrayList<Float>()
+                fun red(): Pair<Int, Int> = if (s.state.road) s.strain.streets().count { it.value > .3f } to s.state.roads.size else s.state.network.sumOf { l -> (0 until l.segments).count { s.strain.rail(l, it) > .3f } } to s.state.network.sumOf { it.segments }
+                while (s.state.phase != Phase.OVER && s.state.day < 60) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear(); if (n % 1800 == 0) red().let { (x, y) -> if (y > 0) share += x / y.toFloat() } }
+                val end = red(); Triple(share.average().toFloat(), end.first / max(1, end.second).toFloat(), end.first) }.toList()
+            println("STRAIN ${g.name} en cours ${"%.3f".format(r.map { it.first }.average())} max ${"%.2f".format(r.maxOf { it.first })} fin ${"%.3f".format(r.map { it.second }.average())} troncons ${r.map { it.third }.sorted()} ")
+            if (g != Game.PORT) { assertTrue("${g.name} rougit trop", r.maxOf { it.first } < .15f); assertTrue("${g.name} muet", r.count { it.third > 0 } > r.size * .85f) }
+        }
+    }
+
     /** Une grande gare arrive d'elle-meme le deuxieme soir, dans toutes les villes, puis d'autres. */
     @Test fun hubsAreGiven() {
         for (c in CITIES) {

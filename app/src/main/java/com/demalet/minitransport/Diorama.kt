@@ -165,7 +165,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (here !== e) { here = e; stage.lift = lift; g.cam.rise = { p -> lift(p.x, p.y) } }
         if (!stage.has("ground0") { it == made || (it as? Pair<*, *>)?.first == made } || !stage.has("water0", made) || !stage.has("ground1", made) || !stage.has("water1", made)) { country(g.night); if (g.depth > 0f) names.clear(); return false }
         // Premiere image a blanc, sous le plan : la carte graphique prepare ses matieres sans que rien ne noircisse.
-        if (!stage.warm()) { show(s); stage.draw(g.cam, System.nanoTime()); return false }
+        if (!stage.warm()) { if (!stage.warming) { show(s); stage.draw(g.cam, System.nanoTime()) }; return false }
         return true
     }
     /** Plantes et batiments d'un carre de carte, une piece par matiere ; key ne change que si son contenu change. */

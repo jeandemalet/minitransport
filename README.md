@@ -64,6 +64,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`).
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
 - Autoroutes qui se croisent : chacune son étage (`tier`).
+- Comprendre où ça coince : `core/Strain` retient, sur une vingtaine de secondes, les rues où des voitures restent arrêtées et les trains partis pleins ; en pause, `Blush` les teinte. À la fin, `core/Verdict` tire de l'état de la ville la cause la plus nette de la défaite, en une phrase.
 - Défi du jour (`core/Daily.kt`) : la date donne le jeu, la ville, la carte et une règle parmi douze (`Twist`), les mêmes pour tout le monde. Cinq semaines se rejouent, une partie et un meilleur score par jour (`Store.challenge`). `CoreTest.dailies` mesure la durée de chaque règle.
 - Sons : `SON=1` et `CoreTest.listen` enregistrent chaque jeu et chaque signal en WAV. Un téléphone ne rend rien sous 250 Hz : tout son utile a des harmoniques au-dessus.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.

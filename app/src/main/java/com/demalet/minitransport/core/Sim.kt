@@ -50,6 +50,8 @@ class Sim(val state: GameState) {
     private var blocked: Set<Int> = emptySet()
     /** Ce que les rues de cette ville ont de particulier. */
     val manners = state.habit?.let { h -> TRAITS[state.city]?.takeIf { state.road && !state.canal }?.let { Manners(this, net, it, h) } }
+    /** Ce que la carte montre en pause : ou ca coince. */
+    val strain = Strain(this)
     internal fun dice() = rng
     /** Reseaux d'eau et d'electricite, dans leur jeu seulement. */
     /** Meilleurs trajets deja calcules, oublies a chaque changement de reseau. */
@@ -262,6 +264,7 @@ class Sim(val state: GameState) {
         if (state.phase != Phase.PLAY) return
         state.time += dt; diary.note()
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
+        strain.step(dt)
         if (state.canal) { growTown(dt); if (gather(dt)) { lagoon!!.step(dt); net.flow(state.vapos.map { it.boat }, dt, arrive = lagoon::docked, lost = lagoon::lost) }; return }
         if (state.road) { growTown(dt); manners?.step(dt); if (trade(dt)) traffic(dt); return }
         if (crew() != crewed) route()

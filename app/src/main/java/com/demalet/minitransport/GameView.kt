@@ -205,6 +205,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         wasX = panX; wasY = panY
         settle(s)
         synth.night = nightAt(s.dayPart)
+        blush.tick(s)
         scene(c, s, now)
         // Fin de partie : le tableau de bord s'efface pendant que la camera avance.
         if (focus < .02f) drawHud(c, s)
@@ -275,6 +276,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Dessin et gestes du jeu de l'eau et de l'electricite, puis des villes d'eau. */
     internal val canals = Canals(this)
     internal val habits = Habits(this)
+    private val blush = Blush(this)
     internal var wasX = 0f
     internal var wasY = 0f
 
@@ -557,6 +559,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val low = height - dock * 1.35f; val high = (if (upright) 150 else 135) * dp
         if (veil == null || veilOf != ground * 31 + height) { veilOf = ground * 31 + height
             veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .86f)), floatArrayOf(0f, high / height, low / height, 1f), Shader.TileMode.CLAMP) }
+        blush.above(c, s)
         glare2.shader = veil; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
         if (s.state.road) {
             if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
@@ -596,6 +599,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         stroke.strokeCap = Paint.Cap.ROUND
         if (mute) { walks.removeAll { clock >= it.t1 }; drawLines(c, s, false); drawHills(c, s); drawLines(c, s, true); drawHandles(c, s); return }
         drawRunways(c, s)
+        blush.halo(c, s)
         drawLines(c, s, false); drawHills(c, s); drawLines(c, s, true)
         drawHandles(c, s)
         drawDrag(c, s)
@@ -667,7 +671,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var laidAt = -1
     internal fun drawTown(c: Canvas, s: Sim) {
         drawSight(c, s); drawGrove(c, s)
-        c.save(); habits.open(c, s); streets.draw(c, s); c.restore(); habits.over(c, s)
+        blush.halo(c, s); c.save(); habits.open(c, s); streets.draw(c, s); c.restore(); habits.over(c, s); blush.ground(c)
         drawHills(c, s); habits.climb(c, s)
         drawHomes(c, s)
         fun up(k: Car) = !k.stopped && k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1])
@@ -679,6 +683,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         drawHighways(c, s)
         // La maison au bout d'une bretelle reste visible.
         for (h in s.state.houses) if (s.net.landing(h.cell)) drawHouse(c, h)
+        blush.sky(c)
         for (k in s.state.cars) if (up(k)) drawAuto(c, s, k)
         habits.crowds(c, s); drawRings(c)
         drawPins(c, s); habits.sky(c, s)
@@ -1882,6 +1887,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
 
         drawTitle(c, s)
+        blush.word(c, s)
         drawNote(c)
         drawAxe(c)
         drawBits(c)
