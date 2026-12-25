@@ -850,7 +850,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (spot.right < 0 || spot.left > cam.w || spot.bottom < 0 || spot.top > cam.h) return
         // La troisieme etoile dore le monument : dans la partie, sur l'affiche, puis a l'accueil, tant que le record tient.
         if (film != null || clock >= giltAt) { giltAt = clock + .5f; val t = s.state.twist; val top = goals(s.state.game, s.state.city, t).last()
-            gilded = if (demo && film == null) store.best(s.state.city, s.state.game) >= top else !s.state.free && s.state.delivered >= top && (rank < 3 || clock - medal > 2.2f) }
+            gilded = if (film != null) film.replay.score >= top else if (demo) store.best(s.state.city, s.state.game) >= top else !s.state.free && s.state.delivered >= top && (rank < 3 || clock - medal > 2.2f) }
         val goal = if (gilded) 1f else 0f; gilt = if (film != null || clock - opened < .1f) goal else gilt + (goal - gilt) * min(1f, frame * 2.5f)
         stamp.color = alpha(mix(ink, LINE_COLORS[2], gilt), lerp(if (demo) .15f else .11f, if (demo) .85f else .5f, gilt) * sightIn); c.drawBitmap(m.pic, null, spot, stamp)
     }
