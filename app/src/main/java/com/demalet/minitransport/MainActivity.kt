@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -296,43 +297,6 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Huge(t: String, size: Int = 54, color: Color = Cream) = Text(t, Modifier.padding(horizontal = 20.dp), fontSize = size.sp, lineHeight = (size * 1.08f).sp, fontFamily = Heavy, color = color, textAlign = TextAlign.Center)
 
     // ================================================================ accueil
-    /** Petit reseau qui vit tout seul derriere le nom de la ville. */
-    private fun postcard(id: String, seed: Long): Sim = Sim(id, seed).also { s ->
-        s.state.bridges = 99; s.state.tunnels = 99; s.state.lines = 3; s.state.trams = 5; s.state.wagons = 3
-        s.state.time = Sim.DAY * 2.2f; s.state.day = 2
-        var n = 0
-        while (s.state.stations.size < 10 && n++ < 60) { s.state.nextStation = 0f; s.step(.02f) }
-        val left = s.state.stations.toMutableList()
-        fun tour(count: Int) {
-            val a = left.minByOrNull { it.x + it.y } ?: return
-            left -= a
-            var l: Line? = null; var end = a
-            repeat(count) { val b = left.minByOrNull { it.pos.dist(end.pos) } ?: return@repeat; left -= b; if (l == null) l = s.open(end.id, b.id) else s.extend(l!!, true, b.id); end = b }
-            l?.let { s.addTram(it.id) }
-            left += end
-        }
-        tour(4); tour(3); tour(3)
-        s.state.fleet.firstOrNull()?.let { s.addWagon(it); s.addWagon(it) }
-    }
-    /** La meme vitrine pour les routes : trois couleurs, leurs maisons, une autoroute. */
-    private fun suburb(id: String, seed: Long): Sim = Sim.of(Game.ROAD, id, seed).also { s ->
-        s.state.run { bridges = 99; tunnels = 99; roadStock = 900; highwayStock = 1; time = Sim.DAY * 2.2f; day = 4 }
-        var n = 0
-        while ((s.state.houses.size < 12 || s.state.shops.size < 3) && n++ < 60) { s.state.nextHouse = 0f; s.step(.02f) }
-        for (h in s.state.houses) s.state.shops.filter { it.color == h.color }.minByOrNull { it.pos.dist(h.pos) }?.let { s.link(h.cell, it.cell) }
-        s.state.houses.maxByOrNull { h -> s.state.shops.filter { it.color == h.color }.minOfOrNull { it.pos.dist(h.pos) } ?: 0f }?.let { h -> s.state.shops.firstOrNull { it.color == h.color }?.let { s.addHighway(h.cell, it.cell) } }
-    }
-
-    /** Vitrine des villes d'eau : trois lieux, leurs palais, et une ligne de vaporetto. */
-    private fun haven(id: String, seed: Long): Sim = Sim.of(Game.PORT, id, seed).also { s ->
-        s.state.run { roadStock = 900; pierStock = 1; vapoStock = 2; time = Sim.DAY * 2.2f; day = 4 }
-        var n = 0
-        while ((s.state.houses.size < 10 || s.state.shops.size < 3) && n++ < 60) { s.state.nextHouse = 0f; s.step(.02f) }
-        for (h in s.state.houses) s.serve(h)
-        s.lagoon?.let { l -> for (i in 0..3) l.loose(0)?.let(s::pave) ?: break; l.advise()?.let(l::add); for (b in s.state.shops.take(2)) l.launch(b) }
-        s.events.clear()
-    }
-
     /** Vitrines deja construites : revenir sur une ville ou changer d'etage ne la fait jamais disparaitre. */
     private val towns = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<Sim>>(32, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<Sim>>) = size > 18 }
     private val studio = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -353,11 +317,11 @@ class MainActivity : ComponentActivity() {
         // Quatre etages : rails, routes, port, reseaux. On glisse vers le haut ou le bas pour en changer.
         val mode = remember { Animatable(store.game.ordinal.toFloat()) }
         fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
-        // Les voisines se preparent d'avance, a cote puis au-dessus et au-dessous.
-        LaunchedEffect(Unit) { snapshotFlow { pager.targetPage to kotlin.math.round(mode.targetValue).toInt().coerceIn(0, Game.entries.lastIndex) }.collect { (i, k) ->
-            town(Game.entries[k], i, draw)
-            for (j in listOf(i + 1, i - 1)) if (j in CITIES.indices) town(Game.entries[k], j, draw)
-            for (g in Game.entries) town(g, i, draw)
+        // Celle qu'on regarde d'abord, seule ; puis les voisines, a cote, au-dessus et au-dessous.
+        LaunchedEffect(Unit) { snapshotFlow { pager.targetPage to kotlin.math.round(mode.targetValue).toInt().coerceIn(0, Game.entries.lastIndex) }.collectLatest { (i, k) ->
+            town(Game.entries[k], i, draw).join()
+            for (j in listOf(i + 1, i - 1)) if (j in CITIES.indices) town(Game.entries[k], j, draw).join()
+            for (g in Game.entries) town(g, i, draw).join()
         } }
         val wire = wire.current
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().pointerInput(Unit) {
@@ -386,15 +350,17 @@ class MainActivity : ComponentActivity() {
             }
             Text(if (upright) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
-                UpdateButton()
+                // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
+                if (!upright) UpdateButton()
                 // Jaune tant que le defi du jour attend.
                 val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
                 Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
+            if (upright) Box(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp)) { UpdateButton() }
             // Un echec de mise a jour s'explique sous son bouton.
             (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
-                Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 114.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
+                Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
             }
         }
     }

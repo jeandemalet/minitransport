@@ -469,7 +469,24 @@ class Sim(val state: GameState) {
     }
     private fun crossed(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> land.water(q) || land.hill(q) } }
 
+    /** Maisons et lieux dont l'entree donne encore sur le dehors, le plus grand espace d'un seul tenant, si une maison ou un lieu de plus naissait ici. */
+    private fun airy(home: Int = -1, more: Shop? = null): Int {
+        val zone = IntArray(64 * 23); val all = if (more != null) state.shops + more else state.shops; val homes = state.houses.map { it.cell } + listOf(home).filter { it >= 0 }
+        for (c in zone.indices) if (!Cell.inside(c) || c in blocked) zone[c] = -1
+        for (c in homes) zone[c] = -1
+        for (b in all) { for (c in b.covers) if (c in zone.indices) zone[c] = -1; if (!state.canal) zone[b.cell] = -1 }
+        var n = 0; var best = 0; var most = 0; val todo = IntArray(zone.size)
+        for (from in zone.indices) if (zone[from] == 0) {
+            n++; var i = 0; var k = 0; todo[k++] = from; zone[from] = n
+            while (i < k) { val c = todo[i++]; for (y in -1..1) for (x in -1..1) { val e = c + y * 64 + x; if (e in zone.indices && zone[e] == 0) { zone[e] = n; todo[k++] = e } } }
+            if (k > most) { most = k; best = n }
+        }
+        fun out(c: Int, wide: Boolean) = (-1..1).any { y -> (-1..1).any { x -> (wide || x == 0 || y == 0) && zone.getOrElse(c + y * 64 + x) { -1 } == best } }
+        return homes.count { out(it, !state.canal) } + all.count { if (state.canal) zone[it.cell] == best else out(it.cell, true) }
+    }
+
     private fun buildShop(color: Int): Shop? {
+        val before = airy()
         val r = scope()
         var best: Shop? = null; var top = -1e9f
         // Dans une ville serree, les batiments se rapprochent plutot que de ne plus venir.
@@ -481,13 +498,14 @@ class Sim(val state: GameState) {
             // Loin des autres batiments, avec de la place devant l'entree.
             val gap = state.shops.minOfOrNull { it.body.dist(s.body) } ?: 400f
             val score = min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f + (basins?.shore(s.pos)?.let { min(it, 120f) * 1.2f - max(0f, it - 200f) * 2f } ?: 0f)
-            if (score > top) { top = score; best = s }
+            // Rien ne nait qui murerait un voisin, ni soi-meme.
+            if (score > top && airy(more = s) > before) { top = score; best = s }
         }
         return best?.let { b -> Shop(state.nextId++, color, b.cell, b.dir, state.time).also { state.shops += it; mapTown(); if (state.canal) lagoon!!.gondola(it); events += Event.NewShop(it.id, it.pos.x) } }
     }
     private fun buildHouse(color: Int): House? {
         val shops = state.shops.filter { it.color == color }.ifEmpty { return null }
-        val kin = state.houses.filter { it.color == color }
+        val kin = state.houses.filter { it.color == color }; val before = airy()
         var best = -1; var top = -1e9f
         repeat(120) {
             // Souvent pres d'une maison de la meme couleur : un quartier se forme.
@@ -499,7 +517,7 @@ class Sim(val state: GameState) {
             // En ville d'eau, un palais est rarement pose sur la rive : c'est au joueur d'y mener un canal.
             val score = if (basins != null) { val d = basins.shore(q); -abs(q.dist(shop.pos) - 330f) * .5f + min(d, 100f) * .5f - max(0f, d - 200f) * 2f + rng.nextFloat() * 120f }
                 else -abs(q.dist(shop.pos) - 230f) - (if (crossed(q, shop.pos)) lerp(420f, 120f, rank) else 0f) + rng.nextFloat() * 90f
-            if (score > top) { top = score; best = c }
+            if (score > top && airy(c) > before) { top = score; best = c }
         }
         if (best < 0) return null
         return House(state.nextId++, color, best, state.time).also { h ->

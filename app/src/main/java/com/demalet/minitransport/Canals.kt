@@ -79,9 +79,9 @@ internal class Canals(private val g: GameView) {
     /** Les bras d'eau et la mer, bordes d'un quai de pierre. */
     private fun waters(c: Canvas, s: Sim, rim: Boolean) {
         stroke.strokeCap = Paint.Cap.ROUND
-        if (rim) { stroke.color = stone; for (r in s.land.rivers) g.band(c, r.pts, r.width + 7f); stroke.strokeWidth = 7f * g.cam.scale; for (l in s.land.lakes) c.drawPath(g.trace(l, true), stroke) }
-        val col = sea; stroke.color = col; for (r in s.land.rivers) g.band(c, r.pts, r.width)
-        fill.color = col; for (l in s.land.lakes) c.drawPath(g.trace(l, true), fill)
+        if (rim) { stroke.color = stone; for (r in s.land.rivers) g.band(c, r.open, r.width + 7f); stroke.strokeWidth = 7f * g.cam.scale; for (l in s.land.open) c.drawPath(g.trace(l, true), stroke) }
+        val col = sea; stroke.color = col; for (r in s.land.rivers) g.band(c, r.open, r.width)
+        fill.color = col; for (l in s.land.open) c.drawPath(g.trace(l, true), fill)
     }
     /** Rides : de courts traits qui respirent, au large des rives ; portes par le vent ou par le fleuve, ils filent dans son sens. */
     private var ripples = emptyList<V2>(); private var rippleOf: Sim? = null

@@ -6,9 +6,15 @@ import kotlin.random.Random
 const val WORLD_W = 1600f
 const val WORLD_H = 900f
 
+/** Les eaux s'arretent peu apres la carte : ceci les etire vers l'horizon, k fois plus loin. */
+fun beyond(p: V2, k: Float) = V2(beyond(p.x, -700f, 2300f, k), beyond(p.y, -700f, 1600f, k))
+private fun beyond(v: Float, lo: Float, hi: Float, k: Float) = if (v < lo) v + (v - lo) * k else if (v > hi) v + (v - hi) * k else v
+
 class River(private val points: List<V2>, val width: Float) {
     fun atLeast(w: Float) = if (width < w) River(points, w) else this
     val pts = rounded(points, false, 60f)
+    /** A dessiner : le meme cours, prolonge. */
+    val open = pts.map { beyond(it, 4f) }
     val frame = Frame(pts)
     fun near(p: V2, m: Float): Boolean { if (!frame.near(p, m)) return false; for (i in 1 until pts.size) if (distToSegment(p, pts[i - 1], pts[i]) < m) return true; return false }
 }
@@ -20,6 +26,7 @@ class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hi
     fun hill(p: V2, margin: Float = 0f): Boolean { for ((i, l) in hills.withIndex()) if (brows[i].near(p, margin.coerceAtLeast(0f) + 1f) && (inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin })) return true; return false }
     val raw = lakes
     val lakes = lakes.map { rounded(it, true, 60f) }
+    val open = this.lakes.map { l -> l.map { beyond(it, 4f) } }
     val frames = this.lakes.map(::Frame)
     val brows = this.hills.map(::Frame)
     fun water(p: V2, margin: Float = 0f): Boolean {

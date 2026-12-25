@@ -15,8 +15,7 @@ class Relief(private val t: Terrain, seed: Long) {
         return lerp(lerp(hash(a, b), hash(a + 1, b), u), lerp(hash(a, b + 1), hash(a + 1, b + 1), u), v) }
 
     // Les eaux s'arretent peu apres la carte : on les etire jusqu'a l'horizon.
-    private fun far(v: Float, lo: Float, hi: Float) = if (v < lo) v + (v - lo) * 34f else if (v > hi) v + (v - hi) * 34f else v
-    private fun far(p: V2) = V2(far(p.x, -700f, 2300f), far(p.y, -700f, 1600f))
+    private fun far(p: V2) = beyond(p, 34f)
     /** Un trace d'eau, coupe en troncons de quelques points : loin d'un troncon, on ne mesure rien. */
     private class Water(val pts: List<V2>, val half: Float) { val frame = Frame(pts)
         private val ring = if (half == 0f) pts + pts.first() else pts

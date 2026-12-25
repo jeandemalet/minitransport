@@ -259,11 +259,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val at = s.state.stations.map { it.pos } + s.state.houses.map { it.pos } + s.state.shops.map { it.body }
         val lo = V2(at.minOf { it.x }, at.minOf { it.y }); val hi = V2(at.maxOf { it.x }, at.maxOf { it.y })
         val (across, along) = if (upright) hi.y - lo.y to hi.x - lo.x else hi.x - lo.x to hi.y - lo.y
-        // La carte occupe le haut ; le nom et la ligne, le bas.
-        cam.scale = min(cam.w * (if (upright) 1f else .58f) / (across + if (s.state.canal) 190f else 150f), cam.h * (if (upright) .37f else .6f) / (along + if (s.state.canal) 170f else 110f))
+        // La carte occupe le haut ; le nom et la ligne, le bas. Couchee, elle se range sous les boutons, ou a leur gauche si elle y est plus grande ; seul le metro y a la place, les autres jeux ont un arret en haut.
+        val a = across + if (s.state.canal) 190f else 150f; val l = along + if (s.state.canal) 170f else 110f
+        fun fit(x: Float, y: Float) = min(cam.w * x / a, cam.h * y / l)
+        val under = fit(.58f, .43f); val beside = if (s.state.road) 0f else fit(.41f, .6f)
+        cam.scale = if (upright) fit(1f, .37f) else max(under, beside)
         cam.cx = (lo.x + hi.x) / 2; cam.cy = (lo.y + hi.y) / 2
-        if (!upright) cam.cx -= cam.w * .19f / cam.scale
-        cam.oy = -cam.h * (if (upright) .155f else .15f)
+        if (!upright) cam.cx -= cam.w * (if (under > beside) .19f else .035f) / cam.scale
+        cam.oy = -cam.h * (if (upright) .155f else if (under > beside) .125f else .15f)
         settle(s); drawWorld(canvas ?: return, s)
         // Vitrine figee pendant les tests : une vue animee n'est jamais au repos.
         if (still) postInvalidateDelayed(500) else postInvalidateOnAnimation()
@@ -577,8 +580,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         c.drawColor(ground)
         if (mute && s.state.road) { quiet(s); return }
         if (canal) { canals.world(c, s); return }
-        for (l in s.land.lakes) { fill.color = water; c.drawPath(trace(l, true), fill) }
-        for (r in s.land.rivers) { stroke.color = water; band(c, r.pts, r.width) }
+        for (l in s.land.open) { fill.color = water; c.drawPath(trace(l, true), fill) }
+        for (r in s.land.rivers) { stroke.color = water; band(c, r.open, r.width) }
         if (s.state.road) { drawTown(c, s); return }
         // Ponts : l'eau s'ecarte de part et d'autre de la voie.
         stroke.strokeCap = Paint.Cap.BUTT
