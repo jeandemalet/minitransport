@@ -166,7 +166,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun scatter(s: Sim, n: Float) {
         val e = here ?: return; val now = g.clock
         // La ville grandit avec les voyageurs transportes.
-        val top = if (s.state.free) 900 else goals(s.state.game, s.state.city).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
+        val top = if (s.state.free) 900 else goals(s.state.game, s.state.city, s.state.twist).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
         val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
         if (key != plantKey || done.isNotEmpty()) {
@@ -231,7 +231,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private val risen = FloatArray(3)
     private var risenOf: Sim? = null
     private fun balloons(s: Sim, n: Float) {
-        val won = if (s.state.free) 0 else stars(s.state.game, s.state.city, s.state.delivered); val now = g.clock
+        val won = if (s.state.free) 0 else stars(s.state.game, s.state.city, s.state.delivered, s.state.twist); val now = g.clock
         if (risenOf !== s) { risenOf = s; posts.fill(null); spots.fill(null); look.fill(0f); for (i in 0..2) risen[i] = if (i < won) now - 60f else -1f }
         val a = g.cam.angle; val drift = V2(-sin(a), cos(a)) * (175f * tan(g.cam.tilt))
         for (i in 0 until min(3, won)) {

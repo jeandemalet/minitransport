@@ -3,19 +3,19 @@ package com.demalet.minitransport.core
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** La regle d'un defi : une seule par partie. gift : ce qu'elle met en avant ; bonus : ce qu'elle offre chaque soir. */
-enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null) {
-    EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN),
-    QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE),
+/** La regle d'un defi : une seule par partie. gift : ce qu'elle met en avant ; bonus : ce qu'elle offre chaque soir ; reach : paliers des etoiles, plus hauts quand la foule est plus dense. */
+enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null, val reach: Float = 1f) {
+    EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.5f),
+    QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE, reach = 2.2f),
     GARES(Game.RAIL, "Grandes gares", "Une grande gare chaque soir, et la foule qui va avec", Gift.POLE, Gift.POLE),
-    MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL),
-    AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON),
-    VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE),
-    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE),
-    MANEGE(Game.ROAD, "Manège", "Un rond-point chaque soir, jamais de feu", Gift.ROND, Gift.ROND),
-    PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.FEU),
+    MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL, reach = 1.2f),
+    AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON, reach = 2f),
+    VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE, reach = .8f),
+    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE, reach = .9f),
+    MANEGE(Game.ROAD, "Manège", "Un rond-point chaque soir, jamais de feu", Gift.ROND, Gift.ROND, reach = 1.2f),
+    PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.FEU, reach = .9f),
     TORRENT(Game.PORT, "Grandes eaux", "L'eau qui court porte bien plus fort", Gift.ROUTE),
-    ABORD(Game.PORT, "Tous à bord", "Un vaporetto chaque soir, deux fois moins de canaux", Gift.VAPORETTO, Gift.VAPORETTO),
+    ABORD(Game.PORT, "Tous à bord", "Un vaporetto chaque soir, deux fois moins de canaux", Gift.VAPORETTO, Gift.VAPORETTO, reach = 1.8f),
     CARNAVAL(Game.PORT, "Carnaval", "La fête revient deux fois plus vite", Gift.PONTON),
 }
 

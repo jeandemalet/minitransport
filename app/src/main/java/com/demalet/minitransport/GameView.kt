@@ -1770,8 +1770,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
 
         // Trois etoiles a gagner ; la prochaine se remplit.
-        if (!g.free) goals(g.game, g.city).forEachIndexed { i, goal ->
-            val (px, py) = starAt(i); val was = if (i == 0) 0 else goals(g.game, g.city)[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
+        if (!g.free) goals(g.game, g.city, g.twist).forEachIndexed { i, goal ->
+            val (px, py) = starAt(i); val was = if (i == 0) 0 else goals(g.game, g.city, g.twist)[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
             val k = if (flying) 0f else ((shownScore - was) / (goal - was).toFloat()).coerceIn(0f, 1f); val r = 17 * dp * (1f + if (rank == i + 1) .5f * bounce(clock - medal - 2.2f) else 0f)
             Picto.draw(c, Sign.STAR, px, py, r, alpha(ink, .17f))
             if (k > 0f) { c.save(); c.clipRect(px - r, py + r * .42f - r * .84f * k, px + r, py + r); Picto.draw(c, Sign.STAR, px, py, r, if (k >= 1f) LINE_COLORS[2] else ink); c.restore() }

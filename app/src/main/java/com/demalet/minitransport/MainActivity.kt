@@ -616,7 +616,7 @@ class MainActivity : ComponentActivity() {
                 Icon(sign(d.twist.gift, d.game == Game.PORT), 36.dp, hue(2)); Text(d.twist.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text(d.twist.boon, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).heightIn(min = 46.dp), fontSize = 17.sp, lineHeight = 22.sp, color = Dark)
             Row(Modifier.padding(start = 22.dp, top = 6.dp).height(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Medals(if (best < 0) 0 else stars(d.game, d.city, best), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
+                Medals(if (best < 0) 0 else stars(d.game, d.city, best, d.twist), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
         }
         Stage {
             if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Facts() }; Box(Modifier.weight(.8f).padding(end = 24.dp), Alignment.Center) { Weeks(today, day, 33.dp) { day = it; chosen = it } } }
@@ -634,7 +634,7 @@ class MainActivity : ComponentActivity() {
     /** Un jour, une station : la forme dit les etoiles gagnees, rond pour aucune, triangle, carre, puis etoile. */
     @Composable private fun Weeks(today: java.time.LocalDate, day: java.time.LocalDate, cell: Dp, pick: (java.time.LocalDate) -> Unit) {
         val days = remember { Daily.weeks(today) }
-        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else stars(q.game, q.city, it) } } }
+        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else stars(q.game, q.city, it, q.twist) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
         Canvas(Modifier.size(cell * 7, cell * 5).semantics { contentDescription = "Calendrier des défis" }.pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
@@ -691,7 +691,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) { n.animateTo(s.state.delivered.toFloat(), tween(1300, easing = FastOutSlowInEasing)) }
             Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
             // Les etoiles gagnees tombent une a une pendant que le compte monte.
-            if (!s.state.free) Row(Modifier.padding(horizontal = 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city).forEachIndexed { i, g ->
+            if (!s.state.free) Row(Modifier.padding(horizontal = 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } } }
             // Un jeu vient de s'ouvrir : il s'annonce.

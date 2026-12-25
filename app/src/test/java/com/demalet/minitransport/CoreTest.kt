@@ -262,9 +262,11 @@ class CoreTest {
             val l = year.filter { it.twist == t }.take(12)
             fun run(active: Boolean) = l.parallelStream().map { d -> val s = d.start(); val b = Bot(s, active); var n = 0
                 while (s.state.phase != Phase.OVER && s.state.day < 40) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }; s }.toList()
-            val a = run(true); val d = a.map { it.state.time / Sim.DAY }.sorted(); val z = run(false).map { it.state.time / Sim.DAY }.sorted(); val stars = a.map { stars(it.state.game, it.state.city, it.state.delivered) }.sorted()
+            val a = run(true); val d = a.map { it.state.time / Sim.DAY }.sorted(); val z = run(false).map { it.state.time / Sim.DAY }.sorted(); val stars = a.map { stars(it.state.game, it.state.city, it.state.delivered, it.state.twist) }.sorted()
             println("DEFI ${t.name} ${d.joinToString { "%.1f".format(it) }} v=${a.map { it.state.delivered }.sorted()[a.size / 2]} etoiles=$stars passif=${"%.1f".format(z[z.size / 2])}")
             if (d[d.size / 2] < 3f) problems += "$t : trop dur"; if (d[d.size / 2] > 16f) problems += "$t : trop long"; if (d[d.size / 2] < z[z.size / 2] + .6f) problems += "$t : jouer ne paie pas"
+            // Ni donnees, ni hors d'atteinte : la troisieme etoile se merite.
+            if (stars.count { it == 3 } !in 2..9) problems += "$t : trois etoiles ${stars.count { it == 3 }} fois sur 12"
         }
         assertTrue(problems.toString(), problems.isEmpty())
     }

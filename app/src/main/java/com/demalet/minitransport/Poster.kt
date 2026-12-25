@@ -93,7 +93,7 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
         // Le compte, au-dessus de sa ligne, et les etoiles gagnees.
         text.textAlign = Paint.Align.RIGHT; text.textSize = 54 * u; text.color = ink; val n = replay.score.toString()
         c.drawText(n, w - m, y - 24 * u, text)
-        val gone = goals(end.game, end.city); val won = gone.count { replay.score >= it }
+        val gone = goals(end.game, end.city, end.twist); val won = gone.count { replay.score >= it }
         for (i in 0..2) Picto.draw(c, Sign.STAR, m + (11 + 25 * i) * u, y - 37 * u, 25 * u, if (i < won) LINE_COLORS[2] else g.mix(paper, ink, .16f))
     }
 

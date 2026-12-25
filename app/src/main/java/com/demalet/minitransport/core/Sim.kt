@@ -224,7 +224,7 @@ class Sim(val state: GameState) {
     /** Regle du defi en cours. */
     fun on(t: Twist) = state.twist == t
     /** Ce que la regle ajoute a la foule. */
-    private val crowdFactor = when (state.twist) { Twist.EXPRESS -> 1.55f; Twist.QUATRE -> 1.2f; Twist.GARES -> 1.3f; Twist.AFFLUENCE -> 1.05f; Twist.MOSAIQUE -> .85f; Twist.BOLIDES -> 1.15f; Twist.VIADUCS -> .95f; Twist.PALETTE -> .88f; Twist.TORRENT -> 1.2f; Twist.ABORD -> 1.6f; Twist.CARNAVAL -> 1.1f; else -> 1f }
+    private val crowdFactor = when (state.twist) { Twist.EXPRESS -> 1.75f; Twist.QUATRE -> 1.35f; Twist.GARES -> 1.3f; Twist.AFFLUENCE -> 1.2f; Twist.MOSAIQUE -> .85f; Twist.BOLIDES -> 1.15f; Twist.VIADUCS -> .95f; Twist.PALETTE -> .88f; Twist.TORRENT -> 1.2f; Twist.ABORD -> 2f; Twist.CARNAVAL -> 1.1f; else -> 1f }
     /** Matin et soir charges, creux entre les deux. */
     private fun rush() = crowdFactor * if (on(Twist.AFFLUENCE) || dayPart in .08f..(.3f) || dayPart in .62f..(.8f)) 1.3f else .85f
 
@@ -743,7 +743,7 @@ class Sim(val state: GameState) {
 
     internal fun arrived() {
         state.delivered++
-        val star = if (state.free) -1 else goals(state.game, state.city).indexOf(state.delivered)
+        val star = if (state.free) -1 else goals(state.game, state.city, state.twist).indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
         else if (state.delivered % 50 == 0) events += Event.Milestone(state.delivered)
         // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier.
