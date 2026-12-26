@@ -643,10 +643,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             }
         }
         for (h in q.houses) (h.id % 3).let { val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val y = perch(h.pos); val z = pop(h.id, .5f) * .92f; stage.put("house$it", h.pos.x, h.pos.y, y, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, leafy = -1f, make = Kit.house(it)); if (h.color == CAB) stage.put("depot$it", h.pos.x, h.pos.y, y, a, z, glow = .3f + n * 1.6f, make = Folk.depot(it)) }
-        // L'hiver, une maison sur trois chauffe : trois bouffees montent de sa cheminee et se couchent sous le vent.
+        // L'hiver, une maison sur quatre chauffe : un panache gris, jamais des boules blanches, qu'on prendrait pour des voyageurs.
         val cold = stage.year[0]
-        if (cold > .3f) { val w = s.wind(); val grey = dusky(0xF4F2F0, n); for (h in q.houses) if (h.id / 3 % 3 == 0 && pop(h.id, .5f) > .99f) { val c = h.pos + V2(-4.3f, 5.7f).rot(yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat())) * .92f; val top = perch(h.pos) + (h.id % 3 * 2f + 24f) * .92f
-            for (i in 0..2) { val t = (g.clock * .2f + i / 3f + h.id * .37f).mod(1f); val p = c + w * (t * t * 17f); stage.put("puff", p.x, p.y, top + t * 25f, 0f, (1.1f + 3.1f * t) * min(1f, t * 7f) * min(1f, (1f - t) * 2.6f) * min(1f, cold * 1.4f), grey, rough = 1f, make = Kit.puff) } } }
+        if (cold > .3f) { val w = s.wind(); val grey = dusky(0xC2C8D4, n); for (h in q.houses) if (h.id / 3 % 4 == 0 && pop(h.id, .5f) > .99f) { val c = h.pos + V2(-4.3f, 5.7f).rot(yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat())) * .92f; val top = perch(h.pos) + (h.id % 3 * 2f + 24f) * .92f
+            for (i in 0..5) { val t = (g.clock * .16f + i / 6f + h.id * .37f).mod(1f); val p = c + w * (t * (1f + 2f * t) * 6f) + V2(sin(t * 7f + h.id) * t * 1.3f, 0f); val r = (1.15f + 1.5f * t) * min(1f, t * 9f) * min(1f, (1f - t) * 3f) * min(1f, cold * 1.4f); stage.put("puff", p.x, p.y, top - 1f + t * 15f, 0f, r, grey, rough = 1f, ky = r * .82f, make = Kit.puff) } } }
         for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
         for (k in q.cars) {
             if (s.atHome(k)) continue
