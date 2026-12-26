@@ -573,7 +573,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         val plan = streets(s); val key = listOf(v, planFor, gaps.map { it.mid }); if (key != partFor || planAt != partAt) { partFor = key; partAt = planAt; parts = plan.lines.flatMap(::parted) to plan.drives.flatMap(::parted) }; val (lines, drives) = parts
         // Conges : a plat ils se posent d'un bloc, en pente ils epousent les deux rues.
-        fun gores(m: Mesh, e: Float, y: Float, thick: Float) { for (q in plan.gores) { val z = q.at(e).take(3).map { up.y(it) }; q.shape(e, 8)?.let { if (z.max() < .05f) m.extrude(it, y - thick, y, 0f, Kit.tone(1f)) else m.fan(it, thick, Kit.tone(1f)) { y + up.y(it) } } } }
+        fun gores(m: Mesh, e: Float, y: Float, thick: Float) { for (q in plan.gores) { val z = q.at(e).take(3).map { up.y(it) }; q.shape(e, 8)?.let { if (z.max() < .05f) m.extrude(it, y - thick, y, 0f, Kit.tone(1f)) else m.fan(it, thick, Kit.tone(1f)) { y + up.y(it) } } }
+            for (q in plan.flares) { val o = q.shape(e); if (o.maxOf { up.y(it) } < .05f) m.extrude(o, y - thick, y, 0f, Kit.tone(1f)) else m.fan(o, thick, Kit.tone(1f)) { y + up.y(it) } } }
         fix("kerb", key, edge) { for (w in lines) lay(this, w, 28f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.5f); for (w in drives) lay(this, w, 20f, 5f, Kit.tone(1f), Kit.tone(.86f), 1.48f); gores(this, 2.5f, 1.49f, 3f) }
         fix("road", key, asphalt, .9f) { for (w in lines) lay(this, w, 23f, 1f, Kit.tone(1f), Kit.tone(1f), 1.9f); for (w in drives) lay(this, w, 15f, 1f, Kit.tone(1f), Kit.tone(1f), 1.89f); gores(this, 0f, 1.88f, .8f) }
         customs.coat(s, n)?.let { o -> val grain = here!!.relief::noise; val all = q.roads.toList(); names += "coat"

@@ -634,8 +634,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (on && diorama == null) diorama = models()?.let { Diorama(this, it) } ?: return
         solid = on
     }
+    /** Note qu'une maquette est a l'ecran, tant qu'elle y est (Store.deep). */
+    internal var awake = false; private var sunk = false
+    internal fun dive() { val b = awake && solid && !hidden && !demo; if (b != sunk) { sunk = b; store.deep = b } }
     private fun scene(c: Canvas, s: Sim, ns: Long) {
-        val d = diorama
+        val d = diorama; dive()
         if (d == null || depth <= 0f || !d.stage.ready || !d.prepare(s)) { drawWorld(c, s); return }
         // Le plan s'efface pendant que la camera s'incline ; ses animations continuent sans etre vues.
         val plan = 1f - ease(.05f, .5f, depth)

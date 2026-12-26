@@ -51,6 +51,8 @@ class Store(context: Context) {
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
     /** Partie vue en maquette. */
+    /** Maquette a l'ecran : reste vrai si l'application est morte avec elle. */
+    var deep: Boolean get() = p.getBoolean("deep", false); set(v) = p.edit().putBoolean("deep", v).apply()
     var solid: Boolean get() = p.getBoolean("solid", false); set(v) = p.edit().putBoolean("solid", v).apply()
     /** 0 suit le telephone, 1 clair, 2 sombre. */
     var theme: Int get() = p.getInt("theme", 0); set(v) = p.edit().putInt("theme", v).apply()

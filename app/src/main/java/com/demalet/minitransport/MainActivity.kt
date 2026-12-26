@@ -134,6 +134,8 @@ class MainActivity : ComponentActivity() {
         game.covered = true; game.hidden = true
         // La maquette vit sous la vue de jeu ; elle n'est creee que si on la demande.
         game.models = { runCatching { com.demalet.minitransport.stage.Stage(this).also { floor3.addView(it) } }.onFailure { android.util.Log.e("mini", "maquette", it) }.getOrNull() }
+        // Morte pendant une maquette, l'application rouvre sur le plan : jamais deux echecs de suite.
+        if (store.deep) { store.deep = false; store.solid = false }
         if (store.solid) game.post { game.solid(true) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
@@ -217,9 +219,10 @@ class MainActivity : ComponentActivity() {
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
     private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
-    override fun onResume() { super.onResume(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
+    override fun onResume() { super.onResume(); game.awake = true; game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
+        game.awake = false; game.dive()
         super.onPause(); game.removeCallbacks(jot)
         updater.paused()
         sound.stop()

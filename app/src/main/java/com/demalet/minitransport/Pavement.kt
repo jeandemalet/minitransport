@@ -56,6 +56,7 @@ class Pavement(private val g: GameView) {
         drives.rewind(); for (l in w.drives) drives.go(l)
         marks.rewind(); for (l in w.dashes) marks.go(l)
         inner.rewind(); outer.rewind()
+        for (q in w.flares) for ((path, e) in listOf(inner to 0f, outer to EDGE)) { path.go(q.shape(e)); path.close() }
         for (q in w.gores) for ((path, e) in listOf(inner to 0f, outer to EDGE)) {
             val r = q.r - e; if (r < .2f) continue; val (k, a, b, m) = q.at(e)
             path.moveTo(k.x, k.y); path.lineTo(a.x, a.y)

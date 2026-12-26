@@ -26,7 +26,12 @@ class Streets(edges: List<Edge>, private val homes: Set<Int>, /** Batiments : le
         /** Coin, points de contact et centre quand la rue est plus large de e : le centre ne bouge pas, le rayon rend ce que la rue prend. */
         fun at(e: Float): List<V2> { val q = k + b * (e / sin(o / 2)); val t = (r - e) / tan(o / 2); return listOf(k - b * 4f, q + d1 * t, q + d2 * t, k + b * (r / sin(o / 2))) }
     }
-    val lines = ArrayList<List<V2>>(); val drives = ArrayList<List<V2>>(); val gores = ArrayList<Gore>(); val dashes = ArrayList<List<V2>>()
+    /** Une rue continue tout droit dans une allee : son bord s'amincit en douceur sur la longueur l, du cote u. */
+    class Flare(val o: V2, val d: V2, val u: V2, val l: Float) {
+        fun shape(e: Float, n: Int = 8): List<V2> { val p = listOf(o + u * (DRIVE - 3f)) + (0..n).map { val t = it / n.toFloat(); o + d * (l * t) + u * (lerp(WIDE, DRIVE, t * t * (3 - 2 * t)) + e) }
+            return if (d.x * u.y - d.y * u.x > 0) listOf(p[0]) + p.drop(1).reversed() else p }
+    }
+    val flares = ArrayList<Flare>(); val lines = ArrayList<List<V2>>(); val drives = ArrayList<List<V2>>(); val gores = ArrayList<Gore>(); val dashes = ArrayList<List<V2>>()
     private class Arm(val d: V2, val w: Float, val reach: Float, val y: Float, val road: Boolean)
 
     init {
@@ -43,7 +48,8 @@ class Streets(edges: List<Edge>, private val homes: Set<Int>, /** Batiments : le
             val d = (q - p).unit(); val half = p.dist(q) / 2; val w = if (home) DRIVE else WIDE
             if (e.a !in homes) at.getOrPut(e.a) { ArrayList() } += Arm(d, w, half, e.y, !home)
             if (e.b !in homes) at.getOrPut(e.b) { ArrayList() } += Arm(d * -1f, w, half, e.y, !home)
-            if (home) drives += listOf(p, q) else if (door) { val o = if (e.a in homes) p else q; lines += listOf((p + q) * .5f, o) } else { val m = (p + q) * .5f; dashes += listOf(m - d * DASH, m + d * DASH) }
+            // La rue s'arrete sous la maison, sans ressortir de l'autre cote.
+            if (door) { val o = if (e.a in homes) p else q; val z = p + q - o; if (home) drives += listOf(z, o + (z - o).unit() * 4f) else lines += listOf((p + q) * .5f, o + (z - o).unit() * 7f) } else { val m = (p + q) * .5f; dashes += listOf(m - d * DASH, m + d * DASH) }
         }
         for ((n, arms) in at) node(n, arms)
     }
@@ -53,16 +59,21 @@ class Streets(edges: List<Edge>, private val homes: Set<Int>, /** Batiments : le
         val lot = lots[n]
         if (roads.size >= 2 && lot == null) {
             // Deux rues se suivent : un virage. Une troisieme qui arrive le redresse a mesure qu'elle se raccorde.
-            val (a, b) = roads; val rest = arms.filter { it !== a && it !== b }.maxOfOrNull { it.y } ?: 0f; bend = min(a.y, b.y) * (1f - rest)
-            val u = p + a.d * (a.reach * bend); val v = p + b.d * (b.reach * bend)
-            lines += listOf(p + a.d * a.reach) + (0..12).map { val t = it / 12f; u * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + v * (t * t) } + (p + b.d * b.reach)
+            val (a, b) = roads; val rest = arms.filter { it !== a && it !== b }.maxOfOrNull { it.y } ?: 0f; val grip = min(a.y, b.y)
+            // Rien au dehors du virage : il garde son arrondi, plus serre.
+            val free = a.d.x * b.d.x + a.d.y * b.d.y < .1f && (a.d + b.d).let { m -> arms.all { it === a || it === b || it.d.x * m.x + it.d.y * m.y > .1f } }
+            bend = grip * (1f - rest); val turn = if (free) max(bend, .55f * grip) else bend
+            val u = p + a.d * (a.reach * turn); val v = p + b.d * (b.reach * turn)
+            // Deux rues serrees l'une contre l'autre, sans virage : chacune part du carrefour, sinon leur jointure ferait une pointe.
+            if (turn < .01f && a.d.x * b.d.x + a.d.y * b.d.y > .3f) { lines += listOf(p, p + a.d * a.reach); lines += listOf(p, p + b.d * b.reach) } else lines += listOf(p + a.d * a.reach) + (0..12).map { val t = it / 12f; u * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + v * (t * t) } + (p + b.d * b.reach)
             if (arms.size == 2) dashes += (0..4).map { val t = .39f + .055f * it; u * ((1 - t) * (1 - t)) + p * (2 * t * (1 - t)) + v * (t * t) }
         }
         for ((i, a) in roads.withIndex()) if (i > 1 || roads.size < 2 || lot != null) lines += listOf(p, p + a.d * a.reach)
         if (lot != null) { for (a in arms) if (a.road) apron(p, lot, a); return }
         if (arms.size < 2) return
         val round = arms.sortedBy { atan2(it.d.y, it.d.x) }
-        for ((i, a) in round.withIndex()) { val b = round[(i + 1) % round.size]; if (a !== b) gore(p, a, b, min(a.y, b.y) * (1f - bend)) }
+        for ((i, a) in round.withIndex()) { val b = round[(i + 1) % round.size]; if (a === b) continue; val grown = min(a.y, b.y) * (1f - bend); gore(p, a, b, grown)
+            if (a.road != b.road && grown > .05f && a.d.x * b.d.x + a.d.y * b.d.y < -.97f) { val z = if (a.road) b else a; flares += Flare(p, z.d, z.d.perp() * (if (a.road) -1f else 1f), 17f * grown) } }
     }
 
     private fun gore(p: V2, a: Arm, b: Arm, grown: Float) {
