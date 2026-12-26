@@ -1056,6 +1056,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         t.path = trackBetween(l, t.from, t.to) ?: Track(listOf(station(t.from).pos, station(t.to).pos + V2(.1f, 0f)))
     }
 
+    /** La rame de la meme ligne qui roule juste devant, sur le meme troncon ; et la longueur a lui laisser, ses voitures comprises. */
+    private fun front(t: Tram, a: Int, b: Int, s: Float): Tram? { var o: Tram? = null
+        for (x in state.fleet) if (x !== t && x.line == t.line && !x.stopped && x.from == a && x.to == b && (x.s > s || x.s == s && x.id < t.id) && x.s < (o?.s ?: INF)) o = x
+        return o }
+    private fun tail(t: Tram) = CAR_GAP * t.cars
     private fun move(t: Tram, dt: Float) {
         val l = line(t.line) ?: return
         if (t.stopped) {
@@ -1076,6 +1081,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (t.idle < l.mode.pause * (if (t.riders.isEmpty() && (l.mode == Mode.AVION || l.mode == Mode.FERRY || drifts(l.id))) 2.4f else 1f)) return
             // Chacun laisse filer celui d'avant, sinon ils finissent les uns dans les autres.
             if (hauls(l.id) || l.id == KITE || laid(l.id) && !s.hub) { val way = Triple(l.id, s.id, n); if (state.time - (gone[way] ?: -99f) in 0f..headway(l)) return; gone[way] = state.time }
+            if (laid(l.id)) front(t, s.id, n, 0f)?.let { if (it.s < tail(it) * .8f) return }
             if (l.mode == Mode.AVION) events += Event.TakeOff(s.id, s.x)
             if (l.mode == Mode.FERRY || l.mode == Mode.DIRIGEABLE) events += Event.Horn(s.id, s.x)
             if (l.mode == Mode.SHINKANSEN || l.mode == Mode.MONORAIL) events += Event.Chime(s.id, s.x)
@@ -1090,7 +1096,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // Chaque wagon alourdit la rame : plus de places, mais une locomotive plus lente.
         val haste = if (on(Twist.EXPRESS) && laid(l.id)) 1.7f else 1f
         val pull = l.mode.accel * haste / (1f + .3f * t.load)
-        val target = min(l.mode.speed * haste * (if (l.id == BALLOON) gust(station(t.to).pos - station(t.from).pos) else 1f) * (1f - .08f * t.load), sqrt(2 * l.mode.accel * haste * max(0f, p.length - t.s)) + 7f)
+        var target = min(l.mode.speed * haste * (if (l.id == BALLOON) gust(station(t.to).pos - station(t.from).pos) else 1f) * (1f - .08f * t.load), sqrt(2 * l.mode.accel * haste * max(0f, p.length - t.s)) + 7f)
+        // Une rame legere rattrape une rame chargee : elle la suit, elle ne la traverse pas.
+        if (laid(l.id)) front(t, t.from, t.to, t.s)?.let { target = min(target, it.v + sqrt(2 * l.mode.accel * max(0f, it.s - tail(it) - t.s))) }
         t.v = min(target, t.v + pull * dt)
         t.s += t.v * dt
         if (t.s >= p.length) {
@@ -1178,6 +1186,15 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         var b = INF
         for (l in state.network) if (s in l.stops && runs(l)) for (n in around(l, s)) b = min(b, along(l, s, n, k))
         b
+    }
+
+    /** Voie que la foule d'une station attend : la ligne et l'arret d'apres que prendrait le plus grand nombre. */
+    internal fun wanted(s: Station): Pair<Line, Int>? {
+        val votes = HashMap<Pair<Line, Int>, Int>()
+        for ((k, n) in s.waiting.groupingBy { it }.eachCount()) { var b = INF; var w: Pair<Line, Int>? = null
+            for (l in state.network) if (s.id in l.stops && runs(l)) for (x in around(l, s.id)) along(l, s.id, x, k).let { if (it < b) { b = it; w = l to x } }
+            w?.let { votes.merge(it, n, Int::plus) } }
+        return votes.maxByOrNull { it.value }?.key
     }
 
     // ---------------------------------------------------------------- voies

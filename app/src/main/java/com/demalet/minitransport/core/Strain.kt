@@ -11,7 +11,7 @@ class Strain(private val g: Sim) {
     fun step(dt: Float) { due += dt; if (due >= EVERY) { sample(due); due = 0f } }
 
     private fun sample(d: Float) {
-        if (!g.state.road) { for (t in g.state.fleet) pass(t); return }
+        if (!g.state.road) { for (t in g.state.fleet) pass(t); for (s in g.state.stations) crowd(s, d); return }
         // Rues et canaux : combien de voitures y restent arretees, en moyenne.
         val fade = exp(-d / SPAN); val i = heat.entries.iterator()
         while (i.hasNext()) { val e = i.next(); if (e.value < .02f) i.remove() else e.setValue(e.value * fade) }
@@ -30,6 +30,12 @@ class Strain(private val g: Sim) {
         val s = g.state.stations.firstOrNull { it.id == t.from } ?: return
         val left = if (t.riders.size < t.capacity) 0f else min(1f, s.waiting.size / (.7f * g.room(s)))
         heat[k] = (heat[k] ?: 0f) * .6f + left * .4f
+    }
+    /** Une foule qui attend une rame trop rare : la voie qu'elle prendrait chauffe, jusqu'a ce qu'on vienne la chercher. */
+    private fun crowd(s: Station, d: Float) {
+        val over = s.waiting.size / g.room(s).toFloat() - .75f; if (over <= 0f) return
+        val (l, n) = g.wanted(s) ?: return; if (flies(l.id) || l.id == SEA) return
+        val k = seg(l.id, s.id, n); val x = heat[k] ?: 0f; if (x < 1f) heat[k] = min(1f, x + min(1f, 2f * over) * d / 9f)
     }
     private fun seg(l: Int, a: Int, b: Int) = l * 1_000_000_000_000L + min(a, b) * 1_000_000L + max(a, b)
 

@@ -14,7 +14,7 @@ class CoreTest {
     private val dt = 1 / 30f
 
     /** Joueur automatique simple : relie tout et place ce qu'il recoit. Passif, il ne trace qu'une ligne au debut. */
-    private class Bot(val s: Sim, val active: Boolean = true, val loops: Boolean = true, /** Exploit que le joueur s'impose. */ val vow: Feat? = null) {
+    internal class Bot(val s: Sim, val active: Boolean = true, val loops: Boolean = true, /** Exploit que le joueur s'impose. */ val vow: Feat? = null) {
         val st get() = s.state
 
         fun act() {
