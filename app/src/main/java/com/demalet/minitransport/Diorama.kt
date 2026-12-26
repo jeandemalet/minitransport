@@ -643,6 +643,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             }
         }
         for (h in q.houses) (h.id % 3).let { val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val y = perch(h.pos); val z = pop(h.id, .5f) * .92f; stage.put("house$it", h.pos.x, h.pos.y, y, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, leafy = -1f, make = Kit.house(it)); if (h.color == CAB) stage.put("depot$it", h.pos.x, h.pos.y, y, a, z, glow = .3f + n * 1.6f, make = Folk.depot(it)) }
+        // L'hiver, une maison sur trois chauffe : trois bouffees montent de sa cheminee et se couchent sous le vent.
+        val cold = stage.year[0]
+        if (cold > .3f) { val w = s.wind(); val grey = dusky(0xF4F2F0, n); for (h in q.houses) if (h.id / 3 % 3 == 0 && pop(h.id, .5f) > .99f) { val c = h.pos + V2(-4.3f, 5.7f).rot(yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat())) * .92f; val top = perch(h.pos) + (h.id % 3 * 2f + 24f) * .92f
+            for (i in 0..2) { val t = (g.clock * .2f + i / 3f + h.id * .37f).mod(1f); val p = c + w * (t * t * 17f); stage.put("puff", p.x, p.y, top + t * 25f, 0f, (1.1f + 3.1f * t) * min(1f, t * 7f) * min(1f, (1f - t) * 2.6f) * min(1f, cold * 1.4f), grey, rough = 1f, make = Kit.puff) } } }
         for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
         for (k in q.cars) {
             if (s.atHome(k)) continue

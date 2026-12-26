@@ -29,6 +29,12 @@ class MaterialTest {
                 float lamp = step(0.25, v.a) * step(v.a, 0.75);
                 vec3 c = v.a < 0.25 || (lamp > 0.0 && v.r > 0.999 && v.b > 0.999) ? own * materialParams.tint.rgb : own;
                 vec4 y = materialParams.year;
+                float pink = 0.0;
+                if (materialParams.leafy > 0.0 && v.a > 0.75) {
+                    // Les cerisiers ne sont roses qu'au printemps ; le reste de l'annee, verts comme les autres.
+                    pink = smoothstep(0.12, 0.2, c.r - c.g) * step(c.g, c.b);
+                    c = mix(c, dot(c, vec3(0.3, 0.6, 0.1)) * vec3(0.4, 0.62, 0.3), pink * (1.0 - smoothstep(0.05, 0.6, y.z)));
+                }
                 if (y.x + y.y + y.z > 0.004) {
                     highp vec3 p = getUserWorldPosition();
                     float grass = 1.0;
@@ -38,8 +44,7 @@ class MaterialTest {
                         c *= mix(vec3(1.0), vec3(1.12, 0.93, 0.68), 0.7 * y.y * grass) * mix(vec3(1.0), vec3(0.95, 1.05, 0.82), 0.8 * y.z * grass);
                     } else if (materialParams.leafy > 0.0) {
                         float leaf = v.a < 0.25 ? 1.0 : v.a > 0.75 ? smoothstep(0.0, 0.05, min(c.g - c.r, c.g - c.b)) : 0.0;
-                        // Les cerisiers, roses, rougissent aussi ; chaque arbre tourne a son heure.
-                        float pink = v.a > 0.75 ? smoothstep(0.12, 0.2, c.r - c.g) * step(c.g, c.b) : 0.0;
+                        // Chaque arbre tourne a son heure.
                         float one = noise(p.xz * 3.3 + 17.0); float two = noise(p.xz * 3.3 + 61.0);
                         float turned = materialParams.leafy * smoothstep(two * 0.7, two * 0.7 + 0.3, y.y);
                         c = mix(c, autumn(one, y.w) * (v.a < 0.25 ? v.g : 1.0), turned * max(leaf, pink));

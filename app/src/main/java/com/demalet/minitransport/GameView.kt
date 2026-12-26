@@ -187,6 +187,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         lastNs = now
         clock += dt; frame = dt
         val s = sim ?: return
+        settleStars(s)
         if (drag != null || gesture != null || homing) stirred = clock
         val led = s.ahead
         if (!covered && speed > 0) {
@@ -1867,9 +1868,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (canal) canals.drawWater(c, s) else if (g.road) habits.mark(c, s)
 
         // Chemin vers le prochain avion : la barre se remplit avec les voyageurs.
-        val gap = if (g.airports == 0) Sim.AIRPORT_AT else Sim.PLANE_EVERY
+        val gap = Sim.flightGap(g.airports)
         val far = (1f - (g.nextPlane - shownScore) / gap.toFloat()).coerceIn(0f, 1f)
-        if (g.game == Game.RAIL && (g.planes < FLIGHTS.size || g.airports < Sim.AIRPORTS) && !g.free) {
+        if (g.game == Game.RAIL && s.wings && !g.free) {
             val x0 = side + 46 * dp; val y1 = 66 * dp; val w = 46 * dp
             stroke.strokeWidth = 3 * dp; stroke.color = alpha(ink, .15f); c.drawLine(x0, y1, x0 + w, y1, stroke)
             if (far > 0f) { stroke.color = ink; c.drawLine(x0, y1, x0 + w * far, y1, stroke) }
@@ -2131,7 +2132,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         c.save(); c.translate(p.x, p.y); c.rotate(-40f * (1f - ease(0f, .6f, t)) + 360f * go)
         Picto.draw(c, sign, 0f, 0f, r * 1.18f, ground); Picto.draw(c, sign, 0f, 0f, r, LINE_COLORS[2]); c.restore()
     }
-    internal fun starAt(i: Int) = side + (57 + 19 * i) * dp to (if (sim!!.state.let { it.game == Game.RAIL && it.planes < FLIGHTS.size }) 86 else 69) * dp
+    internal fun starAt(i: Int) = side + (57 + 19 * i) * dp to (69 + 17 * starRow) * dp
+    /** Les etoiles descendent d'un cran sous la barre de l'avion, et remontent quand il n'y a plus rien a gagner. */
+    private var starRow = 0f; private var rowOf: Sim? = null
+    private fun settleStars(s: Sim) { val z = if (s.state.game == Game.RAIL && s.wings) 1f else 0f; if (rowOf !== s) { rowOf = s; starRow = z } else starRow += (z - starRow) * min(1f, frame * 5f) }
     internal fun burst(x: Float, y: Float, n: Int) {
         val r = kotlin.random.Random
         repeat(n) { val a = r.nextFloat() * 6.28f; val v = (90 + r.nextFloat() * 330) * dp; bits += Bit(Place.entries.random(), LINE_COLORS[r.nextInt(TRAMS)], x, y, cos(a) * v, sin(a) * v - 170 * dp, (4 + r.nextFloat() * 5) * dp, clock) }

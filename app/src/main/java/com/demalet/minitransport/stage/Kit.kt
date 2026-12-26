@@ -165,6 +165,8 @@ object Kit {
         if (v == 2) for (q in 0..1) { val x = -25f + q * 9f; lathe(x, -26f, listOf(3.4f to 26f, 2.5f to 50f), 14) { own(0xB5705A) }; lathe(x, -26f, listOf(3f to 47f, 3f to 50f, 0f to 50f), 14) { PAPER } }
         if (v == 1) { lathe(25f, -25f, listOf(8f to 1f, 8f to 40f), 20) { GLASS }; for (y in 0..5) lathe(25f, -25f, listOf(8.6f to 5f + y * 7f, 8.6f to 6.6f + y * 7f), 20) { PAPER }; lathe(25f, -25f, listOf(8.8f to 40f, 7f to 43f, 0f to 44f), 20) { tone(1f) } }
     }
+    /** Bouffee d'une cheminee. */
+    val puff: Mesh.() -> Unit = { ball(0f, 0f, 0f, 1f, tone(1f), 1f, 8) }
     val pin: Mesh.() -> Unit = { lathe(0f, 0f, listOf(.7f to 0f, .7f to 5f), 8) { STEEL }; ball(0f, 8.6f, 0f, 4.6f, tone(1f), 1f, 14) }
     val signal: Mesh.() -> Unit = { lathe(0f, 0f, listOf(2f to 0f, 1f to 1.6f, .9f to 20f), 10) { INK }; pill(-3f, 3f, -3f, 3f, 1.6f, 19f, 29f, 1f, INK) }
     val bulb: Mesh.() -> Unit = { ball(0f, 30f, 0f, 3.6f, (tone(1f) and 0xFFFFFF) or (0x80 shl 24), 1f, 10) }

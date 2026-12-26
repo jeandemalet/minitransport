@@ -28,7 +28,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
   - métro (Londres, Budapest, Montréal), ferry (Bordeaux, Genève, Saint-Pétersbourg, Istanbul), téléphérique (Lyon, San Francisco, Hong Kong), shinkansen (Osaka, Tokyo).
 - Relief : une voie qui traverse une colline prend un tunnel, compté comme un pont (`Sim.burrow`). Métro et monorail n'en demandent pas. Aucune station sur une colline. Les parties commencées avant la 7.0 gardent leur carte (`GameState.crests`).
   Les véhicules d'une même ligne gardent un intervalle au départ, court pour les rames (`Sim.headway`) : ils ne roulent pas l'un dans l'autre (`CoreTest.tramsKeepApart`).
-- Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
+- Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Les paliers de voyageurs (barre sous le compteur) sont le seul moyen d'en gagner : deux terminaux et un avion à 240, puis un terminal et son avion vers 700 et vers 1 500 (`Sim.flightGap`), quatre terminaux et trois avions au plus ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 - La piste prend la place la plus dégagée autour de sa station et tourne si une voie vient la gêner (`Sim.orient`, seize poses). Le port est toujours sur la berge, à 280 unités au plus ; loin de l'eau, un chemin y mène (`Sea.shore`).
 - Deux lignes qui suivent le même couloir roulent côte à côte, jamais l'une sur l'autre (`Lanes`).
 

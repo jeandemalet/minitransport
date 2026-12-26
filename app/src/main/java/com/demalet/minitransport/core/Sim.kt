@@ -31,7 +31,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             planes = max(planes, fleet.count { flies(it.line) })
             // Autant de pistes que d'avions, plus une.
             if (airports > 0) airports = max(airports, min(AIRPORTS, planes + 1))
-            if (airports > 0) while (nextPlane <= delivered) nextPlane += PLANE_EVERY
+            if (airports > 0) while (nextPlane <= delivered) nextPlane += flightGap(airports)
         }
     }
     // Villes d'eau d'avant la 8.0 : une voiture d'eau par maison. Les canaux restent, sauf les bouts qui entraient dans les maisons.
@@ -772,8 +772,6 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (state.day >= 4) pool += Gift.POLE
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 7 && special != null && had(special) > 0 && more(special)) pool += special
-        if (state.airports in 2 until AIRPORTS) pool += Gift.TERMINAL
-        if (state.planes < min(state.airports, FLIGHTS.size)) pool += Gift.AVION
         val first = if (state.lines < TRAMS && !on(Twist.QUATRE) && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
             // La premiere fois qu'un materiel existe, il est propose.
             else if (state.day == 3 && state.wagons <= 1) Gift.WAGON
@@ -820,17 +818,19 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         Gift.TUNNEL -> state.tunnels += if (peaks > 1) 2 else 1
     }
 
+    /** Un palier de voyageurs peut encore offrir un avion. */
+    val wings get() = state.airports < AIRPORTS || state.planes < PLANES
     internal fun arrived() {
         state.delivered++
         val star = if (state.free) -1 else goals(state.game, state.city, state.twist).indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
         else if (!crowned && state.delivered > (rival?.total ?: Int.MAX_VALUE)) { crowned = true; events += Event.Record }
         else if (state.delivered % 50 == 0) events += Event.Milestone(state.delivered)
-        // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier.
-        if (state.game == Game.RAIL && state.delivered >= state.nextPlane && (state.airports < AIRPORTS || state.planes < FLIGHTS.size)) {
+        // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier, de plus en plus loin. Aucun autre moyen d'en gagner.
+        if (state.game == Game.RAIL && state.delivered >= state.nextPlane && wings) {
             if (state.airports == 0) state.airports = 2 else if (state.airports < AIRPORTS) state.airports++
-            if (state.planes < min(state.airports, FLIGHTS.size)) state.planes++
-            state.nextPlane = state.delivered + PLANE_EVERY
+            if (state.planes < PLANES) state.planes++
+            state.nextPlane = state.delivered + flightGap(state.airports)
             events += Event.Unlocked(Gift.AVION)
         }
     }
@@ -1619,14 +1619,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         /** Voyageurs par seconde et par place quand la pression vaut 1 : vitesse commerciale, deux arrets et demi par voyage. */
         const val FLOW = .047f
         /** Pression au premier matin, premiere et derniere ville. */
-        const val RAIL_EASY = .48f
+        const val RAIL_EASY = .5f
         const val RAIL_HARD = .92f
         const val ROAD_EASY = .28f
         const val ROAD_HARD = .48f
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
         /** Villes ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
-        private val RAILS = mapOf("paris" to .9f, "londres" to 1.05f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
+        private val RAILS = mapOf("paris" to .95f, "londres" to 1.05f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
         /** Villes dont le caractere pese plus, ou moins, que leur rang : mesure de meme. */
         private val EASE = mapOf("budapest" to .93f, "lasvegas" to .85f, "jaipur" to .88f, "osaka" to .88f, "istanbul" to .77f, "tokyo" to .84f, "petersbourg" to .9f)
         private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f,
@@ -1654,8 +1654,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         const val KITE_MAX = 380f
         /** Voyageurs transportes pour ouvrir l'aeroport, et distance minimale entre deux aeroports. */
         const val AIRPORT_AT = 240
-        const val PLANE_EVERY = 180
-        const val AIRPORTS = 6
+        /** Voyageurs a transporter jusqu'au prochain avion : les deux premiers aeroports, le troisieme vers 700, le dernier vers 1 500. */
+        fun flightGap(airports: Int) = if (airports == 0) AIRPORT_AT else if (airports < 3) 460 else 800
+        const val AIRPORTS = 4
+        const val PLANES = 3
         const val AIR_GAP = 280f
         const val FULL = "Train complet : ajoute une locomotive"
         const val HIGHWAY_MIN = 150f
