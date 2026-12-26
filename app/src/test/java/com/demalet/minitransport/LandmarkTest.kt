@@ -12,11 +12,11 @@ class LandmarkTest {
     @Test fun everyCityHasItsOwn() {
         assertEquals(Landmarks.count, Landmarks.all { it }.size)
         val first = CITY + sizes.size - Landmarks.count
-        for ((c, port) in CITIES.map { it to false } + PORTS.map { it to true }) for (road in if (port) listOf(true) else listOf(false, true)) for (k in 1L..2L) {
+        for ((c, port) in CITIES.map { it to false } + PORTS.map { it to true }) for (road in if (port) listOf(true) else listOf(false, true)) for (k in listOf(1L, 2L, 4L)) {
             val t = c.terrain(k, if (road && !port) 2 else 0, 0); val e = Relief(t, k, Skyline.of(c.id)); val all = Country(e, t, k, road, Clime.of(c.id), sizes, c.id, -260f, 1860f, -220f, 1120f).grow().plants
             val own = all.filter { it.kind >= first }
             if (Landmarks.of(c.id) < 0) { assertTrue(c.id, own.isEmpty()); continue }
-            assertEquals(c.id, 1, own.size); val m = own[0]
+            assertEquals(c.id, 1, own.size); val m = own[0]; if (k == 4L) println("MONUMENT ${c.id} ${if (road) "rues" else "rails"} ${m.p.x.toInt()} ${m.p.y.toInt()} centre ${t.center.x.toInt()} ${t.center.y.toInt()}")
             if (!Landmarks.wet(c.id)) assertTrue("${c.id} trop pres", m.p.x < 60f - m.r - 40f || m.p.y < 70f - m.r - 60f)
             assertTrue("${c.id} hors cadre", m.p.y in 0f..460f && m.p.x > -200f)
         }

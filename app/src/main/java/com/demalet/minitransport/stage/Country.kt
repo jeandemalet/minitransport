@@ -15,7 +15,9 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
     SUD(0xC4BB86, 0x8FA26C, 0x55805F, intArrayOf(CYPRESS, PARASOL_PINE, OLIVE, TREE), intArrayOf(PARASOL_PINE, OLIVE, CYPRESS), intArrayOf(LAVENDER, VINES, WHEAT, LAVENDER), intArrayOf(0, 1, 5, 1), intArrayOf(8, 18, 18, 6), intArrayOf(17, 15, 26)),
     DESERT(0xDCC491, 0x86A062, 0x6E8C58, intArrayOf(DATE, DATE, OLIVE), intArrayOf(DATE, DATE, DATE), intArrayOf(GREENS, WHEAT), intArrayOf(32, 32, 32), intArrayOf(8, 14, 32, 6), intArrayOf(33)),
     JAPON(0xAEBC88, 0x7F9F6C, 0x55826A, intArrayOf(CHERRY, CHERRY, TREE, PINE), intArrayOf(PINE, CHERRY, TREE), intArrayOf(RICE, RICE, GREENS), intArrayOf(35, 35, 35, 2), intArrayOf(7, 9, 29, 11, 28), intArrayOf(34)),
-    TROPIQUE(0xA8BE7E, 0x74A562, 0x4F8A5E, intArrayOf(DATE, TREE, DATE), intArrayOf(TREE, DATE, TREE), intArrayOf(RICE, RICE, GREENS), intArrayOf(36, 36, 5), intArrayOf(7, 9, 29, 12, 28), intArrayOf(34, 17));
+    TROPIQUE(0xA8BE7E, 0x74A562, 0x4F8A5E, intArrayOf(DATE, TREE, DATE), intArrayOf(TREE, DATE, TREE), intArrayOf(RICE, RICE, GREENS), intArrayOf(36, 36, 5), intArrayOf(7, 9, 29, 12, 28), intArrayOf(34, 17)),
+    /** Memes palmes, mais des tuiles, des facades peintes et des eglises. */
+    LATIN(0xACBE7E, 0x78A662, 0x518A5C, intArrayOf(DATE, TREE, DATE), intArrayOf(TREE, DATE, TREE), intArrayOf(GREENS, WHEAT, GREENS), intArrayOf(1, 5, 27, 0), intArrayOf(7, 9, 27, 18, 27, 28), intArrayOf(15, 17, 26));
 
     companion object {
         fun of(city: String) = when (city.removePrefix("v_")) {
@@ -24,7 +26,8 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
             "venise", "sete", "chioggia", "istanbul", "sanfrancisco", "rome", "sydney", "aveiro" -> SUD
             "lecaire", "lasvegas", "jaipur" -> DESERT
             "osaka", "tokyo", "suzhou" -> JAPON
-            "hongkong", "recife", "lauderdale", "bangkok", "cantho", "alappuzha", "tigre", "rio", "xochimilco" -> TROPIQUE
+            "hongkong", "bangkok", "cantho", "alappuzha" -> TROPIQUE
+            "recife", "lauderdale", "tigre", "rio", "xochimilco" -> LATIN
             else -> TEMPERE
         }
     }
@@ -216,7 +219,7 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
         if (far) for (i in 0..3) { val p = q.at((w + .95f) * 14.8f, (i - 1.5f) * 17f); if (solid(p, 3f) && !t.hill(p, 9f) && flat(p, 5f, 2.4f) && free(p, 4f, .9f)) add(p, HAY, .8f + r.nextFloat() * .3f, 4f) }
     }
     private fun orchard(q: Quarter) {
-        val kind = if (clime == Clime.JAPON) CHERRY else if (clime == Clime.DESERT || clime == Clime.TROPIQUE) DATE else if (clime == Clime.SUD) OLIVE else FRUIT
+        val kind = if (clime == Clime.JAPON) CHERRY else if (clime == Clime.DESERT || clime == Clime.TROPIQUE || clime == Clime.LATIN) DATE else if (clime == Clime.SUD) OLIVE else FRUIT
         for (j in -3..3) for (i in -4..4) if (r.nextInt(14) > 0) tree(q.at(i * 16.5f, j * 18f), kind, .85f + r.nextFloat() * .15f, 6.4f)
     }
     /** Bois : serre au coeur, clairseme a la lisiere. */

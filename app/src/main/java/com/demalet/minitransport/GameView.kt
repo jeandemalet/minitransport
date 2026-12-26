@@ -327,7 +327,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun season(s: Sim): Season {
         val p = finder.phase(phase(s)); if (abs(p - seasonAt) < .002f && seasonKey == s.state.city) return seasonNow
         seasonAt = p; seasonKey = s.state.city; val e = Year.at(p)
-        seasonNow = when (Clime.of(s.state.city)) { Clime.DESERT, Clime.TROPIQUE -> Season.NONE; Clime.SUD -> e.scaled(0f, .6f, .8f); Clime.VIGNES -> e.scaled(.75f, 1f, .8f); else -> e }
+        seasonNow = when (Clime.of(s.state.city)) { Clime.DESERT, Clime.TROPIQUE, Clime.LATIN -> Season.NONE; Clime.SUD -> e.scaled(0f, .6f, .8f); Clime.VIGNES -> e.scaled(.75f, 1f, .8f); else -> e }
         return seasonNow
     }
     internal val ride = Ride(this)

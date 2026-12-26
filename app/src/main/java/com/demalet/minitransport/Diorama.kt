@@ -121,7 +121,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (i in 0 until 9000) { if (trees.size > 2600) break; val p = spot(1500f); if (e.noise(p.x / 190f + 8f, p.y / 190f) < .56f || !clear(p, 12f) || cell(p.x, p.y) in taken || e.shore(p) < 26f) continue
             // Au desert, rien ne pousse loin de l'eau ; sous les tropiques, pas de sapins.
             if (clime == Clime.DESERT && e.shore(p, 240f) > 60f + 150f * r.nextFloat()) continue
-            val y = e.height(p); if (y < 190f) trees += floatArrayOf(p.x, y, p.y, if (clime != Clime.DESERT && clime != Clime.TROPIQUE && (y > 60f || r.nextInt(3) == 0)) 1f else 0f, 1f + r.nextFloat() * .9f) }
+            val y = e.height(p); if (y < 190f) trees += floatArrayOf(p.x, y, p.y, if (clime != Clime.DESERT && clime != Clime.TROPIQUE && clime != Clime.LATIN && (y > 60f || r.nextInt(3) == 0)) 1f else 0f, 1f + r.nextFloat() * .9f) }
         for (i in 0 until 60) { if (mills.size == 4) break; val p = spot(260f); if (e.shore(p) > 70f && e.height(p) < 40f && mills.none { it.dist(p) < 500f } && cell(p.x, p.y) !in taken && clime.ordinal < 4) mills += p }
         // Les iles du large : un bouquet d'arbres, parfois trois maisons de pecheurs.
         for (l in e.islets()) { val n = (l.r / 9f).toInt()
@@ -184,13 +184,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val e = here ?: return; val now = g.clock
         // La ville grandit avec les voyageurs transportes.
         val top = if (s.state.free) 900 else goals(s.state.game, s.state.city, s.state.twist).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
+        // Sous la neige, personne n'ouvre de parasol.
+        val cold = g.season(s).snow > .3f
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size, cold)
         if (key != plantKey || done.isNotEmpty()) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
             val near = if (plantKey == key) null else ways(s)
-            val all = if (near == null) standing else e.plants.filter { q -> (q.kind < CITY || q.rank < size) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > min(q.r + 4f, 60f) && clearOf(s, q) }
+            val all = if (near == null) standing else e.plants.filter { q -> (q.kind < CITY || q.rank < size) && !(cold && q.kind in 3..6) && near[((q.p.y - Z0) / CELL).toInt() * MW + ((q.p.x - X0) / CELL).toInt()] > min(q.r + 4f, 60f) && clearOf(s, q) }
             if (plantKey != key) for (q in all) if (q.kind >= CITY && shownIds.add(q.id) && !first) rising[q] = now + q.id % 7 * .12f
             standing = all; plantKey = key; val old = groves.associateBy { it.name }
             groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= CITY) 3 else if (it.kind in DARK) 1 else if (it.kind in LEAF) 0 else 2) }

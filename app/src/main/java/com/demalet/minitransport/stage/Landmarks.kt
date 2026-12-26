@@ -173,7 +173,7 @@ object Landmarks {
                     for (q in 0..3) { val k = .8f - q * .1f; val y = 17f - q * 4.6f; top(i, k + .06f, k - .04f, y, y, if (q % 2 == 0) u else t); wall(i, k - .04f, y - 4.6f, y, t, false) }; top(i, .46f, .01f, 1.4f, 1.4f, sand) }
                 for (k in -3..3) block(0f, k * 3.4f, 15f - abs(k) * 1.6f, .5f, 1f, 4f, u) },
             // Sydney : l'Opera, ses voiles blanches sur leur socle.
-            Built(44f) { val base = c(0xCFAF98); val sail = c(0xFAF7EF); val rib = c(0xE4DFD2)
+            Built(44f) { val base = c(0xCFAF98); val sail = c(0xFAF7EF); val rib = c(0xE4DFD2); val glass = c(0x6F8792); val mullion = c(0x8FA3AB)
                 extrude(listOf(V2(-44f, -20f), V2(26f, -26f), V2(46f, -12f), V2(46f, 14f), V2(26f, 26f), V2(-44f, 20f)), -8f, 7f, .8f, base); for (i in 0..4) box(-50f + i * 1.6f, -43f, -15f, 15f, -8f, i * 1.6f, 0f, base)
                 /** Une voile : deux quartiers de sphere qui se rejoignent sur l'arete, et la verriere dans sa bouche. d : sens ou elle regarde. */
                 fun shell(x: Float, z: Float, l: Float, w: Float, h: Float, d: Float) { val m = 9; val q = 6
@@ -183,13 +183,16 @@ object Landmarks {
                         for (i in 0 until m) for (j in 0 until q) { val a = at(i, j); val b = at(i + 1, j); val e = at(i + 1, j + 1); val g = at(i, j + 1); val col = if (i == m - 1) rib else sail
                             face(col, a[0], a[1], a[2], b[0], b[1], b[2], e[0], e[1], e[2], g[0], g[1], g[2]); face(col, g[0], g[1], g[2], e[0], e[1], e[2], b[0], b[1], b[2], a[0], a[1], a[2]) }
                         // La verriere, un peu en retrait.
-                        val o = floatArrayOf(x + d * l * .08f, 7f, z); for (j in 0 until q) { val a = at(m - 1, j); val b = at(m - 1, j + 1); face(Kit.WINDOW, o[0], o[1], o[2], a[0], a[1], a[2], b[0], b[1], b[2]); face(Kit.WINDOW, b[0], b[1], b[2], a[0], a[1], a[2], o[0], o[1], o[2]) } } }
+                        val o = floatArrayOf(x + d * l * .08f, 7f, z); for (j in 0 until q) { val a = at(m - 1, j); val b = at(m - 1, j + 1); val pane = if (j == 0) Kit.WINDOW else if (j % 2 == 1) glass else mullion; face(pane, o[0], o[1], o[2], a[0], a[1], a[2], b[0], b[1], b[2]); face(pane, b[0], b[1], b[2], a[0], a[1], a[2], o[0], o[1], o[2]) } } }
                 shell(-17f, -9f, 24f, 10f, 30f, 1f); shell(2f, -9f, 30f, 12f, 46f, 1f); shell(23f, -9f, 26f, 10f, 32f, 1f); shell(-32f, -9f, 18f, 9f, 20f, -1f)
                 shell(-13f, 13f, 19f, 7.6f, 22f, 1f); shell(2f, 13f, 24f, 9f, 33f, 1f); shell(19f, 13f, 20f, 7.6f, 23f, 1f); shell(-25f, 13f, 14f, 7f, 15f, -1f); shell(-37f, 17f, 9f, 4.6f, 11f, 1f) },
             // Rio : le Christ redempteur, bras ouverts sur son rocher.
             Built(38f) { val rock = c(0x9A9488); val moss = c(0x74946A); val soap = c(0xEFEBE0)
-                val n = 22; val rings = listOf(40f to -8f, 37f to 4f, 30f to 17f, 22f to 31f, 15f to 44f, 9f to 53f, 7f to 56f); fun at(k: Int, i: Int): FloatArray { val (r, y) = rings[k]; val a = 2 * PI_ * i / n; val z = if (k == rings.lastIndex) 1f else 1f + .13f * sin(a * 3f + k) + .07f * sin(a * 7f + 2f * k); return floatArrayOf(r * z * cos(a), y, r * z * .84f * sin(a)) }
-                for (k in 0 until rings.size - 1) for (i in 0 until n) { val a = at(k, i); val b = at(k, i + 1); val d = at(k + 1, i + 1); val e = at(k + 1, i); face(if (k < 2 || k < 4 && (i * 5 + k * 3) % 7 < 4) moss else rock, a[0], a[1], a[2], e[0], e[1], e[2], d[0], d[1], d[2], b[0], b[1], b[2]) }
+                // Le rocher, en facettes : la foret monte plus ou moins haut selon le versant, la pierre nue tient le sommet.
+                val n = 30; val rings = listOf(40f to -8f, 38f to 3f, 34f to 11f, 29.5f to 19f, 25f to 27f, 20.5f to 35f, 16f to 43f, 12f to 50f, 8f to 56f)
+                fun at(k: Int, i: Int): FloatArray { val (r, y) = rings[k]; val a = 2 * PI_ * (i + k * .5f) / n; val z = if (k == rings.lastIndex) 1f else 1f + .11f * sin(a * 3f + k * .4f) + .05f * sin(a * 7f + k); return floatArrayOf(r * z * cos(a), y + if (k in 1..6) 2.2f * sin(a * 5f + k * 2f) else 0f, r * z * .84f * sin(a)) }
+                fun facet(p: FloatArray, q: FloatArray, r: FloatArray) { val x = (p[0] + q[0] + r[0]) / 3; val y = (p[1] + q[1] + r[1]) / 3; val a = atan2((p[2] + q[2] + r[2]) / 3, x); val wood = 21f + 9f * sin(a * 2f + 1f) + 6f * sin(a * 5f); face(if (y < wood) moss else if (y < wood + 5f) c(0x87957A) else rock, p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]) }
+                for (k in 0 until rings.size - 1) for (i in 0 until n) { facet(at(k, i), at(k + 1, i), at(k, i + 1)); facet(at(k, i + 1), at(k + 1, i), at(k + 1, i + 1)) }
                 disc(V2(0f, 0f), 8f, 57f, 3f, stone, n = 12); tier(0f, 0f, listOf(5.4f to 57f, 4.8f to 66f, 5.4f to 66f, 5.4f to 67.4f, 0f to 67.4f)) { stone }
                 lathe(0f, 0f, listOf(3.9f to 67f, 3.2f to 74f, 3f to 84f, 3.7f to 92f, 3.2f to 96f, 1.5f to 98f), 12) { soap }; for (i in 0 until 8) { val a = 2 * PI_ * i / 8; beam(3.8f * cos(a), 67f, 3.8f * sin(a), 3.2f * cos(a), 88f, 3.2f * sin(a), .9f, c(0xDDD7C8)) }
                 for (s in SIDES) { val z = s * 17f; face(soap, -1.9f, 95.6f, 0f, -1.4f, 95f, z, -1.4f, 92f, z, -2.2f, 86f, s * 2f); box(-1.7f, 1.7f, min(0f, s * 15f), max(0f, s * 15f), 91.4f, 95.4f, .9f, soap); box(-1.5f, 1.5f, min(s * 6f, s * 14f), max(s * 6f, s * 14f), 88.6f, 92f, .6f, soap); box(-1.1f, 1.1f, min(s * 15f, s * 19f), max(s * 15f, s * 19f), 92.2f, 94.6f, .8f, soap) }
