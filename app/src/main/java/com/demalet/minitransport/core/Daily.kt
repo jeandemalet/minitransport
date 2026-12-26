@@ -5,7 +5,7 @@ import java.time.LocalDate
 
 /** La regle d'un defi : une seule par partie. gift : ce qu'elle met en avant ; bonus : ce qu'elle offre chaque soir ; reach : paliers des etoiles, plus hauts quand la foule est plus dense. */
 enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null, val reach: Float = 1f) {
-    EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.5f),
+    EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.3f),
     QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE, reach = 2.2f),
     GARES(Game.RAIL, "Grandes gares", "Une grande gare chaque soir, et la foule qui va avec", Gift.POLE, Gift.POLE),
     MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL, reach = 1.2f),
