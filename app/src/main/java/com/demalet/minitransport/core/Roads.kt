@@ -286,6 +286,21 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return a + d * c.s + d.perp() * (side * lerp(.25f, 1f, calm)) to d
     }
 
+    /** Le trajet est coupe plus loin : la voiture change de route sans quitter sa place, quitte a faire demi-tour ; sa rue a disparu : elle repart du bout le plus proche. */
+    private fun detour(c: Car): Boolean {
+        val a = c.way[c.i]; val b = c.way[c.i + 1]; val end = c.way.last()
+        if (has(a, b)) {
+            val on = path(b, end) ?: return false
+            if (on[1] == a) { c.s = max(0f, span(a, b) - c.s); c.way = on; c.i = 0 }
+            else if (c.i > 0 && has(c.way[c.i - 1], a)) { c.way = listOf(c.way[c.i - 1], a) + on; c.i = 1 }
+            else { c.way = listOf(a) + on; c.i = 0 }
+            return true
+        }
+        val near = if (c.s < Cell.pos(a).dist(Cell.pos(b)) / 2) a else b
+        c.way = path(near, end) ?: path(if (near == a) b else a, end) ?: return false
+        c.i = 0; c.s = 0f; return true
+    }
+
     /** Fait avancer les voitures : chacune garde ses distances, un carrefour n'en laisse passer qu'une. */
     fun flow(cars: List<Car>, dt: Float, arrive: (Car) -> Unit, lost: (Car) -> Unit) {
         clock += dt
@@ -293,13 +308,12 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         if (run.isEmpty()) return
         fun lane(a: Int, b: Int) = a * 4096 + b
         val lanes = HashMap<Int, MutableList<Car>>()
-        val busy = HashSet<Int>()
+        val busy = HashSet<Int>(); val claims = HashMap<Int, Int>()
         for (c in run) {
             // Le trajet n'est relu que si le trace a change depuis.
             if (c.seen != version || c.seenWay !== c.way) { c.seen = version; c.seenWay = c.way; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) {
-                val fresh = path(c.way[c.i], c.way.last())
-                if (fresh == null) { lost(c); continue }
-                c.way = fresh; c.i = 0; c.s = 0f; c.seenWay = fresh
+                if (!detour(c)) { lost(c); continue }
+                c.seenWay = c.way
             }
                 // Une autoroute dont une rue a change de cote n'a plus tout a fait la meme longueur.
                 c.s = min(c.s, span(c.way[c.i], c.way[c.i + 1])) }
@@ -318,13 +332,16 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         for (c in order) {
             val rest = c.rest
             var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s - o.long - c.long) }
+            var tight = gap
             if (c.i + 2 < c.way.size) {
                 val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s - it.long } ?: 1e9f
-                if (gap > 1e8f) gap = rest + head - c.long
+                if (gap > 1e8f) { gap = rest + head - c.long; tight = gap }
                 val node = c.way[c.i + 1]
                 val bar = gate?.let { rest < STOP + 10f && (it.shut(node, c.way[c.i + 2]) && !it.shut(c.way[c.i], node) || rest > 15f && it.held(node)) } == true
                 if (bar) { gap = min(gap, GAP + max(0f, rest - (if (gate!!.held(node)) 25f else 12f)) * .5f); c.stuck = min(c.stuck, 3f) }
                 else if (rest < STOP && node in lights && meets(node) && !green(node, c.way[c.i])) gap = min(gap, GAP + max(0f, rest - 9f) * .5f)
+                // Au feu vert, deux rues qui versent dans la meme : l'une apres l'autre.
+                if (rest < STOP && node in lights && meets(node) && green(node, c.way[c.i])) { val out = lane(node, c.way[c.i + 2]); if (claims.getOrPut(out) { c.way[c.i] } != c.way[c.i]) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) }
                 if (!bar && rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node }
             }
             val here = rings[c]
@@ -341,12 +358,13 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                     else if (rest < t.before + 2f) join(c, Triple(node, t, 0f))
                 }
             }
-            // Bouchon noue : au bout d'un moment quelqu'un force le passage.
-            if (c.stuck > 7f) gap = 1e9f
+            // Bouchon noue : au bout d'un moment on force le passage en se serrant, pare-chocs contre pare-chocs ; en dernier recours on passe quand meme.
+            if (c.stuck > 7f) gap = if (c.stuck > LAST) 1e9f else tight + GAP - TIGHT
             val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace * (pull?.at(c.way[c.i], c.way[c.i + 1]) ?: 1f))
             c.v = if (want < c.v) (if (pull != null && gap > 2 * GAP) max(want, c.v - 150f * dt) else want) else min(want, c.v + 120f * dt)
-            c.stuck = if (c.v < 4f || c.stuck > 7f) c.stuck + dt else 0f
-            if (c.stuck > 8.5f) c.stuck = 0f
+            val was = c.stuck
+            c.stuck = if (c.v < 4f || was > LAST) was + dt else if (was <= 7f) 0f else if (was < 8.5f) (was + dt).let { if (it >= 8.5f) 0f else it } else 7.01f
+            if (c.stuck > LAST + 1.5f) c.stuck = 0f
             val go = c.v * dt * (here?.second?.rate ?: 1f)
             c.s += go
             if (go >= rest - .01f) {
@@ -359,7 +377,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     fun pedal(bikes: List<Car>, dt: Float, arrive: (Car) -> Unit, lost: (Car) -> Unit) {
         for (c in bikes) {
             if (c.stopped) continue
-            if (c.seen != version || c.seenWay !== c.way) { c.seen = version; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) { val fresh = path(c.way[c.i], c.way.last()); if (fresh == null) { lost(c); continue }; c.way = fresh; c.i = 0; c.s = 0f }; c.seenWay = c.way }
+            if (c.seen != version || c.seenWay !== c.way) { c.seen = version; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) } && !detour(c)) { lost(c); continue }; c.seenWay = c.way }
             val l = span(c.way[c.i], c.way[c.i + 1]); c.v = min(BIKE, c.v + 60f * dt); c.s += c.v * dt
             if (c.s >= l) { if (c.i + 2 < c.way.size) { c.s -= l; c.i++ } else { c.s = l; c.stopped = true; c.v = 0f; arrive(c) } }
         }
@@ -368,6 +386,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     companion object {
         /** Allure d'un velo, et sa place au bord de la chaussee. */ const val BIKE = 46f; const val KERB = 9.6f
         /** Partie droite d'une bretelle : les rues s'y raccordent. */ const val RAMP = 30f
-        private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
+        private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 24f; /** Ecart quand on se serre, et attente avant de passer coute que coute. */ const val TIGHT = 11f; const val LAST = 14f; const val CLEAR = 15f; const val STOP = 24f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
     }
 }

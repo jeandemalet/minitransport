@@ -189,6 +189,58 @@ class CoreTest {
         }
     }
 
+    /** Les voitures ne se montent pas dessus, meme dans les bouchons. */
+    @Test fun carsKeepApart() {
+        val rows = cities(Game.ROAD).flatMap { c -> (1L..2L).map { c.id to it } }.parallelStream().map { (c, k) ->
+            val s = Sim.of(Game.ROAD, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0; val sum = IntArray(3)
+            while (s.state.phase != Phase.OVER && s.state.day < 14) {
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                s.step(dt); s.events.clear(); if (n % 30 != 0 || s.state.phase != Phase.PLAY) continue
+                val run = s.state.cars.filter { !it.stopped && !it.bike && it.way.size > it.i + 1 }.map { it to s.net.place(it) }; sum[0] += run.size
+                for (i in run.indices) for (j in 0 until i) { val (x, p) = run[i]; val (y, q) = run[j]; if (p.first.dist(q.first) > 9f) continue
+                    if (s.net.fast(x.way[x.i], x.way[x.i + 1]) != s.net.fast(y.way[y.i], y.way[y.i + 1])) continue
+                    sum[1]++; if (x.way[x.i] == y.way[y.i] && x.way[x.i + 1] == y.way[y.i + 1]) sum[2]++ }
+            }
+            Triple(c, sum, s.state.delivered) }.toList()
+        val all = rows.sumOf { it.second[0] }; val hit = rows.sumOf { it.second[1] }; val same = rows.sumOf { it.second[2] }
+        println("CHOCS $hit dont $same sur la meme voie, pour $all voitures ; voyageurs ${rows.sumOf { it.third }}")
+        assertTrue("des voitures se montent dessus : $hit sur $all", hit < all * .018f); assertTrue("meme voie : $same sur $all", same < all * .005f)
+    }
+
+    /** Une rue effacee plus loin : les voitures en route changent de chemin sans sauter ; seules celles qui y roulaient en repartent. */
+    @Test fun detours() {
+        var tried = 0; var turned = 0; var far = 0f; var sum = 0f; var seen = 0
+        for ((c, k) in listOf("bordeaux" to 5L, "londres" to 7L, "berlin" to 9L)) {
+            val s = Sim.of(Game.ROAD, c, k); val b = Bot(s, true, true); val rnd = kotlin.random.Random(k); var n = 0
+            while (s.state.phase != Phase.OVER && s.state.day < 6) {
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                s.step(dt); s.events.clear(); if (n % 200 != 0 || s.state.phase != Phase.PLAY || s.state.roads.isEmpty()) continue
+                val e = s.state.roads.toList().random(rnd); val (x, y) = Cell.ends(e)
+                val on = s.state.cars.filter { !it.stopped && !s.net.fast(it.way[it.i], it.way[it.i + 1]) }.associateWith { Triple(s.carPos(it).first, it.way, Cell.key(it.way[it.i], it.way[it.i + 1]) == e) }
+                s.net.drop(x, y); s.step(dt); tried++
+                for ((car, was) in on) if (!car.stopped && !was.third) { val d = s.carPos(car).first.dist(was.first); if (car.way !== was.second) turned++; far = max(far, d); sum += d; seen++; assertTrue("$c : une voiture saute de $d", d < 24f) }
+                s.net.add(x, y)
+            }
+        }
+        println("DETOURS $turned pour $tried rues effacees ; saut moyen ${sum / seen}, le plus grand $far"); assertTrue(turned > 10)
+    }
+
+    /** Les rames d'une meme ligne se suivent sans rouler l'une dans l'autre. */
+    @Test fun tramsKeepApart() {
+        val rows = cities(Game.RAIL).flatMap { c -> (1L..3L).map { c.id to it } }.parallelStream().map { (c, k) ->
+            val s = Sim.of(Game.RAIL, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0; val sum = IntArray(4)
+            while (s.state.phase != Phase.OVER && s.state.day < 16) {
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                s.step(dt); s.events.clear(); if (n % 30 != 0 || s.state.phase != Phase.PLAY) continue
+                for (g in s.state.fleet.filter { laid(it.line) }.groupBy { it.line }.values) { sum[0] += g.size
+                    for (i in g.indices) for (j in 0 until i) { val x = g[i]; val y = g[j]; if (x.from != y.from || x.to != y.to) continue
+                        if (x.stopped && y.stopped) sum[2]++ else if (!x.stopped && !y.stopped && abs(x.s - y.s) < 22f) sum[1]++ else if (x.stopped != y.stopped) sum[3]++ } }
+            }
+            Triple(c, sum, s.state) }.toList()
+        val all = rows.sumOf { it.second[0] }; val hit = rows.sumOf { it.second[1] }; assertTrue("$hit rames l'une dans l'autre sur $all", hit < all * .004f)
+        println("RAMES ${rows.sumOf { it.second[0] }} l'une dans l'autre ${rows.sumOf { it.second[1] }} a quai ensemble ${rows.sumOf { it.second[2] }} voyageurs ${rows.sumOf { it.third.delivered }} jours ${rows.map { it.third.time / Sim.DAY }.average()}")
+    }
+
     /** Le record : son allure soir apres soir, et la couronne quand il tombe, une seule fois. */
     @Test fun recordFalls() {
         val old = play("paris", 3, true); val r = Rival(old.state)

@@ -659,6 +659,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         return true
     }
     internal fun launch(c: Car, from: Int, to: Int) = send(c, from, to)
+    /** Une voiture vient de partir par la meme rue : la suivante attend qu'elle ait laisse la place. */
+    private fun queued(c: Car, from: Int, to: Int): Boolean {
+        if (c.bike) return false
+        val w = net.path(from, to) ?: return false; if (w.size < 2) return false
+        return state.cars.any { o -> o !== c && !o.stopped && !o.bike && o.way.size > o.i + 1 && o.way[o.i] == from && o.way[o.i + 1] == w[1] && o.s < START }.also { if (it) strain.hold(from, w[1]) }
+    }
     private fun rest(c: Car, t: Float) { c.stopped = true; c.to = -1; c.loaded = false; c.timer = t }
 
     private var watch = 0f
@@ -672,7 +678,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (!c.loaded) {
                 c.loaded = true; s.pins = max(0, s.pins - 1); c.timer = .45f
                 arrived(); if (manners?.double(s) == true) arrived(); events += Event.Picked(s.id, s.body.x, c.id)
-            } else { val h = house(c.home); if (h == null || !send(c, s.cell, h.cell)) rest(c, 1f) else c.to = -1 }
+            } else { val h = house(c.home); if (h != null && queued(c, s.cell, h.cell)) c.timer = .1f else if (h == null || !send(c, s.cell, h.cell)) rest(c, 1f) else c.to = -1 }
         }
         // Chaque demande sans voiture appelle la plus proche de sa couleur.
         watch -= dt
@@ -683,7 +689,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
                 if (due <= 0 || !net.touches(s.cell)) continue
                 // Un taxi sert toutes les couleurs, mais laisse d'abord partir les voitures du quartier.
                 fun far(c: Car): Float { val h = house(c.home) ?: return 1e9f; if (h.color != s.color && h.color != CAB) return 1e9f; return net.length(h.cell, s.cell).let { if (it > 1e8f) 1e9f else if (h.color == CAB) it + 160f else it } }
-                fun go(l: List<Pair<Car, Float>>) = l.sortedBy { it.second }.distinctBy { it.first.home }.take(due).forEach { (c, _) -> if (send(c, house(c.home)!!.cell, s.cell)) { c.to = s.id; due-- } }
+                fun go(l: List<Pair<Car, Float>>) = l.sortedBy { it.second }.distinctBy { it.first.home }.take(due).forEach { (c, _) -> val home = house(c.home)!!.cell; if (!queued(c, home, s.cell) && send(c, home, s.cell)) { c.to = s.id; due-- } }
                 val free = state.cars.filter { atHome(it) && it.timer <= 0f }.map { it to far(it) }.filter { it.second < 1e8f }
                 if (manners?.kind == Trait.VELO) go(free.filter { it.first.bike && it.second < RIDE })
                 if (due > 0) go(free.filter { !it.first.bike })
@@ -1064,8 +1070,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (exchange(t, l, s, n)) { t.timer = if (s.hub) Conductor.GRID / 2 else Conductor.GRID; return }
             // Bateau et avion ne partent pas a vide tout de suite : ils laissent une chance a qui arrive.
             if (t.idle < l.mode.pause * (if (t.riders.isEmpty() && (l.mode == Mode.AVION || l.mode == Mode.FERRY || drifts(l.id))) 2.4f else 1f)) return
-            // Petits vehicules en file : chacun laisse filer celui d'avant, sinon ils finissent les uns dans les autres.
-            if (hauls(l.id) || l.id == KITE) { val way = Triple(l.id, s.id, n); if (state.time - (gone[way] ?: -99f) in 0f..headway(l)) return; gone[way] = state.time }
+            // Chacun laisse filer celui d'avant, sinon ils finissent les uns dans les autres.
+            if (hauls(l.id) || l.id == KITE || laid(l.id) && !s.hub) { val way = Triple(l.id, s.id, n); if (state.time - (gone[way] ?: -99f) in 0f..headway(l)) return; gone[way] = state.time }
             if (l.mode == Mode.AVION) events += Event.TakeOff(s.id, s.x)
             if (l.mode == Mode.FERRY || l.mode == Mode.DIRIGEABLE) events += Event.Horn(s.id, s.x)
             if (l.mode == Mode.SHINKANSEN || l.mode == Mode.MONORAIL) events += Event.Chime(s.id, s.x)
@@ -1657,6 +1663,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         /** Taxis par garage ; distance d'un trajet a velo. */
         const val CABS = 3
         const val RIDE = 230f
+        /** Place a laisser devant soi avant de partir. */ const val START = 14f
         /** Maisons par batiment dans un quartier normal. */
         const val QUARTER = 6f
         const val SHOP_ROOM = 8

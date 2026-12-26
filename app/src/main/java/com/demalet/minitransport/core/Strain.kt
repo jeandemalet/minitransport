@@ -21,6 +21,8 @@ class Strain(private val g: Sim) {
         if (c.stopped || c.i + 1 >= c.way.size) return
         val slow = 1f - c.v / 22f; if (slow > 0f) heat.merge(Cell.key(c.way[c.i], c.way[c.i + 1]).toLong(), slow * d / SPAN, Float::plus)
     }
+    /** Une voiture attend devant la porte que la rue se libere. */
+    fun hold(a: Int, b: Int) { heat.merge(Cell.key(a, b).toLong(), .1f / SPAN, Float::plus) }
     /** Rails : une rame qui part pleine en laissant du monde a quai charge son troncon ; une rame qui emmene tout le monde le soulage. */
     private fun pass(t: Tram) {
         if (t.stopped || flies(t.line) || t.line == SEA) return
