@@ -6,7 +6,7 @@ import com.demalet.minitransport.core.*
 import kotlin.math.*
 
 /** Le conseil de la pause : le geste le plus utile a cet instant, en une phrase, et l'endroit qui se cercle. Rien quand la ville va bien.
- * Toucher la carte la range jusqu'au conseil suivant et amene la vue sur l'endroit. */
+ * Toucher la carte la range jusqu'au conseil suivant ; un endroit hors de vue s'y montre. */
 internal class Coach(private val g: GameView) {
     private var k = 0f; private var ring = 0f; private var seen: String? = null; private var since = -9f; private var readAt = -9f; private var of: Sim? = null
     private var tip: Verdict? = null; private var next: Verdict? = null; private var high = false; private var mid = 0f; private var laid = 0
@@ -35,7 +35,7 @@ internal class Coach(private val g: GameView) {
         for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * g.dp; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * g.dp, g.stroke) } }
     fun down(x: Float, y: Float): Boolean { val v = tip ?: return false; if (k < .5f || g.speed != 0) return false
         val y0 = place(tall()); if (abs(x - mid) > wide / 2 + 4 * g.dp || y !in y0 - 4 * g.dp..y0 + tall() + 4 * g.dp) return false
-        seen = v.text; v.at?.let(g.beacon::go); return true }
+        seen = v.text; v.at?.let { p -> val m = 30 * g.dp; if (g.x(p) !in m..g.width - m || g.y(p) !in g.top + m..g.height - g.dock - m) g.beacon.go(p) }; return true }
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
     private fun place(h: Float) = if (high) (if (!g.upright) 66 else if (g.sim?.state?.canal == true) 150 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
     private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }
