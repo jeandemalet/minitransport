@@ -1,6 +1,6 @@
 # Mini Transport
 
-Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tracer des lignes entre des stations), les **routes** (relier des maisons aux bâtiments de leur couleur) et les **villes d'eau** (creuser des canaux et y faire courir l'eau pour que gondoles et vaporetti passent prendre les habitants). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
+Jeu Android de réseau de transport, en deux jeux séparés : les **rails** (tracer des lignes entre des stations) et les **routes** (relier des maisons aux bâtiments de leur couleur). Jeu original du genre « construction de réseau » : tracé des cartes, dessin, sons, code et équilibrage sont faits pour lui.
 
 ## Rails
 
@@ -44,26 +44,16 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
 - Circulation (`Roads.flow`) : une voiture part quand la précédente a libéré la place (`Sim.queued`), s'arrête à la ligne (`LINE`) et passe au carrefour en même temps que celles dont le trajet ne coupe pas le sien (`Roads.cuts`). Un bouchon noué se desserre pare-chocs contre pare-chocs, puis passe coûte que coûte (`LAST`). Une rue effacée plus loin fait changer de route sans sauter (`Roads.detour`).
 
-## Villes d'eau
-
-- Vingt-deux villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. Les passants attendent devant leur palais ; les bateaux partent du lieu de leur couleur, font leur tournée et ramènent tout le monde. Un point par passant déposé. Une maison qui déborde trop longtemps fait perdre (`Sim.gather`).
-- Un canal dessert toutes les portes qu'il longe (`Lagoon.gates`) : on creuse une rue d'eau, pas une entrée par maison.
-- Le courant (`core/Currents.kt`) : un canal ouvert aux deux bouts sur l'eau se met à courir dans le sens du tracé ; on y va plus vite dans son sens, lentement contre lui. Un toucher l'inverse. Une impasse dort.
-- L'eau de la ville (`WATERS`), dès le deuxième jour : marée (les impasses s'envasent), fleuve, vent qui tourne chaque soir, gel la nuit, nénuphars. L'eau qui court n'est jamais prise.
-- Bateaux (`core/Lagoon.kt`) : une gondole de quatre places par lieu, des vaporetti de huit places à poser sur le lieu de son choix. Un ponton recueille à pied ceux que l'eau ne touche pas. Tirés dans la barre, ils reviennent en réserve.
-- Lanternes : chaque bateau rentré plein éclaire la guirlande sous le compteur ; pleine, elle lance une fête et cinq canaux de plus. Il en faut un peu plus à chaque fois (`Lagoon.garland`).
-- Un canal couvert passe sous les maisons, un bassin fluidifie un croisement. Les parties d'avant la 8.0 sont converties à l'ouverture. Dessin : `Canals.kt` ; maquette : `Diorama.canals`, `stage/Venice.kt`.
-
 ## Parties
 
-- Vingt-deux villes et vingt-deux villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
+- Vingt-deux villes réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes.
 - Trois étoiles par ville et par jeu (`goals`).
 - Monument de chaque ville (`stage/Landmarks`) : modèle posé au fond de la maquette 3D. Le plan, lui, n'en montre aucun : seuls le réseau, l'eau et le relief y figurent.
 - Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).
 - Un exploit par ville et par jeu (`core/Feat`) : atteindre un compte de voyageurs en se passant d'une facilité (sans autoroute, trois lignes au plus, que des boucles…), dans une partie ordinaire. Annoncé dès la première étoile, il laisse un insigne à la ville ; cinq secondes de grâce en tout pour se reprendre. `CoreTest.everyTownHasAFeat` vérifie qu'un joueur automatique qui s'y tient y arrive.
 - Plan de ligne (`MainActivity.Lines`) : une ligne par jeu, un arrêt par ville, avec ses étoiles, son insigne ou le compte qui l'ouvre ; toucher un arrêt y mène.
 - Rejeu (`Poster`, `core/Chronicle.kt`) : la partie repousse en accéléré. Il se partage en image ou en film (`Reel`) : 1080 × 1920, trente images par seconde, musique de la ville ; image et son avancent du même pas, hors du temps réel.
-- Leçons (`GameView.hint`, `roadHint`, `Canals.hint`) : une main montre le geste utile, puis la station, la maison ou le palais oubliés. Retenues dans `Store.tips` ; celles des canaux, à part, dans `Store.wet`.
+- Leçons (`GameView.hint`, `roadHint`) : une main montre le geste utile, puis la station, la maison oubliées. Retenues dans `Store.tips`.
 - On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
@@ -85,7 +75,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Maquette 3D
 
-- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les trois jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
+- Le bouton « 3D », à côté des vitesses, penche la caméra : le plan devient une maquette, dans les deux jeux. Mêmes règles, même tableau de bord ; le choix est gardé.
 - Deux doigts : pincer pour zoomer, pivoter pour tourner, monter ou descendre ensemble pour incliner, quelle que soit la façon de poser les doigts, jusqu'à la vue rasante ; la caméra passe au-dessus des montagnes (`Camera.over`). Une boussole apparaît dès que la vue n'est plus au nord ; la toucher la remet droite.
 - À bord (`Ride`), à côté de l'appareil photo : la caméra descend derrière un véhicule et le suit ; le bouton passe à un autre genre de véhicule, toucher deux fois un véhicule y fait monter, toucher ailleurs rend la vue d'avant. La palette s'efface, la ville continue de tourner ; une colline derrière la caméra la fait reculer.
 - Appareil photo (`Finder`), sous le bouton « 3D » : heure du jour, ouverture, focale, pose, pellicule (`Look`) et saison se règlent à la molette, un toucher fait le point. Il travaille sur une copie de la partie (`Sim.twin`), arrêtée à la même heure ; la vraie attend. L'instantané est rendu à part, plus fin que l'écran (`Stage.grab`) ; une pose longue additionne trente images par seconde en lumière linéaire, hautes lumières rendues à leur vraie force, d'où les traînées des phares. JPEG dans `Pictures/Mini Transport`.
@@ -112,8 +102,6 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 La demande suit les places qu'un réseau normal offre ce jour-là, multipliées par une pression qui monte avec les jours et le rang de la ville (`Sim.pressure`, `demand`, constantes `RAIL_*` et `ROAD_*`). `CoreTest.balance` joue chaque ville avec un joueur automatique et exige : première ville la plus facile, difficulté croissante, jeu jamais gagné d'avance. Ces mesures durent de longues minutes : elles ne tournent qu'avec `TOUT=1` (toutes) ou `JEU=ROAD`, à lancer dès qu'une règle change.
 
 La pression monte lentement dans les premières villes et plus vite dans les dernières (`climb` et `bend`, selon le rang) ; sur les rails, une partie du joueur automatique dure environ trois fois plus longtemps à Paris qu'à Tokyo.
-
-Chaque ville d'eau est jouée de même (`Sim.CANAL_EASY`, `CANAL_HARD`, `TRIM`) ; `CoreTest.waterBalance` compare en une minute un joueur qui fait courir l'eau, un qui ne creuse que des impasses et un qui ne fait rien.
 
 ## Sources des cartes
 

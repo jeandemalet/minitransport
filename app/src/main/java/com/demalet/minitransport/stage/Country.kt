@@ -20,14 +20,14 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
     LATIN(0xACBE7E, 0x78A662, 0x518A5C, intArrayOf(DATE, TREE, DATE), intArrayOf(TREE, DATE, TREE), intArrayOf(GREENS, WHEAT, GREENS), intArrayOf(1, 5, 27, 0), intArrayOf(7, 9, 27, 18, 27, 28), intArrayOf(15, 17, 26));
 
     companion object {
-        fun of(city: String) = when (city.removePrefix("v_")) {
-            "bordeaux", "lyon", "strasbourg" -> VIGNES
-            "montreal", "petersbourg", "stockholm", "geneve", "srinagar", "annecy" -> NORD
-            "venise", "sete", "chioggia", "istanbul", "sanfrancisco", "rome", "sydney", "aveiro" -> SUD
+        fun of(city: String) = when (city) {
+            "bordeaux", "lyon" -> VIGNES
+            "montreal", "petersbourg", "geneve" -> NORD
+            "istanbul", "sanfrancisco", "rome", "sydney" -> SUD
             "lecaire", "lasvegas", "jaipur" -> DESERT
-            "osaka", "tokyo", "suzhou" -> JAPON
-            "hongkong", "bangkok", "cantho", "alappuzha" -> TROPIQUE
-            "recife", "lauderdale", "tigre", "rio", "xochimilco" -> LATIN
+            "osaka", "tokyo" -> JAPON
+            "hongkong", "bangkok" -> TROPIQUE
+            "rio" -> LATIN
             else -> TEMPERE
         }
     }
@@ -37,21 +37,19 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
 class Skyline(val peak: Float, val roll: Float = 1f, val shape: Shape = Shape.CHAINE) {
     enum class Shape { CHAINE, MESAS, DUNES, VOLCAN }
     companion object {
-        fun of(city: String) = when (city.removePrefix("v_")) {
+        fun of(city: String) = when (city) {
             // Polders, deltas et lagunes : le ciel descend jusqu'aux champs.
-            "amsterdam", "giethoorn", "bruges", "venise", "chioggia", "cantho", "alappuzha", "tigre", "lauderdale", "rotterdam", "aveiro" -> Skyline(.05f, .4f)
-            "berlin", "petersbourg", "copenhague", "hambourg", "bangkok", "bordeaux", "suzhou", "recife" -> Skyline(.12f, .6f)
-            "londres", "paris", "newyork", "stockholm", "sydney" -> Skyline(.22f, .9f)
-            "montreal", "budapest", "sete", "istanbul", "rome" -> Skyline(.42f)
+            "berlin", "petersbourg", "bangkok", "bordeaux" -> Skyline(.12f, .6f)
+            "londres", "paris", "newyork", "sydney" -> Skyline(.22f, .9f)
+            "montreal", "budapest", "istanbul", "rome" -> Skyline(.42f)
             "lyon" -> Skyline(.62f, 1.1f)
-            "strasbourg", "sanfrancisco" -> Skyline(.45f, 1.15f)
+            "sanfrancisco" -> Skyline(.45f, 1.15f)
             "hongkong", "rio" -> Skyline(.48f, 1.15f)
-            "geneve", "annecy", "srinagar" -> Skyline(1.25f, 1.1f)
+            "geneve" -> Skyline(1.25f, 1.1f)
             "lasvegas" -> Skyline(.62f, .8f, Shape.MESAS)
             "jaipur" -> Skyline(.45f, .9f)
             "lecaire" -> Skyline(1f, .6f, Shape.DUNES)
             "tokyo" -> Skyline(.24f, .8f, Shape.VOLCAN)
-            "xochimilco" -> Skyline(.3f, .5f, Shape.VOLCAN)
             "osaka" -> Skyline(.6f)
             else -> Skyline(1f)
         }
@@ -112,7 +110,7 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
             val s = (if (p.x <= x) (x - p.x) * 1.6f + abs(p.y - 340f) * .5f else 150f + (y - p.y) * 1.6f + abs(p.x - 300f) * .2f) + if (far) (if (Landmarks.isle(city)) -400f else 100f) else tilt(p)
             if (s < least) { least = s; best = p; sea = far }
         }
-        val q = best ?: return; val a = Landmarks.turn(city); val slope = if (sea) 0f else tilt(q); val low = if (sea) -e.lift(q.x, q.y) else e.height(q) - e.lift(q.x, q.y)
+        val q = best ?: return; val a = Landmarks.TURN; val slope = if (sea) 0f else tilt(q); val low = if (sea) -e.lift(q.x, q.y) else e.height(q) - e.lift(q.x, q.y)
         // Son socle : un ilot sur l'eau, une terrasse sur une pente.
         val base = if (!wet && (sea || slope > 7f)) low + slope * .22f else low; val k = (body + 7f) / 20f
         if (!wet && (sea || slope > 7f)) { add(q, QUAY, k, m, a); plants.last().y = base }

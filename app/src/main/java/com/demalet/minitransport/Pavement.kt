@@ -97,7 +97,7 @@ class Pavement(private val g: GameView) {
         // Parapets : une rue sur l'eau est un pont.
         for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = foot(s, i, j); val b = foot(s, j, i); val n = (b - a).unit().perp() * 14.2f
             pen.color = g.mix(ground, INK, if (g.night > .5f) .1f else .72f); for (q in listOf(n, n * -1f)) g.band(c, listOf(a + q, b + q), 3f) }
-        g.basinsOf(c, s)
+        g.roundsOf(c, s)
     }
     private val zone = Path()
     private fun surface(c: Canvas, wide: Float) {

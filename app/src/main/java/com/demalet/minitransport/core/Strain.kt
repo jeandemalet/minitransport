@@ -15,7 +15,7 @@ class Strain(private val g: Sim) {
         // Rues et canaux : combien de voitures y restent arretees, en moyenne.
         val fade = exp(-d / SPAN); val i = heat.entries.iterator()
         while (i.hasNext()) { val e = i.next(); if (e.value < .02f) i.remove() else e.setValue(e.value * fade) }
-        if (g.state.canal) for (v in g.state.vapos) wait(v.boat, d) else for (c in g.state.cars) if (!c.bike) wait(c, d)
+        for (c in g.state.cars) if (!c.bike) wait(c, d)
     }
     private fun wait(c: Car, d: Float) {
         if (c.stopped || c.i + 1 >= c.way.size) return

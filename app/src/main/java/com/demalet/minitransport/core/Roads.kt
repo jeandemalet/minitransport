@@ -20,9 +20,9 @@ object Cell {
     fun ends(k: Int) = k / 4096 to k % 4096
 }
 
-/** Maison : deux voitures de sa couleur, qui servent les batiments de la meme couleur. pins : villes d'eau, passants devant la porte. */
+/** Maison : deux voitures de sa couleur, qui servent les batiments de la meme couleur. */
 @Serializable
-class House(val id: Int, val color: Int, val cell: Int, val born: Float, var pins: Int = 0, var next: Float = 7f, var overload: Float = 0f) { val pos get() = Cell.pos(cell) }
+class House(val id: Int, val color: Int, val cell: Int, val born: Float) { val pos get() = Cell.pos(cell) }
 
 /** Batiment : on y entre par cell ; il s'etend dans la direction dir. pins : demandes en attente. */
 @Serializable
@@ -48,8 +48,6 @@ class Car(
     /** Carreaux a suivre, rang du carreau quitte, distance parcourue depuis. */
     var way: List<Int> = emptyList(), var i: Int = 0, var s: Float = 0f, var v: Float = 0f,
     var stopped: Boolean = true, var timer: Float = 0f, var stuck: Float = 0f,
-    /** Place prise en plus de celle d'une voiture, devant et derriere : un vaporetto est long. */
-    val long: Float = 0f,
     /** Un velo : il roule au bord de la chaussee, sans gener personne. */
     val bike: Boolean = false,
 ) {
@@ -63,8 +61,7 @@ class Car(
 private val NEAREST = compareBy<Car> { it.rest }
 
 /** Reseau routier trace par le joueur : itineraires, ponts et circulation. */
-class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList(),
-    /** Villes d'eau : l'eau deja la. */ private val basins: Basins? = null) {
+class Roads(private val edges: MutableList<Int>, private val land: Terrain, private val highways: MutableList<Int> = ArrayList(), private val rounds: MutableList<Int> = ArrayList(), private val lights: MutableList<Int> = ArrayList()) {
     /** Voisins de chaque carreau, lus des milliers de fois par image : un tableau, pas une table. */
     private val near = arrayOfNulls<ArrayList<Int>>(CELLS)
     private val many = BooleanArray(CELLS)
@@ -101,12 +98,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private var bores = -1
     fun bore(n: Int) { if (n != bores) { bores = n; refresh() } }
 
-    // ---------------------------------------------------------------- canaux
-    /** Eau naturelle : on y navigue partout, sans attendre a un croisement. */
-    fun open(c: Int) = basins != null && c in basins.cells
-    fun natural(a: Int, b: Int) = basins != null && Cell.key(a, b) in basins.lanes
-    /** Allure : un bateau va moins vite qu'une voiture. */
-    /** Courants : l'eau porte ou freine. */
+    /** Ce qui presse ou freine une rue : pente, neige, pluie. */
     var pull: Pull? = null
     /** Ce qui barre une rue ou un carrefour pour un moment. */
     var gate: Gate? = null
@@ -115,7 +107,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var haste = 1f
     /** Cote ou l'on roule : 1 a droite, -1 a gauche. */
     var hand = 1f; set(v) { field = v; turns.clear() }
-    private val pace get() = (if (basins == null) SPEED else BOAT) * haste
+    private val pace get() = SPEED * haste
 
     init { refresh() }
 
@@ -134,16 +126,16 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private fun spokes(c: Int, but: Int = -1): List<V2> { val l = around(c); return (l.filter { !fast(c, it) }.ifEmpty { l.filter { it != but } }).map { (Cell.pos(it) - Cell.pos(c)).unit() } }
     /** Trace d'une autoroute, de a vers b : elle sort dans le prolongement de sa rue, vire large et rentre de meme. */
     fun fly(a: Int, b: Int): Track = flights.getOrPut(a * 4096 + b) {
-        if (basins != null) Track(listOf(Cell.pos(a), Cell.pos(b))) else if (a > b) fly(b, a).reversed()
+        if (a > b) fly(b, a).reversed()
         else { val k = Cell.key(a, b); flyover.trace(Cell.pos(a), a, spokes(a, b), Cell.pos(b), b, spokes(b, a), highways.takeWhile { it != k }.map(::flight), k) } }
     private fun flight(k: Int) = Cell.ends(k).let { (a, b) -> fly(a, b) }
     /** Trace encore tenu au doigt : to est le carreau vise, s'il y en a un ; but : l'autoroute qu'on deplace. */
-    fun fly(a: Int, q: V2, to: Int?, but: Int? = null): Track = if (basins != null) Track(listOf(Cell.pos(a), q))
-        else flyover.trace(Cell.pos(a), a, spokes(a), q, to ?: -1, to?.let { spokes(it) }.orEmpty(), highways.filter { it != but }.map(::flight))
+    fun fly(a: Int, q: V2, to: Int?, but: Int? = null): Track =
+        flyover.trace(Cell.pos(a), a, spokes(a), q, to ?: -1, to?.let { spokes(it) }.orEmpty(), highways.filter { it != but }.map(::flight))
     /** Une autoroute de a vers b n'a pas d'autre passage que sur une maison ou un batiment. */
-    fun walled(a: Int, b: Int, t: Track = fly(a, Cell.pos(b), b)) = basins == null && flyover.hits(t, a, b)
+    fun walled(a: Int, b: Int, t: Track = fly(a, Cell.pos(b), b)) = flyover.hits(t, a, b)
     /** Une autoroute passe a moins de r de ce point. */
-    fun under(p: V2, r: Float) = basins == null && highways.any { flight(it).dist(p) < r }
+    fun under(p: V2, r: Float) = highways.any { flight(it).dist(p) < r }
     /** Etage d'une autoroute : la plus recente passe au-dessus de celles qu'elle croise. */
     fun tier(k: Int): Int { if (highways.size < 2) return 0
         if (tiersOf != version) { tiersOf = version; tiers.clear()
@@ -181,10 +173,10 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         near.fill(null); trees.clear(); turns.clear(); flights.clear(); cuts.clear()
         val all = HashSet<Int>()
         fun tie(a: Int, b: Int) { (near[a] ?: ArrayList<Int>(4).also { near[a] = it; all += a }) += b }
-        for (k in if (basins == null) edges + highways else edges + highways + basins.lanes) { val (a, b) = Cell.ends(k); tie(a, b); tie(b, a) }
+        for (k in edges + highways) { val (a, b) = Cell.ends(k); tie(a, b); tie(b, a) }
         flyover.keep(highways); nodes = all; linked = all.toIntArray(); rank.fill(-1); for (i in linked.indices) { val c = linked[i]; rank[c] = i }
-        for (c in many.indices) many[c] = (near[c]?.size ?: 0) >= 3 && !open(c)
-        wet = if (basins != null) emptySet() else edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
+        for (c in many.indices) many[c] = (near[c]?.size ?: 0) >= 3
+        wet = edges.filterTo(HashSet()) { k -> along(k) { land.water(it, 3f) } }
         val holes = if (land.hills.isEmpty()) emptySet() else edges.filterTo(LinkedHashSet()) { k -> along(k) { land.hill(it) } }
         bridges = runs(wet).size
         // Les premieres rues tracees prennent les tunnels ; les suivantes grimpent.
@@ -334,7 +326,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         if (run.isEmpty()) return
         fun lane(a: Int, b: Int) = a * 4096 + b
         val lanes = HashMap<Int, MutableList<Car>>()
-        val busy = HashSet<Int>(); val held = HashMap<Int, ArrayList<Int>>()
+        val held = HashMap<Int, ArrayList<Int>>()
         for (c in run) {
             // Le trajet n'est relu que si le trace a change depuis.
             if (c.seen != version || c.seenWay !== c.way) { c.seen = version; c.seenWay = c.way; if ((c.i until c.way.size - 1).any { !has(c.way[it], c.way[it + 1]) }) {
@@ -344,7 +336,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                 // Une autoroute dont une rue a change de cote n'a plus tout a fait la meme longueur.
                 c.s = min(c.s, span(c.way[c.i], c.way[c.i + 1])) }
             lanes.getOrPut(lane(c.way[c.i], c.way[c.i + 1])) { ArrayList() } += c
-            if (c.s < CLEAR && meets(c.way[c.i])) { if (basins != null) busy += c.way[c.i] else if (c.i > 0 && c.way[c.i] !in rounds) held.getOrPut(c.way[c.i]) { ArrayList() } += lane(c.way[c.i - 1], c.way[c.i + 1]).let { if (c.s < CLEAR / 2) it else -it } }
+            if (c.s < CLEAR && meets(c.way[c.i])) { if (c.i > 0 && c.way[c.i] !in rounds) held.getOrPut(c.way[c.i]) { ArrayList() } += lane(c.way[c.i - 1], c.way[c.i + 1]).let { if (c.s < CLEAR / 2) it else -it } }
         }
         // Dans les anneaux : qui y roule, et ou.
         val inside = HashMap<Int, MutableList<Triple<Car, Float, Float>>>()
@@ -357,15 +349,14 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)
         for (c in order) {
             val rest = c.rest
-            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s - o.long - c.long) }
+            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s) }
             var tight = gap
             if (c.i + 2 < c.way.size) {
-                val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s - it.long } ?: 1e9f
-                if (gap > 1e8f) { gap = rest + head - c.long; tight = gap }
+                val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s } ?: 1e9f
+                if (gap > 1e8f) { gap = rest + head; tight = gap }
                 val node = c.way[c.i + 1]
                 val bar = gate?.let { rest < STOP + 10f && (it.shut(node, c.way[c.i + 2]) && !it.shut(c.way[c.i], node) || rest > 15f && it.held(node)) } == true
                 if (bar) { gap = min(gap, GAP + max(0f, rest - (if (gate!!.held(node)) 25f else 12f)) * .5f); c.stuck = min(c.stuck, 3f) }
-                else if (basins != null) { if (rest < STOP && crossing(node)) { if (node in busy || head < GAP) gap = min(gap, GAP + max(0f, rest - 9f) * .5f) else busy += node } }
                 // Au carrefour, on passe a plusieurs tant que les trajets ne se coupent pas ; sinon on attend a la ligne.
                 else if (rest < STOP + LINE - 9f && meets(node) && node !in rounds) {
                     val turn = lane(c.way[c.i], c.way[c.i + 2]); val on = held.getOrPut(node) { ArrayList() }; val past = rest < LINE - 2f
@@ -389,7 +380,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             // Bouchon noue : au bout d'un moment on force le passage en se serrant, pare-chocs contre pare-chocs ; en dernier recours on passe quand meme.
             if (c.stuck > 7f) gap = if (c.stuck > LAST) 1e9f else tight + GAP - TIGHT
             val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace * (pull?.at(c.way[c.i], c.way[c.i + 1]) ?: 1f))
-            c.v = if (want < c.v) (if (pull != null && gap > 2 * GAP) max(want, c.v - 150f * dt) else want) else min(want, c.v + (if (basins == null) 150f else 120f) * dt)
+            c.v = if (want < c.v) (if (pull != null && gap > 2 * GAP) max(want, c.v - 150f * dt) else want) else min(want, c.v + 150f * dt)
             val was = c.stuck
             c.stuck = if (c.v < 4f || was > LAST) was + dt else if (was <= 7f) 0f else if (was < 8.5f) (was + dt).let { if (it >= 8.5f) 0f else it } else 7.01f
             if (c.stuck > LAST + 1.5f) c.stuck = 0f
@@ -414,6 +405,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     companion object {
         /** Allure d'un velo, et sa place au bord de la chaussee. */ const val BIKE = 46f; const val KERB = 9.6f
         /** Partie droite d'une bretelle : les rues s'y raccordent. */ const val RAMP = 30f
-        private const val CELLS = 64 * 64; const val LANE = 6f; /** Vitesse d'un bateau. */ const val BOAT = 66f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 23f; /** Ecart quand on se serre, et attente avant de passer coute que coute. */ const val TIGHT = 21f; const val LAST = 14f; const val CLEAR = 15f; const val STOP = 24f; /** Ligne d'arret, avant le milieu du carrefour. */ const val LINE = 16f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
+        private const val CELLS = 64 * 64; const val LANE = 6f; /** Rayon du milieu de l'anneau. */ const val RING = 18.5f; const val SPEED = 88f; const val FAST = 2.4f; const val GAP = 23f; /** Ecart quand on se serre, et attente avant de passer coute que coute. */ const val TIGHT = 21f; const val LAST = 14f; const val CLEAR = 15f; const val STOP = 24f; /** Ligne d'arret, avant le milieu du carrefour. */ const val LINE = 16f; /** Duree d'une phase de feu. */ const val LIGHT = 3.4f
     }
 }

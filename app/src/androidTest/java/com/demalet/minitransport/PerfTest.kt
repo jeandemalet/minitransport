@@ -59,7 +59,7 @@ class PerfTest {
                 val t0 = System.currentTimeMillis(); while (v.depth != (if (solid) 1f else 0f) && System.currentTimeMillis() - t0 < 70000) Thread.sleep(100)
                 Thread.sleep(2500)
                 fun field(o: Any, n: String) = o.javaClass.declaredFields.firstOrNull { it.name == n }?.apply { isAccessible = true }?.get(o)
-                val all = listOf<Any>(v) + listOf("canals", "habits", "blush", "beacon", "atelier", "queues", "diorama").mapNotNull { field(v, it) }
+                val all = listOf<Any>(v) + listOf("habits", "blush", "beacon", "atelier", "queues", "diorama").mapNotNull { field(v, it) }
                 val out = ArrayList<Triple<String, Float, Float>>()
                 for (o in all) for (m in o.javaClass.declaredMethods) {
                     val q = m.parameterTypes.toList(); val c = android.graphics.Canvas::class.java; val z = com.demalet.minitransport.core.Sim::class.java; val f = Float::class.javaPrimitiveType!!

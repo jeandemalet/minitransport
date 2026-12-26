@@ -51,9 +51,9 @@ class Wall : WallpaperService() {
         private fun dusk() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         /** La partie en cours dans le dernier jeu ouvert, sinon son record, sinon la petite ville de l'accueil. */
         private fun town(): Pair<Any, () -> Sim> {
-            val g = store.game; val id = store.last(g) ?: cities(g).first().id
+            val g = store.game; val id = store.last(g) ?: CITIES.first().id
             val kept = store.load(g, id) ?: store.loadFree(id, g) ?: store.top(g, id)
-            val plain = { when (g) { Game.RAIL -> postcard(id, 7L); Game.ROAD -> suburb(id, 7L); Game.PORT -> haven(id, 7L) } }
+            val plain = { when (g) { Game.RAIL -> postcard(id, 7L); Game.ROAD -> suburb(id, 7L) } }
             if (kept == null || kept.stations.size < 3 && kept.houses.isEmpty()) return "$g $id" to plain
             return "$g $id ${kept.seed} ${kept.time}" to { runCatching { Sim(kept).also { it.state.phase = Phase.PLAY; it.state.fatal = -1 } }.getOrElse { plain() } }
         }

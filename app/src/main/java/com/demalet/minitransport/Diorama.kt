@@ -36,10 +36,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val n = g.night; names.clear(); loft.clear(); stage.clock = g.clock
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s); terraces(s)
-        shape = if (s.state.canal) g.canals.shore.of(s, true) else null
         stage.year.let { y -> val e = g.season(s); y[0] = max(e.snow, if (s.state.road) customs.frost * .9f else 0f); y[1] = e.gold; y[2] = e.bloom; y[3] = n }
         sky(s, n); country(n); scatter(s, n)
-        if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
+        if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
         glows(s, n); balloons(s, n); air(s, n)
         stage.keep("", names); stage.end()
     }
@@ -66,7 +65,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {
         if (n < .05f) return
-        val spots = s.state.stations.map { it.pos } + if (s.state.road && !s.state.canal) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
+        val spots = s.state.stations.map { it.pos } + if (s.state.road) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
         val rail = !s.state.road; names += "halo"
         stage.fix("halo", listOf(made, spots.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in spots) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
     }
@@ -80,8 +79,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         stage.arid = if (c == Clime.DESERT) 1f else 0f
         for (i in e.patches.indices) { names += "ground$i"; names += "water$i"
             val cut = if (i == 0) gatesNow else emptyList()
-            val dig = if (i == 0) shape else null
-            if (dig != null) stage.later("ground0", made to dig, soil, .92f, kind = 1, make = e.patches[0].dig(dig.coast)) else { val up = if (i == 0) ramps else emptyList(); val plain = cut.isEmpty() && up.isEmpty(); stage.later("ground$i", if (plain) made else made to (cut to up), soil, .92f, kind = 1, cast = i < 2, make = if (plain) e.patches[i].land else { { e.relief.centre(cut, up).land(this) } }) }
+            run { val up = if (i == 0) ramps else emptyList(); val plain = cut.isEmpty() && up.isEmpty(); stage.later("ground$i", if (plain) made else made to (cut to up), soil, .92f, kind = 1, cast = i < 2, make = if (plain) e.patches[i].land else { { e.relief.centre(cut, up).land(this) } }) }
             stage.later("water$i", made, sea, kind = 2, cast = false, make = e.patches[i].water) }
         names += "huts"; names += "woods"; names += "towns"; names += "fields"
         stage.later("huts", made, g.mix(when (c) { Clime.NORD -> 0xFF7D848D; Clime.JAPON -> 0xFF6E747C; Clime.DESERT -> 0xFFD6BC90; Clime.TROPIQUE -> 0xFFBE9C60; else -> 0xFFC4775A }.toInt(), 0xFF6B5D62.toInt(), n), .85f, n * 1.6f, 3, false, make = e.huts)
@@ -138,10 +136,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (b in max(0, j - r)..min(MH - 1, j + r)) { val y = Z0 + (b + .5f) * CELL - p.y; for (a in max(0, i - r)..min(MW - 1, i + r)) { val x = X0 + (a + .5f) * CELL - p.x; val k = b * MW + a; val v = sqrt(x * x + y * y) - half; if (v < out[k]) out[k] = v } } }
         fun run(a: V2, b: V2, half: Float) { val n = ceil(a.dist(b) / 7f).toInt(); for (q in 0..n) mark(a + (b - a) * (q / n.toFloat()), half) }
         for (l in s.state.network) if (laid(l.id)) for (t in l.tracks) { val half = if (hauls(l.id)) 14f else 9f; if (drifts(l.id) || l.id == KITE) continue; var q = 0f; while (q < t.length + 7f) { val p = t.at(min(q, t.length)); if (lofty(l.id) || !s.land.hill(p, -1f)) mark(p, half); q += 7f } }
-        for (k in s.state.roads) { val (i, j) = Cell.ends(k); if (k in s.net.dug && s.land.hill(Cell.pos(i), -1f) && s.land.hill(Cell.pos(j), -1f)) continue; run(Cell.pos(i), Cell.pos(j), if (s.state.canal) 30f else 17f) }
+        for (k in s.state.roads) { val (i, j) = Cell.ends(k); if (k in s.net.dug && s.land.hill(Cell.pos(i), -1f) && s.land.hill(Cell.pos(j), -1f)) continue; run(Cell.pos(i), Cell.pos(j), 17f) }
         for (c in s.state.rounds) mark(Cell.pos(c), 31f)
-        for (h in if (s.state.canal) s.state.houses else emptyList()) run(h.pos, h.pos + s.front(h) * 22f, 34f)
-        for (p in s.state.piers) s.lagoon?.bank(p.cell)?.let { run(p.pos + it * 26f, p.pos + it * 40f, 14f) }
         for (k in s.state.highways) { val (i, j) = Cell.ends(k); val p = s.net.fly(i, j).samples(12f); for (m in 1 until p.size) run(p[m - 1], p[m], 17f) }
         for (x in s.state.stations) if (x.port) s.shore(x)?.let { b -> val e = (b - x.pos).unit(); run(x.pos, b, 9f); if (b.dist(x.pos) > g.PATH) mark(b - e * 14f + e.perp() * 17f, 13f) }
         return out
@@ -155,7 +151,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             // La file des voyageurs garde sa place.
             if (g.queues.near(x, d, m)) return false
         }
-        return s.state.houses.none { it.pos.dist(p) < 24f + m } && s.state.shops.none { it.body.dist(p) < (if (s.state.canal) 66f else 52f) + m || it.pos.dist(p) < 38f + m }
+        return s.state.houses.none { it.pos.dist(p) < 24f + m } && s.state.shops.none { it.body.dist(p) < (52f) + m || it.pos.dist(p) < 38f + m }
     }
     /** Le decor de la carte est pret : la camera peut se pencher. */
     fun prepare(s: Sim): Boolean {
@@ -187,7 +183,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // Sous la neige, personne n'ouvre de parasol.
         val cold = g.season(s).snow > .3f
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size, cold)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size, cold)
         if (key != plantKey || done.isNotEmpty()) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
@@ -674,83 +670,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (f in g.pinFlies) {
             val b = s.shop(f.shop) ?: continue; val c = g.poses[f.car] ?: continue; val e = smooth((g.clock - f.t0) / (f.t1 - f.t0)); val p = pin(b, b.pins).let { it + (c - it) * e }
             stage.put("load", p.x, p.y, lerp(34f, 11f, e) + 34f * sin(PI.toFloat() * e), 0f, .9f, Kit.PAPER, rough = .25f, make = LOAD)
-        }
-    }
-    // ================================================================ canaux
-    /** Rive du moment : lits a creuser, quais et eau des canaux. */
-    private var shape: Shore.Shape? = null
-    private fun canals(s: Sim, n: Float) {
-        val q = s.state; val rel = here?.relief ?: return; val stone = g.mix(0xFFE2DACA.toInt(), 0xFF7C7D86.toInt(), n)
-        shape?.let { o ->
-            // Le parvis ferme deja sa darse.
-            val fronts = q.shops.filter { it.cell in o.shops }
-            fix("quays", o, stone) { for (l in o.coast.quays(3.6f) { p -> fronts.any { b -> val v = p - b.pos; val m = v.x * b.way.x + v.y * b.way.y; m > 21f && m < 60f && abs(v.x * b.way.y - v.y * b.way.x) < 32f } }) if (l.islet) extrude(l.pts, -13f, 1.7f, 1f, Kit.tone(.8f), Kit.tone(1f), true) else ribbon(l.pts, 7.5f, 15f, Kit.tone(1f), Kit.tone(.8f)) { 1.7f } }
-            // L'eau du canal, au ras du quai, jusque devant chaque porte.
-            names += "canal"
-            stage.later("canal", made to o, sea, kind = 2, cast = false) {
-                val at = HashMap<Long, Int>()
-                fun v(x: Float, z: Float) = at.getOrPut(x.toRawBits().toLong() shl 32 or (z.toRawBits().toLong() and 0xFFFFFFFFL)) {
-                    val p = V2(x, z); val w = o.coast.wild(p); val free = .15f + .85f * ((1.83f - w) / 70f).coerceIn(0f, 1f); val c = lerp(free, max(free, .4f), smooth((w - o.coast.at(p)) / 7f)); vertex(x, rel.lift(x, z) - 6.1f, z, 0f, 1f, 0f, (255 * c).toInt() shl 16) }
-                o.coast.cells { p, k -> quad(v(p.x, p.y), v(p.x + k, p.y), v(p.x + k, p.y + k), v(p.x, p.y + k)) }
-            }
-        }
-        val lagoon = s.lagoon!!; val crowd = { k: Int -> g.canals.crowd(k) }
-        // Canal couvert : deux tetes de voute, et des puits de lumiere entre elles.
-        for (k in q.highways) {
-            val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val z = g.wayGrown(k); val d = (b - a).unit(); val l = a.dist(b)
-            stage.put("vault", a.x, a.y, 0f, d.yaw(), min(1f, z * 3f), make = Venice.mouth); if (z > .9f) stage.put("vault", b.x, b.y, 0f, (d * -1f).yaw(), g.spring((z - .9f) * 10f), make = Venice.mouth)
-            var x = 46f; while (x < l * z - 40f) { val p = a + d * x; if ((shape?.coast?.dug(p) ?: 99f) > 9f && q.houses.none { it.pos.dist(p) < 30f } && q.shops.none { it.body.dist(p) < 62f }) stage.put("well", p.x, p.y, 0f, 0f, 1f, make = Venice.well); x += 40f }
-        }
-        for (c in q.rounds) Cell.pos(c).let { stage.put("islet", it.x, it.y, 0f, 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), leafy = 1f, make = Kit.islet) }
-        for ((c, d) in lagoon.spans()) Cell.pos(c).let { stage.put("span", it.x, it.y, 0f, d.yaw(), 1f, make = Venice.span) }
-        water(s, n)
-        for (h in q.houses) { val z = pop(h.id, .5f); val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val d = V2(cos(a), sin(a))
-            (h.id % 3).let { stage.put("palace$it", h.pos.x, h.pos.y, 0f, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, make = Venice.palace(it)) }
-            val wet = lagoon.gates(h).isNotEmpty(); stage.put(if (wet) "quay" else "yard", h.pos.x, h.pos.y, 0f, a, z, g.mix(-1, 0xFF9C9EA8.toInt(), n), make = if (wet) Venice.quay else Venice.yard)
-            if (wet) for (e in intArrayOf(-1, 1)) (h.pos + d * 28f + d.perp() * (e * 14.6f)).let { stage.put("post", it.x, it.y, 0f, 0f, z, g.townColor(h.color), make = Venice.post) }
-            for (i in 0 until min(12, h.pins)) { val u = if (i == h.pins - 1) g.spring((g.clock - (g.pinAt[h.id] ?: -9f)) / .35f) else 1f; val p = s.wait(h, i); stage.put("folk", p.x, p.y, 1.9f + abs(sin(g.clock * 2.2f + h.id + i * 1.7f)).pow(6f) * 1.6f, 0f, .8f * u * z, if (i >= Sim.HOUSE_ROOM) Kit.INK else crowd(h.color), .12f + n * .5f, .5f, make = Venice.folk) } }
-        for (b in q.shops) {
-            val col = g.townColor(b.color); val m = b.pos + b.way * 75f; val a = b.way.yaw()
-            stage.put("plaza", b.pos.x, b.pos.y, 0f, a, 1f, g.mix(-1, 0xFF9C9EA8.toInt(), n), make = Venice.plaza)
-            stage.put("place${b.color}", m.x, m.y, 0f, a, pop(b.id, .55f), col, .08f + n * 1.6f, .6f, make = Venice.landmark(b.color))
-        }
-        for (p in q.piers) { val d = lagoon.bank(p.cell) ?: continue; if ((g.drag as? GameView.Drag.Pier)?.id == p.id && g.moved) continue
-            stage.put("pier", p.pos.x, p.pos.y, .3f * sin(g.clock * 1.3f + p.id), d.yaw(), g.canals.pop(p.id, .45f), glow = n * .8f, make = Venice.pier)
-            for (i in 0 until min(Lagoon.ROOM, p.waiting.size)) { val o = lagoon.deck(p, i); stage.put("folk", o.x, o.y, .8f, 0f, .78f, crowd(p.waiting[i]), .12f + n * .5f, .5f, make = Venice.folk) } }
-        for (w in q.walkers) { val p = w.pos; val z = min(1f, .3f + w.t * 5f) * if (w.pier < 0) ((w.long - w.t) * 3f + .1f).coerceIn(0f, 1f) else 1f; val c = Cell.of(p)
-            // Sur le dos d'ane d'une passerelle, on monte puis on redescend.
-            val h = lagoon.spans[c]?.let { d -> val o = p - Cell.pos(c); Venice.ARCH * (1f - ((o.x * d.x + o.y * d.y) / 23f).pow(2)).coerceAtLeast(0f) } ?: 0f
-            stage.put("folk", p.x, p.y, 1.6f + h + abs(sin(w.t * 8f + w.color)) * 1.2f, 0f, z, crowd(w.color), .12f + n * .5f, .5f, make = Venice.folk) }
-        for (v in q.vapos) {
-            val k = v.boat; val p = g.poses[k.id] ?: continue; if (g.canals.under(s, k) > .5f || (g.drag as? GameView.Drag.Vapo)?.id == k.id && g.moved) continue
-            val a = yaw(g.turns[k.id] ?: 0f); val d = V2(cos(a), sin(a)); val h = -5f + .4f * sin(g.clock * 1.4f + k.id); val z = g.canals.pop(k.id, .4f) * if (v.big) 1f else 1.24f; val col = g.townColor(lagoon.hue(v))
-            loft[k.id] = 0f
-            if (v.big) stage.put("liner", p.x, p.y, h, a, z, col, .06f + n * 1.4f, .4f, make = Venice.liner) else stage.put("skiff", p.x, p.y, h, a, z, col, .1f + n * 1.2f, .36f, make = Venice.skiff)
-            if (v.big || !k.stopped) lamp(p + d * if (v.big) 12f else 4f, a, h + 4f, d, n)
-            for (i in v.riders.indices) { if (g.canals.hops.any { it.boat == k.id && it.seat == i }) continue
-                (if (v.big) p + d * (6f - (i / 2) * 7.2f) + d.perp() * (if (i % 2 == 0) -2.9f else 2.9f) else p + d * (8f - i * 6f)).let { stage.put("folk", it.x, it.y, h + if (v.big) 5f else 3.2f, 0f, .7f, crowd(v.riders[i]), .12f + n * .5f, .5f, make = Venice.folk) } }
-        }
-        for (o in g.canals.hops) { val t = g.poses[o.boat] ?: continue; val e = smooth((g.clock - o.t0) / (o.t1 - o.t0)); stage.put("folk", lerp(o.from.x, t.x, e), lerp(o.from.y, t.y, e), lerp(1.9f, -1.5f, e) + 9f * sin(PI.toFloat() * e), 0f, .78f, crowd(o.color), .12f + n * .5f, .5f, make = Venice.folk) }
-        flying(s)
-        for ((i, p) in g.lamps(s).withIndex()) {
-            stage.put("tower", p.x, p.y, 0f, 0f, 1f, glow = 1f + 3f * n, make = Kit.lighthouse)
-            val a = g.sweepAt() * (if (i % 2 == 0) 1 else -1) + Math.toRadians(i * 67.0).toFloat()
-            for (z in 0..1) stage.beam(i * 2 + z, p.x, p.y, 54f, a + z * PI.toFloat(), 0xFFF6E3A6.toInt(), .16f + .34f * n)
-        }
-    }
-    /** Ce que fait l'eau : chevrons du courant, souffles du vent, vase des impasses, glace, nenuphars. */
-    private fun water(s: Sim, n: Float) {
-        val q = s.currents!!; val pale = g.mix(-1, 0xFFB9CBD6.toInt(), n); val shine = .14f + n * .5f; val go = (g.clock * 34f) % 36f
-        // Les fleches du courant servent a jouer : l'appareil photo ne les voit pas.
-        if (!g.finder.on) for (t in g.canals.tracks(s)) { var m = go; while (m < t.length - 3f) { if (m > 3f) { val p = t.at(m); stage.put("chevron", p.x, p.y, -5.5f, t.dir(m).yaw(), 1f, pale, shine, .4f, make = Venice.chevron) }; m += 36f } }
-        for ((p, d, z) in g.canals.gusts(s)) if (z > .1f && (q.kind == Water.VENT || !g.finder.on)) stage.put(if (q.kind == Water.VENT) "gust" else "chevron", p.x, p.y, -5.5f, d.yaw(), if (q.kind == Water.VENT) 1f else z, pale, shine, .4f, kx = z, make = if (q.kind == Water.VENT) Venice.gust else Venice.chevron)
-        when (q.kind) {
-            Water.MAREE -> if (g.canals.mud > .02f) { val col = g.canals.mudColor(); for ((a, b) in g.canals.bank(s)) { if (a.dist(b) < 4f) continue; val m = (a + b) * .5f; stage.put("silt", m.x, m.y, lerp(-10.5f, -6f, g.canals.mud), (b - a).yaw(), 1f, col, 0f, .95f, kx = a.dist(b) / 40f, make = Venice.silt) } }
-            Water.GEL -> { val cells = s.net.nodes.filter { q.held[it] }; if (cells.isNotEmpty()) { names += "ice"; val floes = cells.map { g.canals.floe(s, it) }
-                stage.later("ice", made to q.mood, g.mix(0xFFEFF7FA.toInt(), 0xFF9FB6C6.toInt(), n), .25f, .05f + n * .2f, kind = 3, cast = false) { for (o in floes) extrude((0..7).map { V2(o[2 * it], o[2 * it + 1]) }, -7.4f, -4.9f, .5f, Kit.tone(.86f), Kit.tone(1f)) } } }
-            Water.LOTUS -> for (c in s.net.nodes) { val k = g.canals.ice[c]; if (k < .03f) continue
-                for ((i, v) in g.canals.pads(c).withIndex()) { val (p, r) = v; stage.put("lily", p.x, p.y, -5.6f + .2f * sin(g.clock + i + c), c * .7f + i, r * k / 4f, g.mix(0xFF6E9A5B.toInt(), 0xFF35523F.toInt(), n * .6f + .2f * (i % 2)), .05f, .7f, make = Venice.lily); if (i == 0 && c % 3 == 0) stage.put("bloom", p.x, p.y, -4.9f, c * .4f, k, -1, .1f + n * .6f, .6f, make = Venice.bloom) } }
-            else -> Unit
         }
     }
     private fun pop(id: Int, d: Float): Float { var z = g.births[id]?.let { g.spring((g.clock - it) / d) } ?: 1f; for (e in g.hits) if (e.station == id) z *= 1f + e.amp * g.bounce(g.clock - e.t0); return max(0f, z) }

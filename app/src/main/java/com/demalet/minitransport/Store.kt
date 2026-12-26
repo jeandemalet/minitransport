@@ -21,12 +21,10 @@ class Store(context: Context) {
 
     /** Moyens de transport deja apprivoises, un bit chacun. */
     var tips: Int get() = p.getInt("tips", 0); set(v) { if (v != tips) p.edit().putInt("tips", v).apply() }
-    /** Les canaux comptent leurs lecons a part : leurs numeros sont aussi ceux des rails. Pris dans tips : 4 a 4096, 131072 a 268435456 ; libre : 536870912. */
-    var wet: Int get() = p.getInt("tips_port", 0); set(v) { if (v != wet) p.edit().putInt("tips_port", v).apply() }
 
     /** Dernier jeu ouvert a l'accueil. Chacun a ses records et sa partie en cours. */
     var game: Game get() = Game.entries.getOrElse(p.getInt("mode", if (p.getBoolean("road", false)) 1 else 0)) { Game.RAIL }; set(v) = p.edit().putInt("mode", v.ordinal).apply()
-    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_"; Game.PORT -> "port_" }
+    private fun key(g: Game) = when (g) { Game.RAIL -> ""; Game.ROAD -> "road_" }
     fun best(city: String, g: Game, hard: Boolean = false) = p.getInt("best_${if (hard) "expert_" else ""}${key(g)}$city", 0)
     /** Mode expert : ouvert dans une ville par sa deuxieme etoile, et retenu ville par ville. */
     fun expert(g: Game, city: String) = stars(g, city, best(city, g)) >= 2
@@ -44,12 +42,13 @@ class Store(context: Context) {
     /** Jours de defi joues de suite, jusqu'a aujourd'hui ou hier. */
     fun streak(today: java.time.LocalDate): Int { var d = today; if (best(Daily(d)) < 0) d = d.minusDays(1); var n = 0; while (best(Daily(d)) >= 0) { n++; d = d.minusDays(1) }; return n }
     fun record(s: GameState) { if (s.daily > 0) { if (s.delivered > best(s)) p.edit().putInt("day_${s.daily}", s.delivered).apply() } else if (!s.free && s.delivered > best(s)) p.edit().putInt("best_${if (s.hard) "expert_" else ""}${key(s.game)}${s.city}", s.delivered).apply() }
-    /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux de l'eau et de l'electricite, retires en 6.1, comptent encore. */
-    fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
+    /** Somme des records de tous les jeux : c'est elle qui ouvre les villes, puis les jeux. Ceux des jeux retires, l'eau et l'electricite (6.1) puis les villes d'eau (11.0), comptent encore. */
+    fun total() = Game.entries.sumOf { g -> CITIES.sumOf { best(it.id, g) } } + gone
+    private val gone by lazy { p.all.entries.sumOf { (k, v) -> if (k.startsWith("best_grid_") || k.startsWith("best_port_")) v as? Int ?: 0 else 0 } }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
-    fun opened(g: Game) = total() >= g.need || last(g) != null || cities(g).any { best(it.id, g) > 0 }
+    fun opened(g: Game) = total() >= g.need || last(g) != null || CITIES.any { best(it.id, g) > 0 }
     /** Ville arrivee avec une mise a jour, ouverte et jamais jouee : une pastille doree la signale. */
-    fun fresh(g: Game, city: String) = city in FRESH && best(city, g) == 0 && !has(g, city) && opened(g) && total() >= cities(g).first { it.id == city }.unlock
+    fun fresh(g: Game, city: String) = city in FRESH && best(city, g) == 0 && !has(g, city) && opened(g) && total() >= CITIES.first { it.id == city }.unlock
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
     /** Partie vue en maquette. */
@@ -99,9 +98,8 @@ class Store(context: Context) {
     fun tidy(today: java.time.LocalDate) { val old = Daily(today.minusDays(35)).id; dir.listFiles { f -> f.name.startsWith("defi_") }?.forEach { f -> if ((f.name.removePrefix("defi_").take(8).toIntOrNull() ?: 0) < old) f.delete() } }
     // Le bus a disparu avec la 1.8 : un soir ou il etait propose se rouvre avec un wagon.
     private fun read(t: String?): GameState? = t?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
-        // Avant la 4.0, le port etait un jeu de trains : ses parties ne se reprennent pas, ses records restent.
-        // Avant la 6.0, il se jouait avec des ecluses : ses villes ont change.
-        ?.takeIf { !it.port && (!it.canal || PORTS.any { c -> c.id == it.city }) }
+        // Les parties d'un jeu retire ne se reprennent pas.
+        ?.takeIf { CITIES.any { c -> c.id == it.city } }
     private fun read(f: java.io.File) = if (f.exists()) read(runCatching { f.readText() }.getOrNull()) else null
     fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
     private fun tag(hard: Boolean) = if (hard) HARD else ""
@@ -117,11 +115,9 @@ class Store(context: Context) {
     // Les versions 1.0 a 1.4 demandaient un jeton GitHub : on efface ce qui en resterait.
     init {
         if (p.contains("token")) p.edit().remove("token").apply()
-        // Avant la 6.0, le port avait ses seize villes : leurs records passent aux villes d'eau, rang pour rang.
-        val first = CITIES.filter { it.id !in ADDED }; val wet = PORTS.filter { it.id !in ADDED }
-        if (DOCKS.any { p.contains("best_port_$it") || p.contains("free_port_$it") }) p.edit().apply {
-            DOCKS.forEachIndexed { i, old -> val was = best(old, Game.PORT); if (was > best(wet[i].id, Game.PORT)) putInt("best_port_${wet[i].id}", was); remove("best_port_$old"); remove("free_port_$old") }
-        }.apply()
+        // Jeu des villes d'eau, retire en 11.0 : ses parties s'effacent, defis compris.
+        if (!p.getBoolean("dry", false)) { dir.listFiles()?.forEach { f -> if (f.name.startsWith("port_") || f.name.startsWith("defi_") && read(f) == null) f.delete() }; p.edit().putBoolean("dry", true).remove("last_PORT").remove("tips_port").apply() }
+        val first = CITIES.filter { it.id !in ADDED }
         // Avant la 2.0, les villes etaient imaginaires : records reportes, y compris celui des parties en cours.
         if (FORMER.any { p.contains("best_$it") || p.contains("best_road_$it") } || listOf("game", "road_game").any { k -> p.getString(k, "")!!.let { g -> FORMER.any { "\"$it\"" in g } } }) p.edit().apply {
             for (g in listOf(Game.RAIL, Game.ROAD)) {

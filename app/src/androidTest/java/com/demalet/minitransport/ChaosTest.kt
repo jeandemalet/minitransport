@@ -66,7 +66,7 @@ class ChaosTest {
                 0, 1 -> st.stations.randomOrNull(r)?.pos; 2 -> st.houses.randomOrNull(r)?.pos; 3 -> st.shops.randomOrNull(r)?.body
                 4 -> st.network.randomOrNull(r)?.let { l -> s.handle(l, r.nextBoolean()) }
                 5 -> st.network.filter { it.segments > 0 }.randomOrNull(r)?.let { l -> val x = r.nextInt(l.segments); (s.station(l.stops[x]).pos + s.station(l.stops[(x + 1) % l.stops.size]).pos) * .5f }
-                6 -> s.net.nodes.randomOrNull(r)?.let { Cell.pos(it) }; 7 -> st.piers.randomOrNull(r)?.pos
+                6 -> s.net.nodes.randomOrNull(r)?.let { Cell.pos(it) };
                 else -> null }
             if (p != null) return v.cam.sx(p) to v.cam.sy(p)
             if (r.nextInt(3) > 0) v.items.randomOrNull(r)?.let { return it.x to it.y }

@@ -133,14 +133,13 @@ enum class Gift(val title: String) {
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
     ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
-    TAXI("Taxis"), MONORAIL("Monorail"), DIRIGEABLE("Dirigeable"), MONTGOLFIERE("Montgolfière"), CERFVOLANT("Cerfs-volants"), TUKTUK("Tuk-tuks"),
-    /** Villes d'eau. */ PONTON("Pontons"), VAPORETTO("Vaporetto");
+    TAXI("Taxis"), MONORAIL("Monorail"), DIRIGEABLE("Dirigeable"), MONTGOLFIERE("Montgolfière"), CERFVOLANT("Cerfs-volants"), TUKTUK("Tuk-tuks");
     /** Ce qu'un nouveau moyen de transport apporte, en une ligne. */
     val boon get() = when (this) {
         POLE -> "Sur la station la plus pleine : 14 places au lieu de 6"
         FERRY -> "Suit l'eau, sans ligne ni pont"; METRO -> "Rapide, passe sous l'eau sans pont"
         CABLE -> "Survole tout, sans pont ; ses deux stations partagent leur foule"
-        SHINKANSEN -> "Le plus rapide, entre gares éloignées"; VAPORETTO -> "Huit places, pour le lieu où tu le poses"
+        SHINKANSEN -> "Le plus rapide, entre gares éloignées"
         TAXI -> "Voie express : de petites voitures sans attente, quatre arrêts"
         MONORAIL -> "Sur sa poutre, au-dessus de l'eau et des collines, six arrêts"
         DIRIGEABLE -> "Quinze places, tout droit, entre stations très éloignées"
@@ -148,7 +147,7 @@ enum class Gift(val title: String) {
         CERFVOLANT -> "Un fil par-dessus les toits, cinq arrêts, deux passagers par voile"
         TUKTUK -> "Quatre tuk-tuks à deux places, six arrêts, presque aucune attente"; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
-    val road get() = this in ROUTE..FEU || this == PONTON || this == VAPORETTO
+    val road get() = this in ROUTE..FEU
 }
 enum class Phase { PLAY, CHOICE, OVER }
 
@@ -175,8 +174,7 @@ class GameState(
     /** Jeu de routes : maisons, voitures et ouvrages, sans aucun rail. */
     val road: Boolean = false,
     val lights: MutableList<Int> = mutableListOf(), var lightStock: Int = 0, var tunnels: Int = 0,
-    /** Jeu du port : usines, quais et navires. */
-    val port: Boolean = false, var taxis: Int = 0, var monos: Int = 0, var blimps: Int = 0, var balloons: Int = 0, var kites: Int = 0, var tuks: Int = 0,
+    var taxis: Int = 0, var monos: Int = 0, var blimps: Int = 0, var balloons: Int = 0, var kites: Int = 0, var tuks: Int = 0,
     /** Partie libre : tout le materiel, jamais de fin. */
     val free: Boolean = false,
     /** Moyen de transport qui arrive ce soir, en plus du renfort choisi. */
@@ -185,11 +183,6 @@ class GameState(
     val peaks: Boolean = false,
     /** Depuis la 7.0 : relief aussi sur les rails, et un seul moyen de transport propre a chaque ville. */ val crests: Boolean = false,
     var pace: Float = 72f,
-    /** Villes d'eau : le moteur des routes, sur les canaux. Depuis la 6.0, pontons, vaporetti et passants a pied. */
-    val canal: Boolean = false, val piers: MutableList<Pier> = mutableListOf(), var pierStock: Int = 0,
-    val vapos: MutableList<Vapo> = mutableListOf(), var vapoStock: Int = 0, val walkers: MutableList<Walker> = mutableListOf(),
-    /** Villes d'eau depuis la 8.0 : les bateaux font la tournee des maisons. flows : troncons dont l'eau va du grand carreau au petit. */
-    var tours: Boolean = false, /** Bateaux rentres pleins depuis la derniere fete. */ var lanterns: Int = 0, var feasts: Int = 0, val flows: MutableSet<Int> = mutableSetOf(),
     /** Troncons redessines au doigt : couple d'arrets, et la forme choisie. */
     val bends: MutableMap<Int, Int> = mutableMapOf(),
     /** Carnet de la partie, pour la revoir pousser. */
@@ -206,7 +199,7 @@ class GameState(
     var craft: Boolean = false, var vast: Boolean = false,
     /** Seconde chance deja prise : la partie est repartie d'un soir passe. omen : ce qui avait deborde, a montrer une fois. */
     var again: Boolean = false, var omen: Int = -1,
-) { val game get() = if (canal || port) Game.PORT else if (road) Game.ROAD else Game.RAIL }
+) { val game get() = if (road) Game.ROAD else Game.RAIL }
 
 sealed interface Event {
     data class Arrive(val line: Int, val stop: Int, val x: Float, val station: Int) : Event
@@ -244,17 +237,6 @@ sealed interface Event {
     data class Feat(val won: Boolean) : Event
     data object Unlinked : Event
     data class Refused(val why: String, val what: Gift? = null) : Event
-    /** Un vaporetto accoste : crew, passants a bord. Un passant y monte, ou en descend pres de chez lui. */
-    data class Moored(val pier: Int, val x: Float, val crew: Int) : Event
-    data class Aboard(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
-    data class Ashore(val pier: Int, val boat: Int, val x: Float, val color: Int) : Event
-    /** Un canal ouvert aux deux bouts se met a couler (new), ou change de sens. */
-    data class Stream(val x: Float, val y: Float, val new: Boolean) : Event
-    /** Un bateau rentre plein, le n-ieme depuis la derniere fete ; quand la guirlande est pleine, la ville fait la fete et donne des canaux. */
-    data class Full(val boat: Int, val x: Float, val n: Int) : Event
-    data class Feast(val x: Float) : Event
-    /** Un canal vient de rejoindre la porte de cette maison. */
-    data class Joined(val house: Int, val x: Float) : Event
     data class Alarm(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event

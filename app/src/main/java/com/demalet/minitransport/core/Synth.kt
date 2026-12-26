@@ -155,12 +155,12 @@ class Conductor(private val synth: Synth) {
         ORIENT(intArrayOf(0, 2, 5, 7, 9), intArrayOf(0, 5, 7, 2)),
         SUD(intArrayOf(0, 2, 4, 7, 9), intArrayOf(9, 2, 5, 0));
         companion object {
-            private val nord = setOf("berlin", "newyork", "lasvegas", "sanfrancisco", "petersbourg", "budapest", "montreal", "stockholm", "hambourg", "copenhague", "rotterdam")
-            private val sable = setOf("lecaire", "istanbul", "jaipur", "srinagar", "alappuzha")
-            private val orient = setOf("tokyo", "osaka", "hongkong", "suzhou", "bangkok", "cantho")
-            private val sud = setOf("recife", "tigre", "lauderdale", "sete", "venise", "chioggia", "rome", "rio", "aveiro", "xochimilco")
+            private val nord = setOf("berlin", "newyork", "lasvegas", "sanfrancisco", "petersbourg", "budapest", "montreal")
+            private val sable = setOf("lecaire", "istanbul", "jaipur")
+            private val orient = setOf("tokyo", "osaka", "hongkong", "bangkok")
+            private val sud = setOf("rome", "rio")
             internal val named = nord + sable + orient + sud
-            fun of(city: String) = when (city.removePrefix("v_")) { in nord -> NORD; in sable -> SABLE; in orient -> ORIENT; in sud -> SUD; else -> CLAIR }
+            fun of(city: String) = when (city) { in nord -> NORD; in sable -> SABLE; in orient -> ORIENT; in sud -> SUD; else -> CLAIR }
         }
     }
     private var mood = Mood.CLAIR
@@ -304,16 +304,6 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.CORDE, tone(3), .13f)
                 synth.play(Timbre.CORDE, tone(0), .13f, delay = GRID / 2)
             }
-            // Le vaporetto cogne doucement son ponton, puis chaque passant y pose une note.
-            is Event.Moored -> { val d = grid(GRID / 2); sing(1, 600 + e.pier % 9, 1f, Timbre.FEUTRE, tone(e.pier % 4), .08f, e.x, d); return d }
-            is Event.Aboard -> { val d = grid(GRID / 4); sing(0, 610 + e.pier % 9, .7f, Timbre.BOIS, tone(4 + e.color), .03f, e.x, d); return d }
-            is Event.Ashore -> { val d = grid(GRID / 4); sing(2, 620 + e.color, .5f, Timbre.VERRE, tone(6 + e.color % 4), .05f, e.x, d); return d }
-            // Chaque lanterne monte d'un degre ; la fete repond par une volee et des fusees.
-            is Event.Full -> { val d = grid(GRID / 2); for (i in 0..1) synth.play(Timbre.VERRE, tone(2 + e.n % 5 + 2 * i), .06f, pan(e.x), d + i * GRID / 2); return d }
-            is Event.Feast -> { val d = grid() + GRID * 4; for (i in 0..6) synth.play(Timbre.VERRE, tone(i + 1), .08f, delay = d + i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .13f, delay = d + 7 * GRID); for (i in 0..5) synth.play(Timbre.SOUFFLE, tone(2 + i % 3 * 2), .05f, delay = d + i * GRID * 2); return d }
-            // L'eau qui se met a courir monte ; celle qu'on inverse redescend.
-            is Event.Stream -> { for (i in 0..3) synth.play(Timbre.VERRE, tone(if (e.new) 2 + i * 2 else 7 - i * 2), .06f, pan(e.x), i * GRID / 2); synth.play(Timbre.SOUFFLE, tone(4), .07f, pan(e.x)) }
-            is Event.Joined -> { synth.play(Timbre.VERRE, tone(4), .07f, pan(e.x)); synth.play(Timbre.VERRE, tone(6), .07f, pan(e.x), GRID / 2) }
             // Caracteres de ville : la fete monte, l'heure de pointe frappe deux fois, le navire corne, les grelots passent.
             is Event.Festive -> { val d = grid(); for (i in 0..3) synth.play(Timbre.VERRE, tone(3 + i), .06f, pan(e.x), d + i * GRID / 2); synth.play(Timbre.CORDE, tone(2), .1f, pan(e.x), d); return d }
             is Event.Peak -> { val d = grid(); for (i in 0..1) synth.play(Timbre.CORDE, tone(home[e.color % 7]), .11f, delay = d + i * GRID); synth.play(Timbre.CORDE, tone(home[e.color % 7] + 2), .11f, delay = d + 2 * GRID); return d }

@@ -11,11 +11,11 @@ private fun some(n: Int, one: String, many: String) = if (n < 2) one else "$n $m
 /** Rien si personne n'a perdu. */
 fun Sim.verdict(): Verdict? {
     if (state.phase != Phase.OVER || state.free) return null
-    return if (state.canal) house(state.fatal)?.let { drowned(it) } else if (state.road) shop(state.fatal)?.let { jammed(it) } else state.stations.firstOrNull { it.id == state.fatal }?.let { crowded(it) }
+    return if (state.road) shop(state.fatal)?.let { jammed(it) } else state.stations.firstOrNull { it.id == state.fatal }?.let { crowded(it) }
 }
 
 /** En pause : le geste le plus utile a cet instant. Rien quand la ville va bien, ni en partie libre ou experte. */
-fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || state.hard) null else if (state.canal) steer() else if (state.road) unblock() else relieve()
+fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || state.hard) null else if (state.road) unblock() else relieve()
 
 // ------------------------------------------------------------ rails
 
@@ -113,32 +113,5 @@ private fun Sim.unblock(): Verdict? {
     val node = listOf(a, b).firstOrNull { net.meets(it) && it !in state.rounds && it !in state.lights } ?: return null
     if (roundsFree() > 0 && roomy(node)) return Verdict(Gift.ROND, "Un rond-point attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
     if (lightsFree() > 0) return Verdict(Gift.FEU, "Un feu attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
-    return null
-}
-
-// ------------------------------------------------------------ villes d'eau
-
-/** La maison qui a deborde, ou qui va deborder (live). */
-private fun Sim.drowned(h: House, live: Boolean = false): Verdict? {
-    val lag = lagoon ?: return null; val gates = lag.gates(h)
-    fun say(g: Gift, now: String, past: String) = Verdict(g, if (live) now else past, -1, h.pos)
-    if (gates.isEmpty()) return say(Gift.ROUTE, "Aucun canal ne passe devant cette maison", "Aucun canal ne passait devant cette maison")
-    if (!lag.served(h)) return say(Gift.ROUTE, "Aucun bateau de sa couleur ne peut l'atteindre", "Aucun bateau de sa couleur ne pouvait l'atteindre")
-    if (lag.vaposFree() > 0) return say(Gift.VAPORETTO, "Un vaporetto attend en réserve : pose-le sur le lieu de sa couleur", some(lag.vaposFree(), "Un vaporetto restait en réserve", "vaporetti restaient en réserve"))
-    val near = lag.ports(h.color).map { it.id }; val crew = state.vapos.count { it.at in near }; val same = state.houses.count { it.color == h.color }
-    if (gates.all { currents!!.still(it) }) return say(Gift.ROUTE, "Cette maison est au fond d'une impasse : en boucle, l'eau court et les bateaux filent", "Cette maison était au fond d'une impasse : en boucle, l'eau court et les bateaux filent")
-    if (same > 4 * crew) return say(Gift.VAPORETTO, "$same maisons pour ${some(crew, "un seul bateau", "bateaux")} : prends un vaporetto ce soir", "$same maisons pour ${some(crew, "un seul bateau", "bateaux")} : il en fallait un de plus")
-    if (roadsFree() > 12) return say(Gift.ROUTE, "Il reste ${roadsFree()} canaux à creuser : un raccourci suffirait", "Il restait ${roadsFree()} canaux à creuser : un raccourci aurait suffi")
-    return say(Gift.VAPORETTO, "La tournée est trop longue : un raccourci ou une deuxième boucle la couperait", "La tournée était trop longue : un raccourci ou une deuxième boucle l'aurait coupée")
-}
-
-private fun Sim.steer(): Verdict? {
-    val lag = lagoon ?: return null; val homes = state.houses
-    homes.filter { it.overload > 0f || it.pins >= Sim.HOUSE_ROOM - 1 }.maxByOrNull { it.overload * 20f + it.pins }?.let { return drowned(it, true) }
-    val dry = homes.filter { state.time - it.born > 6f && !lag.served(it) }
-    if (dry.isNotEmpty()) return Verdict(Gift.ROUTE, some(dry.size, "Aucun bateau de sa couleur n'atteint cette maison", "maisons n'ont aucun bateau de leur couleur"), -1, dry[0].pos)
-    if (lag.vaposFree() > 0) state.shops.maxByOrNull { b -> homes.filter { it.color == b.color }.sumOf { 1 + it.pins } / (1f + state.vapos.count { it.at == b.id }) }?.let { return Verdict(Gift.VAPORETTO, "Un vaporetto attend en réserve : pose-le sur ce lieu", -1, it.body) }
-    val calm = homes.filter { h -> lag.gates(h).all { currents!!.still(it) } }
-    if (calm.size >= 3 && calm.size * 2 > homes.size) return Verdict(Gift.ROUTE, "L'eau dort devant ${calm.size} maisons : ouvre le canal aux deux bouts, elle se mettra à courir", -1, calm.maxBy { it.pins }.pos)
     return null
 }

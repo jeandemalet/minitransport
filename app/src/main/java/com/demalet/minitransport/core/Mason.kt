@@ -68,16 +68,12 @@ class Mason(private val s: Sim) {
     }
     fun raze(h: House): Boolean {
         g.houses -= h; g.cars.removeAll { it.home == h.id }; g.craft = true
-        g.walkers.removeAll { it.pier >= 0 && it.shop == h.id }
         s.replan(); s.net.renew(); s.events += Event.Unlinked
         return true
     }
-    /** Ses voitures rentrent d'elles-memes ; ses bateaux vont a un autre lieu de sa couleur, ou disparaissent avec lui. */
+    /** Ses voitures rentrent d'elles-memes. */
     fun raze(b: Shop): Boolean {
-        val kin = g.shops.filter { it !== b && it.color == b.color }.minByOrNull { it.body.dist(b.body) }
-        s.lagoon?.let { l -> for (v in g.vapos.filter { it.at == b.id }) if (kin != null && v.big) { v.at = kin.id } else l.recall(v) }
         g.shops -= b; g.craft = true
-        if (kin == null) { for (h in g.houses) if (h.color == b.color) h.pins = 0; for (p in g.piers) p.waiting.removeAll { it == b.color }; g.walkers.removeAll { it.pier >= 0 && it.color == b.color } }
         s.manners?.q?.let { if (it.shop == b.id) it.shop = -1 }
         s.replan(); s.net.renew(); s.events += Event.Unlinked
         return true

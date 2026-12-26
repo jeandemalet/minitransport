@@ -47,6 +47,8 @@ class Habit(
     var shop: Int = -1, var color: Int = -1, var next: Int = -1,
 )
 
+/** Allure d'une rue d'un carreau a son voisin, selon le sens. */
+interface Pull { fun ready(); fun at(a: Int, b: Int): Float }
 /** Ce qui barre une rue pour un moment. */
 interface Gate { /** Ce troncon ne laisse plus entrer. */ fun shut(a: Int, b: Int): Boolean; /** Quelqu'un occupe ce carrefour. */ fun held(c: Int): Boolean }
 

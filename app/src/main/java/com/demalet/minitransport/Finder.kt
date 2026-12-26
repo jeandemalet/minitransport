@@ -75,7 +75,7 @@ internal class Finder(private val g: GameView) {
     fun tick(s: Sim) {
         k = (k + g.frame * (if (on) 3.2f else -3.2f)).coerceIn(0f, 1f)
         if (!on) return
-        s.state.time = stopped; for (x in s.state.stations) x.overload = 0f; for (x in s.state.houses) x.overload = 0f; for (x in s.state.shops) x.overload = 0f
+        s.state.time = stopped; for (x in s.state.stations) x.overload = 0f; for (x in s.state.shops) x.overload = 0f
     }
 
     // ---------------------------------------------------------------- places

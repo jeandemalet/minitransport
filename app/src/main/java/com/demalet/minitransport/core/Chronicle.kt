@@ -64,9 +64,9 @@ class Replay(private val end: GameState) {
     private var page = 0
 
     init {
-        val s = GameState(end.city, end.seed, end.layout, road = end.road, canal = end.canal, port = end.port, peaks = end.peaks, crests = end.crests, pace = end.pace, tours = end.tours, habit = end.habit?.let { Habit(still = true) })
+        val s = GameState(end.city, end.seed, end.layout, road = end.road, peaks = end.peaks, crests = end.crests, pace = end.pace, habit = end.habit?.let { Habit(still = true) })
         // Assez de tout : le rejeu ne refuse rien.
-        s.run { lines = 99; trams = 99; wagons = 99; bridges = 999; tunnels = 999; hubs = 99; airports = 99; planes = 0; roadStock = 9999; highwayStock = 99; roundStock = 99; lightStock = 99; pierStock = 99; vapoStock = 99; metros = METROS; bullets = 1; cables = CABLES
+        s.run { lines = 99; trams = 99; wagons = 99; bridges = 999; tunnels = 999; hubs = 99; airports = 99; planes = 0; roadStock = 9999; highwayStock = 99; roundStock = 99; lightStock = 99; metros = METROS; bullets = 1; cables = CABLES
             taxis = 1; monos = 1; blimps = 1; balloons = 1; kites = 1; tuks = 1; ports = 99; nextPlane = 1 shl 28; time = 1f; nextStation = 1e9f; nextHouse = 1e9f; bends += end.bends; if (end.habit != null && TRAITS[end.city] == Trait.PENTE) tunnels = end.tunnels }
         sim = Sim(s); show(0f)
     }
@@ -75,7 +75,7 @@ class Replay(private val end: GameState) {
     fun show(t: Float) {
         time = t.coerceIn(0f, end.time); val s = sim.state; var town = false
         for (x in end.stations) if (x.born <= time && s.stations.none { it.id == x.id }) { s.stations += Station(x.id, x.kind, x.x, x.y, x.born, x.hub, nextSpawn = 3f + x.id % 7, strip = x.strip); sim.events += Event.NewStation(x.id) }
-        for (b in end.shops) if (b.born <= time && s.shops.none { it.id == b.id }) { s.shops += Shop(b.id, b.color, b.cell, b.dir, b.born); town = true; if (s.canal) sim.settleShop(s.shops.last()) }
+        for (b in end.shops) if (b.born <= time && s.shops.none { it.id == b.id }) { s.shops += Shop(b.id, b.color, b.cell, b.dir, b.born); town = true; }
         for (h in end.houses) if (h.born <= time && s.houses.none { it.id == h.id }) { s.houses += House(h.id, h.color, h.cell, h.born); town = true }
         if (town) sim.replan()
         while (page < book.size && book[page].t <= time) turn(book[page++])

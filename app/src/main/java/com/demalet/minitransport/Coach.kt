@@ -27,7 +27,7 @@ internal class Coach(private val g: GameView) {
         val h = tall(); val x0 = mid - wide / 2; val y0 = place(h) + (1f - z) * (if (high) -14 else 14) * d; val r = 17 * d; val cx = x0 + 10 * d + r; val cy = y0 + h / 2
         g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x0, y0, x0 + wide, y0 + h, 12 * d, 12 * d, g.fill)
         val hue = if (v.line >= 0) LINE_COLORS[v.line] else g.ground
-        g.fill.color = g.alpha(hue, z); c.drawCircle(cx, cy, r, g.fill); Picto.draw(c, sign(v.gift, s.state.canal), cx, cy, 20 * d, g.alpha(if (v.line >= 0) GameView.PAPER else g.ink, z))
+        g.fill.color = g.alpha(hue, z); c.drawCircle(cx, cy, r, g.fill); Picto.draw(c, sign(v.gift), cx, cy, 20 * d, g.alpha(if (v.line >= 0) GameView.PAPER else g.ink, z))
         pen(); g.text.color = g.alpha(g.ground, z); words.forEachIndexed { i, w -> c.drawText(w, cx + r + 11 * d, cy + (5 + (i - (words.size - 1) / 2f) * 18) * d, g.text) }
         g.text.textAlign = Paint.Align.CENTER
     }
@@ -37,7 +37,7 @@ internal class Coach(private val g: GameView) {
         val y0 = place(tall()); if (abs(x - mid) > wide / 2 + 4 * g.dp || y !in y0 - 4 * g.dp..y0 + tall() + 4 * g.dp) return false
         seen = v.text; v.at?.let { p -> val m = 30 * g.dp; if (g.x(p) !in m..g.width - m || g.y(p) !in g.top + m..g.height - g.dock - m) g.beacon.go(p) }; return true }
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
-    private fun place(h: Float) = if (high) (if (!g.upright) 66 else if (g.sim?.state?.canal == true) 150 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
+    private fun place(h: Float) = if (high) (if (!g.upright) 66 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
     private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }
     private fun cut(t: String, room: Float): List<String> { val out = ArrayList<String>(); var line = ""
         for (w in t.split(" ")) { val l = if (line.isEmpty()) w else "$line $w"; if (line.isNotEmpty() && g.text.measureText(l) > room && w.length > 1) { out += line; line = w } else line = l }

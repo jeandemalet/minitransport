@@ -16,7 +16,7 @@ internal class Blush(private val g: GameView) {
     var talking = false; private set
 
     fun tick(s: Sim) {
-        val on = g.speed == 0 && !g.demo && s.state.phase == Phase.PLAY && !s.state.canal
+        val on = g.speed == 0 && !g.demo && s.state.phase == Phase.PLAY
         if (!on) since = g.clock
         k += ((if (on) 1f else 0f) - k) * min(1f, g.frame * 6f); if (k < .01f) { k = 0f; if (!on) return }
         if (of !== s || on && g.clock - readAt > .3f) { of = s; readAt = g.clock; read(s) }

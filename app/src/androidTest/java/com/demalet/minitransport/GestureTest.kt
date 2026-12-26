@@ -362,38 +362,11 @@ class GestureTest {
         }
     }
 
-    /** Villes d'eau : creuser d'un lieu a une porte, prolonger jusqu'a l'eau, inverser d'un toucher, poser ponton et vaporetto, tout reprendre. */
-    @Test fun canals() = scene { act ->
-        ui(act) { a -> a.game.start(Sim.of(Game.PORT, "v_venise", 5).apply { state.nextHouse = 1e9f; state.roadStock = 90; state.pierStock = 2; state.vapoStock = 1 }) }
-        Thread.sleep(5000)
-        ui(act) { a ->
-            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val b = s.basins!!; val l = s.lagoon!!; val q = s.currents!!
-            fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
-            fun seen(c: Int) = at(c).let { (x, y) -> x > 90f && x < v.width - 90f && y > v.height * .16f && y < v.height * .8f }
-            fun low(p: Pair<Float, Float>) = p.first to p.second + v.lift()
-            val shop = s.state.shops.first(); val home = s.state.houses.filter { it.color == shop.color }.minBy { it.pos.dist(shop.pos) }
-            // Le doigt suit le chemin que le jeu conseille, de la porte jusqu'au lieu.
-            if (!l.served(home)) { val w = s.way(listOf(home.cell + 64, home.cell + 1, home.cell - 1, home.cell - 64), shop.cell, .15f)!!; stroke(v, TOOL_TYPE_FINGER, (listOf(home.cell) + w).map(::at)) }
-            assertTrue("la porte est servie", l.served(home)); assertTrue("creuse", s.state.roads.isNotEmpty() || l.gates(home).all { s.net.open(it) })
-            // Un canal d'une eau a l'autre : il court ; un toucher l'inverse.
-            val open = (1..21).flatMap { y -> (1..39).map { y * 64 + it } }.firstNotNullOf { c -> val r = generateSequence(c) { it + 1 }.takeWhile { it !in b.cells && !s.shut(it) && !s.net.touches(it) && it % 64 < 39 }.toList(); val z = listOf(c - 1) + r + ((r.lastOrNull() ?: c) + 1); z.takeIf { r.size in 2..8 && c - 1 in b.cells && r.last() + 1 in b.cells && it(z, ::seen) } }
-            val n = q.streams.size; stroke(v, TOOL_TYPE_FINGER, open.map(::at)); assertTrue("l'eau court", q.streams.size > n); val m = open[open.size / 2]
-            assertEquals("dans le sens du doigt", 1, q.runs(m, m + 1)); stroke(v, TOOL_TYPE_FINGER, listOf(at(m), at(m))); assertEquals("inverse", -1, q.runs(m, m + 1))
-            val spot = b.cells.filter { seen(it) && l.fits(it) }.minBy { Cell.pos(it).dist(s.land.center) }
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.PONTON), low(at(spot)))); assertEquals("ponton pose", 1, s.state.piers.size)
-            val p = s.state.piers.last(); val at = shop.body.let { v.cam.sx(it) to v.cam.sy(it) }
-            stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.VAPORETTO), low(at))); assertEquals("vaporetto lance", 0, l.vaposFree()); val big = s.state.vapos.last(); assertEquals(shop.id, big.at)
-            stroke(v, TOOL_TYPE_FINGER, listOf(v.canals.deckOf(s, p).let { v.cam.sx(it) to v.cam.sy(it) }, chip(v, Gift.PONTON))); assertTrue("ponton repris", s.state.piers.isEmpty())
-            repeat(3000) { s.step(1 / 60f); s.state.houses.forEach { it.overload = 0f } }
-            assertTrue("les bateaux livrent", s.state.delivered >= 1); v.speed = 1
-        }
-    }
-    private fun it(l: List<Int>, ok: (Int) -> Boolean) = l.all(ok)
 
     /** Partie libre : la palette s'ouvre, on glisse, on pose a la chaine, on gomme ; refermee, les gestes d'avant reviennent. */
     @Test fun atelier() = scene { act ->
-        for (game in listOf(Game.RAIL, Game.ROAD, Game.PORT)) {
-            ui(act) { a -> a.game.start(Sim.of(game, if (game == Game.PORT) "v_venise" else "paris", 5, free = true).apply { state.nextStation = 1e9f; state.nextHouse = 1e9f }) }
+        for (game in Game.entries) {
+            ui(act) { a -> a.game.start(Sim.of(game, "paris", 5, free = true).apply { state.nextStation = 1e9f; state.nextHouse = 1e9f }) }
             Thread.sleep(4000)
             fun knob(v: GameView) = v.button(4) to 92 * v.dp
             ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; stroke(v, TOOL_TYPE_FINGER, listOf(knob(v))); assertTrue("ouverte", v.atelier.open) }

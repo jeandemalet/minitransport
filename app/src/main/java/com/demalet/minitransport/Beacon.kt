@@ -49,7 +49,7 @@ internal class Beacon(private val g: GameView) {
             }
             for (x in s.state.stations) see(x.id, x.pos, x.overload, x.kind, 0)
             for (b in s.state.shops) see(b.id, b.body, b.overload, null, g.townColor(b.color))
-            if (s.state.canal) for (h in s.state.houses) if (h.overload > 0f) see(h.id, h.pos, h.overload, null, g.townColor(h.color))
+            
         }
         for (m in marks.values) m.k += ((if (m.on) 1f else 0f) - m.k) * min(1f, dt * 11f)
         marks.values.removeAll { !it.on && it.k < .03f }

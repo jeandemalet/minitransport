@@ -152,16 +152,6 @@ class Relief(private val t: Terrain, seed: Long, private val sky: Skyline = Skyl
             rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); d[k] = (if (still[k]) d[k] else shore(p, 290f)).let { if (abs(it - EDGE) < .8f) EDGE else it }; b[k] = beach(p, d[k]); e[k] = hill(p).let { if (ramps.isEmpty() || it == 0f) it else terrace(it, p, ramps) }.let { if (cuts.isEmpty()) it else cut(it, p, cuts) }; y[k] = if (same) roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) else seam(p, d[k]) { roll(p, d[k]) + e[k] + peak(p, d[k]) + bank(d[k], b[k]) } } }
         }
         val land: Mesh.() -> Unit get() = shape(y)
-        /** Le meme terrain, creuse le long des canaux ; les sommets voisins se rangent sous le quai, et l'herbe le longe d'un trait net. */
-        fun dig(c: Shoreline.Coast): Mesh.() -> Unit = {
-            val low = y.copyOf(); val qx = px.copyOf(); val qz = pz.copyOf()
-            rows(h + 1) { j -> for (k in j * (w + 1)..j * (w + 1) + w) if (used[k]) { val p = V2(px[k], pz[k]); val e = c.dug(p); if (e >= 11f) continue
-                if (e < 1f) low[k] = min(low[k], lift(p.x, p.y) - 26f)
-                else { val v = V2(c.at(p + V2(2f, 0f)) - c.at(p - V2(2f, 0f)), c.at(p + V2(0f, 2f)) - c.at(p - V2(0f, 2f))); if (hypot(v.x, v.y) > 1f) { val m = v.unit() * (6f - e).coerceIn(-5f, 5f); qx[k] += m.x; qz[k] += m.y }
-                    // Un sommet reste coince dans un angle : au fond.
-                    if (c.at(V2(qx[k], qz[k])) < 4f) low[k] = min(low[k], lift(p.x, p.y) - 26f) } } }
-            shape(low, qx, qz)()
-        }
         private fun shape(y: FloatArray, px: FloatArray = this.px, pz: FloatArray = this.pz): Mesh.() -> Unit = {
             val at = IntArray(total) { -1 }
             for (j in 0..h) for (i in 0..w) { val k = j * (w + 1) + i; if (!used[k]) continue

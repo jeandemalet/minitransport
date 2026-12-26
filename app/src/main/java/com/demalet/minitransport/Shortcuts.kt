@@ -15,7 +15,7 @@ internal object Shortcuts {
 
     fun refresh(c: Context, store: Store) { runCatching {
         val m = c.getSystemService(ShortcutManager::class.java) ?: return; val g = store.game; val id = store.last(g); val all = ArrayList<ShortcutInfo>()
-        if (id != null && store.has(g, id, store.hard(g, id))) cities(g).firstOrNull { it.id == id }?.let { all += one(c, RESUME, "Reprendre ${it.name}", it.name, when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR; Game.PORT -> Sign.GONDOLA }, LINE_COLORS[0], CREAM) }
+        if (id != null && store.has(g, id, store.hard(g, id))) CITIES.firstOrNull { it.id == id }?.let { all += one(c, RESUME, "Reprendre ${it.name}", it.name, when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR }, LINE_COLORS[0], CREAM) }
         all += one(c, DAILY, "Défi du jour", "Défi du jour", Sign.DAILY, LINE_COLORS[2], DARK)
         m.dynamicShortcuts = all
     } }

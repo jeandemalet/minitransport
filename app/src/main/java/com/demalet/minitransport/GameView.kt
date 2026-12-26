@@ -35,9 +35,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     var onMenu: () -> Unit = {}
 
     internal val conductor = Conductor(synth)
-    /** Ville d'eau. */
-    internal val canal get() = sim?.state?.canal == true
-    internal fun signOf(g: Gift) = if (canal) sign(g, true) else sign(g)
     internal val cam = Camera()
     internal var zoom = 1f
     internal var panX = 0f
@@ -159,9 +156,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (s.feat != null && !demo) { s.honored = store.badge(s.state.game, s.state.city); if (store.dared(s.state.game, s.state.city)) s.featOpen = true; pinned = if (s.featOpen) -9f else 1e9f }; honor = -9f; flunk = -9f
         opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
-        canals.start(); habits.start()
+        habits.start()
         if (s.state.time == 0f) for (st in s.state.stations) s.events += Event.NewStation(st.id)
-        shownReveal = s.scope()
+        shownReveal = s.reveal()
         lastPhase = Phase.PLAY
         invalidate()
     }
@@ -289,7 +286,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         s.events.clear()
         s.state.run {
             for (x in stations) { while (x.waiting.size > 4) x.waiting.removeAt(0); x.overload = 0f }
-            for (x in shops) { x.pins = min(x.pins, 5); x.overload = 0f }; for (x in houses) { x.pins = min(x.pins, 5); x.overload = 0f }
+            for (x in shops) { x.pins = min(x.pins, 5); x.overload = 0f }
             time = Sim.DAY * 2.2f; nextStation = 99f; nextHouse = 99f
         }
     }
@@ -300,7 +297,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val lo = V2(at.minOf { it.x }, at.minOf { it.y }); val hi = V2(at.maxOf { it.x }, at.maxOf { it.y })
         val (across, along) = if (upright) hi.y - lo.y to hi.x - lo.x else hi.x - lo.x to hi.y - lo.y
         // La carte occupe le haut ; le nom et la ligne, le bas. Couchee, elle se range sous les boutons, ou a leur gauche si elle y est plus grande ; seul le metro y a la place, les autres jeux ont un arret en haut.
-        val a = across + if (s.state.canal) 190f else 150f; val l = along + if (s.state.canal) 170f else 110f
+        val a = across + 150f; val l = along + 110f
         fun fit(x: Float, y: Float) = min(cam.w * x / a, cam.h * y / l)
         val under = fit(.58f, .43f); val beside = if (s.state.road) 0f else fit(.41f, .6f)
         cam.scale = if (upright) fit(1f, .37f) else max(under, beside)
@@ -312,8 +309,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (still) postInvalidateDelayed(500) else { rate = 60; later() }
     }
     internal var canvas: Canvas? = null
-    /** Dessin et gestes du jeu de l'eau et de l'electricite, puis des villes d'eau. */
-    internal val canals = Canals(this)
     internal val habits = Habits(this)
     internal val blush = Blush(this)
     private val coach = Coach(this)
@@ -322,7 +317,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Mois du calendrier : la partie s'ouvre a sa saison. Fixe pour les essais. */
     internal var month = java.time.LocalDate.now().monthValue
     /** Part d'annee d'une ville, et sa saison selon son pays. La ou la neige bloque les rues, l'hiver ne finit pas. */
-    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(if (s.state.city in AUSTRAL) month + 6 else month, if (demo) 0f else s.state.time)
+    internal fun phase(s: Sim) = if (s.state.road && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(if (s.state.city in AUSTRAL) month + 6 else month, if (demo) 0f else s.state.time)
     private var seasonNow = Season.NONE; private var seasonKey = ""; private var seasonAt = -1f
     internal fun season(s: Sim): Season {
         val p = finder.phase(phase(s)); if (abs(p - seasonAt) < .002f && seasonKey == s.state.city) return seasonNow
@@ -346,7 +341,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Suit chaque tram : un saut de position, voie redessinee ou changement de ligne, devient un glissement. */
     internal fun settle(s: Sim) {
         swing(s)
-        val ids = (s.state.fleet.map { it.id } + s.state.cars.map { it.id } + s.state.vapos.map { it.boat.id }).toHashSet()
+        val ids = (s.state.fleet.map { it.id } + s.state.cars.map { it.id }).toHashSet()
         for (id in poses.keys.filter { it !in ids }) {
             val p = poses.remove(id)!!
             raws.remove(id); glides.remove(id)
@@ -388,10 +383,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val now = turns[k.id] ?: g
             turns[k.id] = now + ((g - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()) * min(1f, frame * 20f)
         }
-        for (v in s.state.vapos) { val k = v.boat; craft[k.id] = Gift.VAPORETTO
-            val (at, d) = if (k.stopped || k.way.size < 2) s.lagoon!!.moor(v) else s.net.place(k)
-            poses[k.id] = (poses[k.id] ?: at).let { it + (at - it) * if (k.stopped || k.i == 0 && k.s < 30f) min(1f, frame * 5f) else 1f }
-            val g = cam.turn(d).let { atan2(it.y, it.x) }; val now = turns[k.id] ?: g; turns[k.id] = now + ((g - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()) * min(1f, frame * if (k.stopped) 3f else 7f) }
         for (st in s.state.stations) {
             val on = st.id == over && (drag is Drag.New || drag is Drag.End || drag is Drag.Seg)
             glow[st.id] = (glow[st.id] ?: 0f).let { it + ((if (on) 1f else 0f) - it) * min(1f, frame * 18f) }
@@ -399,7 +390,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         couple = (drag as? Drag.Item)?.takeIf { it.kind == Gift.TRAM && s.tramsFree() > 0 || it.kind == Gift.WAGON }?.takeIf { touchY < height - dock }?.let { train(s, cam.world(touchX, touchY - lift()), it.kind)?.id } ?: -1
         val a = aim(s)
         for (i in swell.indices) swell[i] += ((if (a?.id == i || axe == i) 1f else 0f) - swell[i]) * min(1f, frame * 16f)
-        if (drag is Drag.Item || drag is Drag.Car || drag is Drag.Plane || drag is Drag.Pier || drag is Drag.Vapo || drag is Drag.Brick) {
+        if (drag is Drag.Item || drag is Drag.Car || drag is Drag.Plane || drag is Drag.Brick) {
             val k = min(1f, frame * 26f)
             heldX = lerp(heldX, touchX, k); heldY = lerp(heldY, touchY - lift(), k)
             heldK = lerp(heldK, if (drag is Drag.Item) 1.7f else 1.3f, min(1f, frame * 14f))
@@ -429,7 +420,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Shinkansen ou telepherique sous le doigt : leur materiel ne change pas. */
     private fun sealed(s: Sim, p: V2) = s.state.network.any { l -> l.id >= AIR && laid(l.id) && l.tracks.any { it.dist(p) < reach() * 1.2f } }
     internal fun chip(k: Gift) = items.firstOrNull { it.kind == k }
-    internal fun lift() = if (drag is Drag.Brick) atelier.lift() else if (pen && (drag is Drag.Car || drag is Drag.Plane || drag is Drag.Pier || drag is Drag.Vapo)) 0f else 30 * dp
+    internal fun lift() = if (drag is Drag.Brick) atelier.lift() else if (pen && (drag is Drag.Car || drag is Drag.Plane)) 0f else 30 * dp
     /** Ligne visee par le materiel tenu. */
     internal fun aim(s: Sim): Line? {
         val g = drag
@@ -488,20 +479,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Picked -> { pinFlies += PinFly(e.shop, e.car, clock, max(t, clock + .22f)); scored = t; hit(e.shop, t, .06f) }
             is Event.NewHouse -> births[e.id] = t
             is Event.NewShop -> { births[e.id] = t; buzzAt(t, HapticFeedbackConstants.CONFIRM); s.shop(e.id)?.let { rings += Ring(it.body, t + .05f, townColor(it.color), 70f); rings += Ring(it.body, t + Conductor.GRID, townColor(it.color), 110f) } }
-            is Event.Moored -> hit(e.pier, t, .05f)
-            is Event.Aboard -> { hit(e.pier, t, .03f); canals.aboard(s, e, t) }
-            is Event.Full -> canals.full(s, e, t)
-            is Event.Feast -> { canals.feast(s, t); buzzAt(t, HapticFeedbackConstants.LONG_PRESS); stockAt[Gift.ROUTE.ordinal] = t }
-            is Event.Joined -> { ring(e.house, now, townColor(s.house(e.house)?.color ?: 0), 52f); buzz(HapticFeedbackConstants.CLOCK_TICK) }
-            is Event.Stream -> { rings += Ring(V2(e.x, e.y), now, PAPER, 60f); buzzAt(t, HapticFeedbackConstants.CONFIRM); if (e.new) canals.tell(V2(e.x, e.y)) }
-            is Event.Ashore -> { hit(e.pier, t, .06f); scored = t }
             is Event.Chime -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.MONORAIL) MONO else BULLET], 60f)
             is Event.Horn -> ring(e.station, t, LINE_COLORS[if (s.special == Gift.DIRIGEABLE) BLIMP else SEA], 60f)
             is Event.TakeOff -> { ring(e.station, t, ink, 60f); ring(e.station, t + Conductor.GRID, ink, 100f) }
             is Event.Unlocked -> { flies += Fly(Gift.TERMINAL, side + 112 * dp, 62 * dp, ink, now); flies += Fly(Gift.AVION, side + 112 * dp, 62 * dp, ink, now + .25f); gifted = now; buzz(HapticFeedbackConstants.LONG_PRESS) }
             is Event.Festive, is Event.Peak, is Event.Passing, is Event.Shooed -> habits.react(s, e, t)
             is Event.Refused -> deny(e.what ?: e.why.lowercase().let {
-                when { "expert" in it -> if (!s.state.road) Gift.LIGNE else if (tool == 3) Gift.AUTOROUTE else Gift.ROUTE; "canal couvert" in it -> Gift.AUTOROUTE; "canal" in it -> Gift.ROUTE; "taxi" in it -> Gift.TAXI; "monorail" in it -> Gift.MONORAIL; "dirigeable" in it -> Gift.DIRIGEABLE; "montgolfière" in it -> Gift.MONTGOLFIERE; "cerfs-volants" in it -> Gift.CERFVOLANT; "tuk-tuk" in it -> Gift.TUKTUK; "shinkansen" in it -> Gift.SHINKANSEN; "téléphérique" in it -> Gift.CABLE; "rond-point" in it -> Gift.ROND; "feu" in it -> Gift.FEU; "tunnel" in it -> Gift.TUNNEL; "autoroute" in it -> Gift.AUTOROUTE; "ferry" in it -> Gift.FERRY; "avion" in it -> Gift.AVION; "route" in it -> Gift.ROUTE; "pont" in it -> Gift.PONT; "ligne" in it -> Gift.LIGNE; "aéroport" in it -> Gift.TERMINAL; "métro" in it -> Gift.METRO; "wagon" in it -> Gift.WAGON; else -> Gift.TRAM }
+                when { "expert" in it -> if (!s.state.road) Gift.LIGNE else if (tool == 3) Gift.AUTOROUTE else Gift.ROUTE; "taxi" in it -> Gift.TAXI; "monorail" in it -> Gift.MONORAIL; "dirigeable" in it -> Gift.DIRIGEABLE; "montgolfière" in it -> Gift.MONTGOLFIERE; "cerfs-volants" in it -> Gift.CERFVOLANT; "tuk-tuk" in it -> Gift.TUKTUK; "shinkansen" in it -> Gift.SHINKANSEN; "téléphérique" in it -> Gift.CABLE; "rond-point" in it -> Gift.ROND; "feu" in it -> Gift.FEU; "tunnel" in it -> Gift.TUNNEL; "autoroute" in it -> Gift.AUTOROUTE; "ferry" in it -> Gift.FERRY; "avion" in it -> Gift.AVION; "route" in it -> Gift.ROUTE; "pont" in it -> Gift.PONT; "ligne" in it -> Gift.LIGNE; "aéroport" in it -> Gift.TERMINAL; "métro" in it -> Gift.METRO; "wagon" in it -> Gift.WAGON; else -> Gift.TRAM }
             }, e.why)
             is Event.Alarm -> {
                 buzz(HapticFeedbackConstants.LONG_PRESS)
@@ -528,7 +512,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     internal fun camera(s: Sim, dt: Float) {
         // La vue s'elargit par petits glissements, puis se pose : entre deux, le fond ne change pas d'un pixel et ne coute rien.
-        val scope = s.scope(); if (abs(scope - shownReveal) > .012f) widening = min(1f, scope + .01f)
+        val scope = s.reveal(); if (abs(scope - shownReveal) > .012f) widening = min(1f, scope + .01f)
         if (widening > 0f) { shownReveal += (widening - shownReveal) * min(1f, dt * 1.1f); if (abs(widening - shownReveal) < .0004f) { shownReveal = widening; widening = 0f } }
         val goalDock = (if (!upright) 58 else if (s.state.road) (if (twoRows) 126 else 76) else if (twoRows) 158 else 108) * dp
         dock = if (dt == 0f || abs(goalDock - dock).let { it > 60 * dp || it < .4f }) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
@@ -657,14 +641,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), low, glare2)
         if (bare < 1f) { glare2.alpha = (255 * (1f - finder.k) * (1f - bare)).toInt(); c.drawRect(0f, low, width.toFloat(), height.toFloat(), glare2) }
         if (s.state.road) {
-            if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
-            else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .82f, bad = barred) }
+            (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .82f, bad = barred) }
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
             for (b in s.state.shops) if (b.overload > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()); val px = x(b.body); val py = y(b.body)
                 stroke.strokeWidth = 5f * cam.scale; stroke.color = ALERT; c.drawArc(px - o, py - o * .8f, px + o, py + o * .8f, -90f, 360f * b.overload.coerceIn(0f, 1f), false, stroke) }
         } else { for (l in ghosts) { val z = 1f - (clock - l.t0) / .28f; stroke.color = l.color; band(c, l.pts, LINE_W * z * z) }; drawIdle(c, s); drawDrag(c, s) }
-        if (s.state.road && !canal) habits.above(c, s)
+        if (s.state.road) habits.above(c, s)
         drawRings(c)
         s.state.fleet.firstOrNull { it.id == couple }?.let { t -> val p = carAt(s, t, 0).first; stroke.color = ink; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p) - 8f * cam.scale, (28f + 2f * sin(clock * 10f)) * cam.scale, stroke) }
         if (!s.state.road) drawHeld(c, s)
@@ -680,7 +663,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         waterNow = water
         c.drawColor(ground)
         if (mute && s.state.road) { quiet(s); return }
-        if (canal) { canals.world(c, s); return }
+        
         for (l in s.land.open) { fill.color = water; area(c, l, fill) }
         for (r in s.land.rivers) { stroke.color = water; keep(r.open); band(c, r.open, r.width) }
         if (s.state.road) { drawTown(c, s); return }
@@ -761,7 +744,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         for (n in g.lights) first(roundAt, -n)
         for (h in g.houses) { first(births, h.id); face(h) }
         for (b in g.shops) { first(births, b.id); demand(b.id, b.pins) }
-        if (canal) { canals.breathe(s); for (h in g.houses) demand(h.id, h.pins); canals.hops.removeAll { clock >= it.t1 } }
+        
         ways(s); for (k in g.highways) first(wayAt, k)
         pinFlies.removeAll { clock >= it.t1 }
     }
@@ -889,8 +872,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         frameOf.setValues(if (cam.upright) floatArrayOf(0f, -k, ox + cam.cy * k, k, 0f, oy - cam.cx * k, 0f, 0f, 1f) else floatArrayOf(k, 0f, ox - cam.cx * k, 0f, k, oy - cam.cy * k, 0f, 0f, 1f))
         c.save(); c.concat(frameOf); draw(); c.restore()
     }
-    internal val roadFill get() = if (canal) canals.sea else streets.tar
-    internal val roadEdge get() = if (canal) canals.stone else streets.curb
+    internal val roadFill get() = streets.tar
+    internal val roadEdge get() = streets.curb
 
     internal fun grain() {
         gridK += ((if (drag is Drag.Road || drag is Drag.Way || drag == Drag.Dig) 1f else 0f) - gridK) * min(1f, frame * 10f)
@@ -914,12 +897,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         for (e in scraps) { val z = 1f - (clock - e.t0) / .25f; stroke.color = roadEdge; band(c, listOf(e.a, e.b), 28f * z); stroke.color = roadFill; band(c, listOf(e.a, e.b), 23f * z) }
         return g.roads.filter { clock - laid.getOrPut(it) { if (clock - opened < .1f) -9f else clock } < .26f }
     }
-    internal fun basinsOf(c: Canvas, s: Sim) {
+    internal fun roundsOf(c: Canvas, s: Sim) {
         val g = s.state
         // Ronds-points.
         for (n in g.rounds) {
             val p = Cell.pos(n); val z = spring((clock - roundAt.getOrPut(n) { if (clock - opened < .1f) -9f else clock }) / .4f) * cam.scale
-            if (!canal || !canals.shore.rounds(n)) { fill.color = roadEdge; c.drawCircle(x(p), y(p), 30f * z, fill); fill.color = roadFill; c.drawCircle(x(p), y(p), 27.5f * z, fill) }
+            fill.color = roadEdge; c.drawCircle(x(p), y(p), 30f * z, fill); fill.color = roadFill; c.drawCircle(x(p), y(p), 27.5f * z, fill)
             fill.color = roadEdge; c.drawCircle(x(p), y(p), 11f * z, fill)
             fill.color = LINE_COLORS[4]; c.drawCircle(x(p), y(p), 8.5f * z, fill)
         }
@@ -1011,7 +994,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val facing = HashMap<Int, Float>()
     /** Orientation d'une maison : quand la route change de cote, elle tourne par le plus court. */
     internal fun face(h: House): Float {
-        val to = (if (canal) sim?.front(h) else sim?.net?.around(h.cell)?.firstOrNull()?.let { Cell.pos(it) - h.pos })?.let { cam.turn(it) }
+        val to = (sim?.net?.around(h.cell)?.firstOrNull()?.let { Cell.pos(it) - h.pos })?.let { cam.turn(it) }
         val goal = if (to != null) Math.toDegrees(atan2(to.y, to.x).toDouble()).toFloat() else (h.id % 4) * 90f
         val was = facing[h.id] ?: goal
         return (was + ((goal - was + 540f).mod(360f) - 180f) * min(1f, frame * 12f)).also { facing[h.id] = it }
@@ -1126,7 +1109,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (mute) return
         val u = cam.scale; val l = t.length
         // Encore au bout du doigt : l'ouvrage entier, bretelles comprises, d'une seule transparence.
-        if (ghost < 1f) { val z = c.saveLayerAlpha(null, (ghost * 255).toInt()); if (!canal) for ((col, w) in listOf(roadEdge to 27f, roadFill to 23f)) for (q in 0..1) { stroke.strokeCap = Paint.Cap.ROUND; stroke.color = col; band(c, (0..4).map { t.at(min(l, SEAM + 3f) * it / 4f).let { p -> if (q == 0) p else t.at(l - min(l, SEAM + 3f) * it / 4f) } }, w) }
+        if (ghost < 1f) { val z = c.saveLayerAlpha(null, (ghost * 255).toInt()); for ((col, w) in listOf(roadEdge to 27f, roadFill to 23f)) for (q in 0..1) { stroke.strokeCap = Paint.Cap.ROUND; stroke.color = col; band(c, (0..4).map { t.at(min(l, SEAM + 3f) * it / 4f).let { p -> if (q == 0) p else t.at(l - min(l, SEAM + 3f) * it / 4f) } }, w) }
             deck(c, t, k, 1f, tier, bad); c.restoreToCount(z); return }
         val end = lerp(SEAM, l - SEAM, k); if (end - SEAM < 4f) return
         val n = max(2, ((end - SEAM) / 6f).toInt()); val at = Array(n + 1) { t.at(lerp(SEAM, end, it / n.toFloat())) }; val h = FloatArray(n + 1) { high(lerp(SEAM, end, it / n.toFloat()), l) }
@@ -1141,7 +1124,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         stroke.strokeCap = Paint.Cap.BUTT; stroke.color = alpha(mix(base, INK, .55f), ghost)
         var m = SEAM + 40f; while (m < end - 30f) { if (high(m, l) > .75f) { val q = t.at(m); val d = t.dir(m).perp() * 19f; band(c, listOf(q - d, q + d), 7f) }; m += 78f }
         // A chaque bout, la rue prend peu a peu la couleur de l'autoroute.
-        val nf = if (canal) 0 else min(n / 3, (34f / ((end - SEAM) / n)).roundToInt()); val tail = if (k >= 1f) nf else 0
+        val nf = min(n / 3, (34f / ((end - SEAM) / n)).roundToInt()); val tail = if (k >= 1f) nf else 0
         fun strip(i0: Int, i1: Int, low: Float, top: Float, more: Float) {
             path.rewind()
             for (e in 0..1) for (j in i0..i1) { val i = if (e == 0) j else i0 + i1 - j; val slip = if (i == i0 && i0 == 0 || i == i0 && i0 == n - tail) -more else if (i == i1 && (i1 == n || i1 == nf)) more else 0f
@@ -1194,7 +1177,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private fun ways(s: Sim) {
         if (lost.isNotEmpty()) lost.removeAll { it.over(clock) }
         val now = s.state.highways; if (now.isEmpty() && wayAt.isEmpty()) return
-        for (k in wayAt.keys.filter { it !in now }) { wayAt.remove(k); setAt.remove(k); val e = sweeps.remove(k); if (e != null && !canal && clock - opened > .1f) lost += Lost(k, swept(e), tiers[k] ?: 0, clock) }
+        for (k in wayAt.keys.filter { it !in now }) { wayAt.remove(k); setAt.remove(k); val e = sweeps.remove(k); if (e != null && clock - opened > .1f) lost += Lost(k, swept(e), tiers[k] ?: 0, clock) }
         for (k in now) tiers[k] = s.net.tier(k)
     }
     internal fun wayGrown(k: Int) = ease(0f, .45f, clock - wayAt.getOrPut(k) { if (clock - opened < .1f) -9f else clock })
@@ -1206,8 +1189,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         (drag as? Drag.Way)?.let { d -> if (moved) deck(c, held(s, d), 1f, .82f, bad = barred) }
     }
     /** Bout d'autoroute sous le doigt : maison, batiment, route deja posee, sinon le carreau libre. */
-    internal fun wayEnd(s: Sim, p: V2): Int? = (s.state.shops.filter { it.body.dist(p) < 46f }.map { it.cell } + s.state.houses.filter { it.pos.dist(p) < reach() }.mapNotNull { if (canal) s.lagoon!!.gates(it).firstOrNull() else it.cell }).firstOrNull()
-        ?: s.net.nodes.filter { s.net.touches(it) && !s.net.open(it) }.minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < 28f }
+    internal fun wayEnd(s: Sim, p: V2): Int? = (s.state.shops.filter { it.body.dist(p) < 46f }.map { it.cell } + s.state.houses.filter { it.pos.dist(p) < reach() }.map { it.cell }).firstOrNull()
+        ?: s.net.nodes.filter { s.net.touches(it) }.minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < 28f }
         ?: Cell.of(p).takeIf { s.ramp(it) }
 
     // ---------------------------------------------------------------- ferry
@@ -1428,7 +1411,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val t = l.tracks.maxBy { it.length }; val p = t.at(t.length / 2); val u = cam.scale; val z = 1f + .1f * beat(); val px = x(p); val py = y(p)
             fill.color = ground; c.drawCircle(px, py, 23f * u * z, fill)
             stroke.color = tint(l.id); stroke.strokeWidth = 4f * u; c.drawCircle(px, py, 21f * u * z, stroke)
-            Picto.draw(c, signOf(Gift.TRAM), px, py, 27f * u * z, ink)
+            Picto.draw(c, sign(Gift.TRAM), px, py, 27f * u * z, ink)
         }
     }
 
@@ -1865,7 +1848,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         text.textAlign = Paint.Align.CENTER; text.textSize = 14 * dp
         c.drawText("${g.day + 1}", cx, cy + 5 * dp, text)
 
-        if (canal) canals.drawWater(c, s) else if (g.road) habits.mark(c, s)
+        if (g.road) habits.mark(c, s)
 
         // Chemin vers le prochain avion : la barre se remplit avec les voyageurs.
         val gap = Sim.flightGap(g.airports)
@@ -1942,7 +1925,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Monter a bord, a cote de l'appareil photo.
         aside += ((if (depth > .9f && s.state.phase == Phase.PLAY && ride.any(s)) 1f else 0f) - aside) * min(1f, frame * 9f)
         if (aside > .02f) { val bx = button(2); val by = north; fill.color = if (ride.on) LINE_COLORS[2] else ink; c.drawCircle(bx, by, 19 * dp * aside, fill)
-            Picto.draw(c, if (canal) Sign.VAPO else if (s.state.road) Sign.TAXI else Sign.TRAM, bx, by, 21 * dp * aside, if (ride.on) INK else ground) }
+            Picto.draw(c, if (s.state.road) Sign.TAXI else Sign.TRAM, bx, by, 21 * dp * aside, if (ride.on) INK else ground) }
         // Appareil photo, sous le bouton de la maquette.
         lens += ((if (depth > .9f && s.state.phase == Phase.PLAY) 1f else 0f) - lens) * min(1f, frame * 9f)
         if (lens > .02f) { val bx = button(SOLID); val by = north; fill.color = ink; c.drawCircle(bx, by, 19 * dp * lens, fill); Picto.draw(c, Sign.CAMERA, bx, by, 21 * dp * lens, ground) }
@@ -1982,7 +1965,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.save(); c.scale(z, z, px, py)
             fill.color = alpha(ink, a); c.drawRoundRect(px - half, py - r, px + half, py + r, r, r, fill)
             fill.color = alpha(ALERT, a); c.drawCircle(px - half + r, py, r - 3 * dp, fill)
-            Picto.draw(c, if (atelier.busy(deniedAt)) Sign.BUILD else signOf(k), px - half + r, py, r * 1.05f, alpha(PAPER, a))
+            Picto.draw(c, if (atelier.busy(deniedAt)) Sign.BUILD else sign(k), px - half + r, py, r * 1.05f, alpha(PAPER, a))
             text.color = alpha(ground, a); if (w > 0f) c.drawText(most, px - half + 2 * r + 2 * dp, py + 5.2f * dp, text)
             c.restore()
         }
@@ -2016,19 +1999,19 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         text.textSize = 21 * dp; val room = width - x0 - 72 * dp; text.measureText(rule).let { if (it > room) text.textSize *= room / it }; val w = x0 + 34 * dp + text.measureText(rule) + 26 * dp; val h = 21 * dp; val y = base + 20 * dp + h; val o = (e - 1f) * w
         fill.color = ink; c.drawRoundRect(o - h, y - h, o + w, y + h, h, h, fill)
         val on = if ((ground and 255) < 128) ground else LINE_COLORS[2]
-        if (twist != null) Picto.draw(c, signOf(twist.gift), o + x0 + 12 * dp, y, 27 * dp, on) else Picto.badge(c, dare!!, o + x0 + 10 * dp, y, 34 * dp, on, ink); text.color = on; c.drawText(rule, o + x0 + 34 * dp, y + 7.4f * dp, text)
+        if (twist != null) Picto.draw(c, sign(twist.gift), o + x0 + 12 * dp, y, 27 * dp, on) else Picto.badge(c, dare!!, o + x0 + 10 * dp, y, 34 * dp, on, ink); text.color = on; c.drawText(rule, o + x0 + 34 * dp, y + 7.4f * dp, text)
     }
     /** Materiel qui se pose sur une station. */
     private val SITED = setOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)
 
     /** Ce qui reste d'une piece en reserve. */
-    private fun left(s: Sim, k: Gift) = when (k) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.PONTON -> s.lagoon!!.piersFree(); Gift.VAPORETTO -> s.lagoon!!.vaposFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
+    private fun left(s: Sim, k: Gift) = when (k) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
     private fun drawLegend(c: Canvas, s: Sim) {
         val g = s.state
         // Legende : une rangee de pastilles, les lignes puis la reserve.
         // Les moyens de transport n'apparaissent qu'une fois recus.
         val rails = if (g.road) emptyList() else s.palette()
-        val works = if (g.canal) listOfNotNull(Gift.PONTON.takeIf { g.pierStock > 0 }, Gift.VAPORETTO.takeIf { g.vapoStock > 0 }) else if (g.road) listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() })
+        val works = if (g.road) listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() })
             else listOfNotNull(Gift.PONT, Gift.TUNNEL.takeIf { s.land.hills.isNotEmpty() }, Gift.POLE.takeIf { g.hubs > 0 }, Gift.TERMINAL.takeIf { g.airports > 0 })
         val rolling = if (g.road) listOfNotNull(Gift.ROUTE, Gift.AUTOROUTE.takeIf { g.highwayStock > 0 }, Gift.ROND.takeIf { g.roundStock > 0 }, Gift.FEU.takeIf { g.lightStock > 0 })
             else listOfNotNull(Gift.TRAM, Gift.WAGON.takeIf { g.wagons > 0 }, Gift.FERRY.takeIf { g.ports > 0 }, Gift.AVION.takeIf { g.airports > 0 })
@@ -2094,7 +2077,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 val z = 1f + .16f * bounce(clock - gifted) + .14f * bounce(clock - stockAt[b])
                 val on = it.kind == Gift.ROUTE && tool in 1..2 || it.kind == Gift.AUTOROUTE && tool == 3
                 if (on) { fill.color = if (tool != 2) LINE_COLORS[1] else ALERT; c.drawCircle(it.x - 5 * dp, it.y, 21 * dp * z, fill) }
-                Picto.draw(c, if (on && tool == 2) Sign.CLOSE else signOf(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z * slim, if (on) PAPER else if (n > 0) ink else mix(ground, ink, .25f))
+                Picto.draw(c, if (on && tool == 2) Sign.CLOSE else sign(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z * slim, if (on) PAPER else if (n > 0) ink else mix(ground, ink, .25f))
                 if (n > 0 && !g.free) {
                     text.textAlign = Paint.Align.LEFT; text.textSize = 14 * dp * (1f + .4f * bounce(clock - stockAt[b])); text.color = ink
                     c.drawText(n.toString(), it.x + (if (on) 20 else 13) * dp, it.y + 5 * dp, text)
@@ -2189,7 +2172,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             return
         }
         if (h.kind == null) { stroke.color = alpha(ink, .22f * a); stroke.strokeWidth = LINE_W * cam.scale; c.drawLine(h.from.x, h.from.y, p.x, p.y, stroke) }
-        else Picto.draw(c, signOf(h.kind), p.x, p.y - 34 * dp, 34 * dp, alpha(ink, .75f * a))
+        else Picto.draw(c, sign(h.kind), p.x, p.y - 34 * dp, 34 * dp, alpha(ink, .75f * a))
         fill.color = alpha(ink, .4f * a); c.drawCircle(p.x, p.y, dp * (19f - 6f * ease(.04f, .16f, f)), fill)
     }
 
@@ -2206,7 +2189,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             Gift.POLE -> { c.drawCircle(px, py, 10f * u, stroke); c.drawCircle(px, py, 5.5f * u, fill) }
             Gift.PONT -> { c.drawLine(px - 11 * u, py - 5 * u, px + 11 * u, py - 5 * u, stroke); c.drawArc(px - 7 * u, py - 3 * u, px + 7 * u, py + 13 * u, 180f, 180f, false, stroke) }
             Gift.LIGNE -> c.drawCircle(px, py, 9 * u, stroke)
-            Gift.ROUTE, Gift.FERRY, Gift.AUTOROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.TERMINAL, Gift.SHINKANSEN, Gift.CABLE, Gift.TAXI, Gift.MONORAIL, Gift.DIRIGEABLE, Gift.MONTGOLFIERE, Gift.CERFVOLANT, Gift.TUKTUK, Gift.PONTON, Gift.VAPORETTO -> Picto.draw(c, signOf(k), px, py, 26 * u, color)
+            Gift.ROUTE, Gift.FERRY, Gift.AUTOROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.TERMINAL, Gift.SHINKANSEN, Gift.CABLE, Gift.TAXI, Gift.MONORAIL, Gift.DIRIGEABLE, Gift.MONTGOLFIERE, Gift.CERFVOLANT, Gift.TUKTUK -> Picto.draw(c, sign(k), px, py, 26 * u, color)
             Gift.METRO -> { c.drawCircle(px, py, 10 * u, stroke); c.drawCircle(px, py, 5 * u, stroke) }
             Gift.AVION -> planeBody(c, px, py, -PI.toFloat() / 4, .62f * u, color)
         }
@@ -2300,7 +2283,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     internal fun roadHint(s: Sim): Hint? {
-        if (canal) return canals.hint(s) { chip(it)?.eye() }
+        
         val g = s.state
         fun done(bit: Int) = store.tips and bit != 0
         fun mark(bit: Int) { if (!done(bit)) store.tips = store.tips or bit }
@@ -2342,8 +2325,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         class Gear(val id: Int, val kind: Gift) : Drag
         class Car(val id: Int) : Drag
         class Plane(val id: Int) : Drag
-        class Pier(val id: Int) : Drag
-        class Vapo(val id: Int) : Drag
         class Wagon(val id: Int, val loco: Boolean = false) : Drag
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
@@ -2398,8 +2379,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         is Drag.New -> if (lent) items.firstOrNull { it.kind == null && it.line == picked } else null
         is Drag.Car -> if (moved) s.state.fleet.firstOrNull { it.id == g.id }?.let(::source) else null
         is Drag.Plane -> if (moved) chip(Gift.AVION) else null
-        is Drag.Pier -> if (moved) chip(Gift.PONTON) else null
-        is Drag.Vapo -> if (moved) chip(Gift.VAPORETTO) else null
         else -> null
     }
     internal fun checkHold() {
@@ -2483,7 +2462,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Drag.Item -> flies += Fly(g.kind, heldX, heldY, ink, clock)
             is Drag.Car -> if (moved) sim?.state?.fleet?.firstOrNull { it.id == g.id }?.let { land(it.id) }
             is Drag.Plane -> if (moved) land(g.id)
-            is Drag.Vapo -> if (moved) poses[g.id] = cam.world(heldX, heldY)
             else -> Unit
         }
     }
@@ -2520,11 +2498,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 it.kind == null -> { tool = rest(s); Drag.Hold(it.line, clock) }
                 it.kind == Gift.ROUTE -> Drag.Tool
                 it.kind == Gift.AUTOROUTE -> { tool = if (tool == 3) 1 else 3; s.events += Event.Tap(tool); buzz(HapticFeedbackConstants.CLOCK_TICK); Drag.Hud }
-                it.kind == Gift.FERRY && s.portsFree() > 0 || it.kind == Gift.ROND && s.roundsFree() > 0 || it.kind == Gift.FEU && s.lightsFree() > 0 || it.kind == Gift.TERMINAL && s.airFree() > 0 || it.kind == Gift.PONTON && s.lagoon!!.piersFree() > 0 || it.kind == Gift.VAPORETTO && s.lagoon!!.vaposFree() > 0 -> Drag.Item(it.kind!!)
+                it.kind == Gift.FERRY && s.portsFree() > 0 || it.kind == Gift.ROND && s.roundsFree() > 0 || it.kind == Gift.FEU && s.lightsFree() > 0 || it.kind == Gift.TERMINAL && s.airFree() > 0 -> Drag.Item(it.kind!!)
                 it.kind == Gift.TRAM && s.tramsFree() > 0 || it.kind == Gift.WAGON && s.wagonsFree() > 0 || it.kind == Gift.POLE && s.hubsFree() > 0 || it.kind == Gift.AVION && s.planesFree() > 0 -> Drag.Item(it.kind)
                 else -> {
                     // Reserve vide : on le dit, plutot que de laisser le doigt tirer dans le vide.
-                    val none = when (it.kind) { Gift.FERRY -> "Aucun port"; Gift.ROND -> "Aucun rond-point"; Gift.FEU -> "Aucun feu"; Gift.TERMINAL -> "Aucun aéroport"; Gift.PONTON -> "Aucun ponton"; Gift.VAPORETTO -> "Aucun vaporetto"
+                    val none = when (it.kind) { Gift.FERRY -> "Aucun port"; Gift.ROND -> "Aucun rond-point"; Gift.FEU -> "Aucun feu"; Gift.TERMINAL -> "Aucun aéroport"
                         Gift.TRAM -> "Aucune locomotive"; Gift.WAGON -> "Aucun wagon"; Gift.POLE -> "Aucune grande gare"; Gift.AVION -> "Aucun avion"; else -> null }
                     if (none != null) { touchX = px; touchY = py; deny(it.kind!!, "$none en réserve") }
                     Drag.Hud
@@ -2542,14 +2520,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (erase) { drag = Drag.Erase; move(s, px, py); return }
         if (store.penOnly && !pen) { drag = Drag.Pan; return }
         if (tool == 2) { drag = Drag.Dig; move(s, px, py); return }
-        if (canal && tool == 1) canals.down(s, p)?.let { drag = it; return }
         if (s.state.road && habits.down(s, p)) { drag = Drag.Hud; return }
         if (tool == 1) { drag = Drag.Road(mutableListOf(rootAt(s, p)?.let { c -> if (s.state.shops.any { it.cell == c }) s.door(c) ?: c else c } ?: Cell.of(near(s, p, reach())?.pos ?: p)), p); s.events += Event.Grab(p.x); return }
         if (tool == 3) {
             // Un bout d'autoroute deja posee se reprend ; ailleurs, une neuve part d'ici.
             val old = s.state.highways.firstOrNull { k -> Cell.ends(k).toList().any { Cell.pos(it).dist(p) < 30f } }
             if (old != null && !hard) { val (a, b) = Cell.ends(old); drag = Drag.Way(if (Cell.pos(a).dist(p) < Cell.pos(b).dist(p)) b else a, old) }
-            else if (s.highwaysFree() <= 0) { deny(Gift.AUTOROUTE, if (canal) "Plus de canal couvert en réserve" else "Plus d'autoroute en réserve"); drag = Drag.Hud; return }
+            else if (s.highwaysFree() <= 0) { deny(Gift.AUTOROUTE, "Plus d'autoroute en réserve"); drag = Drag.Hud; return }
             else drag = wayEnd(s, p)?.let { Drag.Way(it) } ?: Drag.Pan
             s.events += Event.Grab(p.x); return
         }
@@ -2646,7 +2623,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Drag.Car -> hover = if (moved && s.state.fleet.any { it.id == g.id && it.line == SEA }) near(s, cam.world(px, py - lift()), reach() * 1.4f)?.takeIf { !it.port && s.quay(it) != null }?.id ?: -1 else -1
             is Drag.Plane -> hover = if (moved) near(s, cam.world(px, py - lift()), reach() * 1.6f)?.takeIf { it.air }?.id ?: -1 else -1
             is Drag.Road -> pave(s, g, st?.takeIf { it.pos.dist(p) < 30f }?.pos ?: p)
-            Drag.Dig -> if (canal && canals.rub(s, p) || s.state.rounds.removeAll { Cell.pos(it).dist(p) < 16f } || s.state.lights.removeAll { Cell.pos(it).dist(p) < 16f }) { s.events += Event.Back; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud }
+            Drag.Dig -> if (s.state.rounds.removeAll { Cell.pos(it).dist(p) < 16f } || s.state.lights.removeAll { Cell.pos(it).dist(p) < 16f }) { s.events += Event.Back; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud }
                 else s.state.roads.map { Cell.ends(it) }.map { (a, b) -> Triple(a, b, distToSegment(p, Cell.pos(a), Cell.pos(b))) }.minByOrNull { it.third }?.takeIf { it.third < 15f }?.let { (a, b) ->
                 s.dropRoad(a, b); s.events += Event.Tap(0); buzz(HapticFeedbackConstants.CLOCK_TICK)
             } ?: s.state.highways.firstOrNull { val (a, b) = Cell.ends(it); s.net.fly(a, b).dist(p) < 15f }?.let { s.dropHighway(it); s.events += Event.Unlinked; buzz(HapticFeedbackConstants.CONFIRM) }
@@ -2716,7 +2693,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
         val g = drag
         // L'icone flotte au-dessus du doigt : c'est elle qui vise.
-        val p = if (g is Drag.Item || g is Drag.Car || g is Drag.Plane || g is Drag.Pier || g is Drag.Vapo) cam.world(px, py - lift()) else cam.world(px, py)
+        val p = if (g is Drag.Item || g is Drag.Car || g is Drag.Plane) cam.world(px, py - lift()) else cam.world(px, py)
         var placed = false
         fun put(at: V2) { placed = true; s.events += Event.Placed(at.x); buzz(HapticFeedbackConstants.CONFIRM) }
         fun closest(l: Line) = l.stops.minBy { s.station(it).pos.dist(p) }
@@ -2737,11 +2714,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 Gift.FEU -> knot(s, p)?.let { n -> if (s.addLight(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } }
                 Gift.FERRY -> spot(s, p, px, py)?.let { st -> if (s.addPort(st)) { hit(st.id, clock, .25f); rings += Ring(st.pos, clock, LINE_COLORS[SEA], 110f); put(p) } }
                 Gift.ROND -> knot(s, p)?.let { n -> if (s.addRound(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } }
-                Gift.PONTON, Gift.VAPORETTO -> if (py < height - dock && canals.up(s, g, p, false)) put(p) else Unit
                 else -> Unit
             }.also { if (!placed) { flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
-            is Drag.Road -> if (canal && !moved && g.way.size == 1) canals.tap(s, p)
-            is Drag.Pier, is Drag.Vapo -> if (canals.up(s, g, p, py > height - dock)) { if (moved) put(p) } else s.events += Event.Back
             is Drag.Way -> wayEnd(s, cam.world(px, py))?.takeIf { moved && it != g.from }.let { to ->
                 // Reprise par un bout, l'ancienne n'est deja plus la : elle ne se replie pas.
                 if (g.old >= 0 && moved) { s.dropHighway(g.old); wayAt.remove(g.old); sweeps.remove(g.old) }
@@ -2804,13 +2778,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val goal = snap ?: Cell.of(p)
         while (g.way.last() != goal) {
             val a = g.way.last(); var b = Cell.toward(a, goal)
-            if (canal) {
-                fun home(c: Int) = s.state.houses.any { it.cell == c }
-                fun square(c: Int, d: Int) = abs(c - d).let { it == 1 || it == 64 }
-                // Parti d'une maison, le canal commence devant sa porte ; arrive a une autre, il s'arrete au quai et peut continuer.
-                if (home(a)) { if (!square(a, b)) b = s.corners(a, b).toList().filter { !s.shut(it) }.minByOrNull { Cell.pos(it).dist(p) } ?: return; if (s.shut(b)) return; g.way[g.way.size - 1] = b; continue }
-                if (home(b)) { if (square(a, b)) return; b = s.corners(a, b).toList().filter { !s.shut(it) && !s.crosses(a, it) }.minByOrNull { Cell.pos(it).dist(p) } ?: return }
-            }
+            
             // Une diagonale deja la : on la rejoint par un coin.
             if (s.crosses(a, b)) b = s.corners(a, b).toList().firstOrNull { !s.shut(it) && it !in s.net.dead } ?: return
             // Au dernier carreau, on attend que le doigt y soit vraiment : pas de zigzag.

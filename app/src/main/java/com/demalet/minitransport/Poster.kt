@@ -47,7 +47,7 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
 
     fun calm(s: Sim) = s.state.run {
         for (x in stations) { while (x.waiting.size > 3) x.waiting.removeAt(0); x.overload = 0f }
-        for (x in shops) { x.pins = min(x.pins, 4); x.overload = 0f }; for (x in houses) { x.pins = min(x.pins, 3); x.overload = 0f }
+        for (x in shops) { x.pins = min(x.pins, 4); x.overload = 0f }
         time = Sim.DAY * 2.2f; nextStation = 99f; nextHouse = 99f
     }
 

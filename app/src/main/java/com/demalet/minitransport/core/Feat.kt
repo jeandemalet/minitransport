@@ -13,10 +13,7 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
     SEREIN(Game.RAIL, "Sans une seule alerte", .8f),
     RUES(Game.ROAD, "Sans autoroute", 1.3f),
     FLUIDE(Game.ROAD, "Sans feu ni rond-point", 1.4f),
-    CALME(Game.ROAD, "Sans une seule alerte", .9f),
-    RAMES(Game.PORT, "Sans vaporetto", .55f),
-    PAISIBLE(Game.PORT, "Sans une seule alerte", .4f),
-    RIVES(Game.PORT, "Sans ponton", 1.3f);
+    CALME(Game.ROAD, "Sans une seule alerte", .9f);
 
     /** La facilite est en service en ce moment. */
     fun broken(s: Sim): Boolean = s.state.run {
@@ -27,9 +24,7 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
             TERRE -> stations.any { it.air }
             RUES -> highways.isNotEmpty()
             FLUIDE -> lights.isNotEmpty() || rounds.isNotEmpty()
-            RAMES -> vapos.any { it.big }
-            RIVES -> piers.isNotEmpty()
-            SEREIN, CALME, PAISIBLE -> s.danger() > .02f
+            SEREIN, CALME -> s.danger() > .02f
         }
     }
 
@@ -43,7 +38,7 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
             if (game == Game.RAIL) RAILS[city]?.let { return it }
             val mine = entries.filter { it.game == game }
             if (city in FRESH) return mine[city.sumOf { it.code } % mine.size]
-            return mine[cities(game).filter { it.id !in FRESH }.indexOfFirst { it.id == city }.coerceAtLeast(0) % mine.size]
+            return mine[CITIES.filter { it.id !in FRESH }.indexOfFirst { it.id == city }.coerceAtLeast(0) % mine.size]
         }
         fun goal(game: Game, city: String) = (goals(game, city)[1] * of(game, city).reach / 10).toInt() * 10
     }

@@ -25,8 +25,8 @@ internal class Ride(private val g: GameView) {
     // ---------------------------------------------------------------- vehicules
     /** Ce qui roule, vole ou navigue en ce moment. */
     private fun all(s: Sim): List<Int> = s.state.fleet.filter { g.dragTram != it.id }.map { it.id } +
-        s.state.cars.filter { !s.atHome(it) && (it.id == id || !it.stopped && it.i + 2 < it.way.size) }.map { it.id } + s.state.vapos.map { it.boat.id }
-    fun any(s: Sim) = s.state.fleet.isNotEmpty() || s.state.vapos.isNotEmpty() || s.state.cars.any { !s.atHome(it) }
+        s.state.cars.filter { !s.atHome(it) && (it.id == id || !it.stopped && it.i + 2 < it.way.size) }.map { it.id }
+    fun any(s: Sim) = s.state.fleet.isNotEmpty() || s.state.cars.any { !s.atHome(it) }
     private fun next(s: Sim): Int? {
         // Un vehicule sous terre ne montre rien : on en choisit un autre tant qu'il en reste.
         val able = all(s).filter { it != id && g.poses[it] != null }; val pool = able.filter { g.diorama?.loft?.containsKey(it) == true }.ifEmpty { able }; if (pool.isEmpty()) return null
@@ -70,7 +70,7 @@ internal class Ride(private val g: GameView) {
         look += turn(heading(s, id) - look) * (1f - exp(-dt * 1.9f)); val y0 = height(s, id); high += (y0 - high) * (1f - exp(-dt * 3.2f))
         val tall = g.cam.upright; val t = s.state.fleet.firstOrNull { it.id == id }; val fly = t != null && (flies(t.line) || t.line == BLIMP || t.line == BALLOON)
         val lean = if (fly) 1f else 1.06f; val f = V2(cos(look), sin(look)); val reach = lerp(if (tall) 1.2f else 1.65f, g.finder.reach, g.finder.k)
-        val near = (if (fly) 250f else if (t != null) 185f else if (s.state.canal) 175f else 145f) * (if (tall) 1.35f else 1f)
+        val near = (if (fly) 250f else if (t != null) 185f else 145f) * (if (tall) 1.35f else 1f)
         // Une colline derriere nous : on prend du recul jusqu'a passer au-dessus.
         val rise = g.cam.rise; var far = 1f
         if (rise != null) while (far < 3f && (1..6).any { k -> val q = k / 6f * near * far; rise(p - f * (q * sin(lean))) > high + q * cos(lean) - 7f }) far += .2f
