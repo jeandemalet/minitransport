@@ -425,7 +425,8 @@ class CoreTest {
         for (game in Game.entries) {
             if (System.getenv("JEU")?.let { it != game.name } == true) continue
             val road = game.name.lowercase()
-            val mid = cities(game).map { c ->
+            val some = System.getenv("VILLES")?.split(" ")
+            val mid = cities(game).filter { c -> some == null || c.id in some }.map { c ->
                 val good = java.util.stream.IntStream.rangeClosed(1, 11).parallel().mapToObj { play(c.id, it.toLong(), true, game = game) }.toList()
                 val lazy = java.util.stream.IntStream.rangeClosed(1, 5).parallel().mapToObj { play(c.id, it.toLong(), false, game = game) }.toList()
                 val d = good.map { it.state.time / Sim.DAY }.sorted(); val z = lazy.map { it.state.time / Sim.DAY }.sorted()
@@ -437,6 +438,7 @@ class CoreTest {
                 d[5]
             }
             println("BAL $road medianes ${mid.map { "%.1f".format(it) }}")
+            if (some != null) continue
             if (mid[0] < mid.drop(1).average() + 1f) problems += "$road : la premiere ville doit etre la plus facile"
             if (mid.take(5).average() < mid.takeLast(5).average() + .7) problems += "$road : la difficulte ne monte pas"
         }

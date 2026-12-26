@@ -1643,11 +1643,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
         /** Villes ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
-        private val RAILS = mapOf("paris" to .95f, "londres" to 1.05f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
+        private val RAILS = mapOf("paris" to .95f, "londres" to 1.11f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "tokyo" to .93f, "hongkong" to 1.09f)
         /** Villes dont le caractere pese plus, ou moins, que leur rang : mesure de meme. */
         private val EASE = mapOf("budapest" to .93f, "lasvegas" to .85f, "jaipur" to .88f, "osaka" to .88f, "istanbul" to .77f, "tokyo" to .84f, "petersbourg" to .9f)
-        private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f,
-            "v_venise" to .93f, "v_amsterdam" to .9f, "v_copenhague" to 1.05f, "v_sete" to 1.05f, "v_lauderdale" to .96f, "v_annecy" to .94f, "v_alappuzha" to .93f, "v_chioggia" to .92f)
+        private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f, "rio" to .9f,
+            "v_venise" to .98f, "v_amsterdam" to .9f, "v_copenhague" to 1.05f, "v_sete" to 1.05f, "v_stockholm" to 1.02f, "v_lauderdale" to .96f, "v_annecy" to .94f, "v_alappuzha" to .93f, "v_chioggia" to .92f)
         /** Villes d'eau : marge au bord des rives, pression au premier matin. */
         const val BANK = 14f
         const val CANAL_EASY = .35f
