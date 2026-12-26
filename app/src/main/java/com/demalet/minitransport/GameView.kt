@@ -147,7 +147,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var stay = 2.7f
     fun start(s: Sim) {
         sim = s; conductor.tune(s.state.city)
-        zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
+        zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; ride.drop(); speed = 1; acc = 0f; drag = null
         picked = -1
         fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); lost.clear(); wayAt.clear(); sweeps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
         beacon.reset(); queues.reset(); births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
@@ -172,7 +172,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (ow == 0 || oh == 0 || demo) return
         giveBack(); cancel(); gesture = null; velX = 0f; velY = 0f; hover = -1; idleAt = clock
         flies.clear(); retracts.clear(); itemX.clear(); dock = -999f; denied = null
-        if ((w > h) != (ow > oh)) { zoom = 1f; panX = 0f; panY = 0f; if (sim != null && depth < .01f) opened = min(opened, clock - 2f) }
+        if ((w > h) != (ow > oh)) { ride.turned(); zoom = 1f; panX = 0f; panY = 0f; if (sim != null && depth < .01f) opened = min(opened, clock - 2f) }
         lastNs = 0L; invalidate()
     }
     override fun onDraw(c: Canvas) {
@@ -214,7 +214,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         camera(s, dt); beacon.edge(s, dt)
         if (velX != 0f && abs(panX - px) < .001f && drag == null) velX = 0f
         wasX = panX; wasY = panY
-        settle(s)
+        settle(s); ride.tick(s, dt)
         synth.night = nightAt(s.dayPart)
         blush.tick(s)
         // Seconde chance : ce qui avait deborde se montre, des qu'il est la.
@@ -317,14 +317,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val coach = Coach(this)
     internal val atelier = Atelier(this)
     internal val finder = Finder(this)
+    internal val ride = Ride(this)
     internal val beacon = Beacon(this)
     internal val queues = Queues(this)
     /** La partie jouee, meme quand l'appareil photo en montre une copie. */
     val played get() = finder.real ?: sim
     /** Change de partie sans rien reposer : la meme ville continue sous les yeux. */
     internal fun swap(s: Sim) { sim = s; drag = null; acc = 0f; s.events.clear(); shownScore = s.state.delivered; scored = -9f; lastPhase = s.state.phase; invalidate() }
-    /** Range l'appareil photo ; faux s'il ne l'etait pas deja. */
-    fun unzoom(): Boolean { if (!finder.on) return false; finder.close(); return true }
+    /** Range l'appareil photo, ou descend du vehicule ; faux s'il n'y avait rien a quitter. */
+    fun unzoom(): Boolean { if (finder.on) { finder.close(); return true }; if (!ride.on) return false; ride.leave(); return true }
     internal fun synthClick(k: Int) = conductor.snap(k)
     internal var wasX = 0f
     internal var wasY = 0f
@@ -506,6 +507,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun buzzAt(t: Float, k: Int) { if (!demo) postDelayed({ haptics.play(k) }, ((t - clock) * 1000).toLong().coerceIn(0, 1500)) }
 
     private var widening = 0f
+    /** Echelle de la carte entiere, en pixels par unite. */
+    internal var unit = 1f; private set
+    /** Pose la vue : centre, echelle, cap et inclinaison. */
+    internal fun hold(cx: Float, cy: Float, size: Float, turn: Float, lean: Float) {
+        val s = sim ?: return; panX = cx - s.land.center.x; panY = cy - s.land.center.y; zoom = size / unit; yaw = turn; pitch = lean; velX = 0f; velY = 0f; camera(s, 0f)
+    }
     internal fun camera(s: Sim, dt: Float) {
         // La vue s'elargit par petits glissements, puis se pose : entre deux, le fond ne change pas d'un pixel et ne coute rien.
         val scope = s.scope(); if (abs(scope - shownReveal) > .012f) widening = min(1f, scope + .01f)
@@ -514,7 +521,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         dock = if (dt == 0f || abs(goalDock - dock).let { it > 60 * dp || it < .4f }) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
         val held = cam.angle
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
-        cam.oy = (top - dock) / 2; cam.reach = finder.reach
+        cam.oy = (top - dock) / 2; cam.reach = if (ride.live) ride.lens else finder.reach
         val r = shownReveal
         val base = if (cam.upright) min(cam.w / (840f * r + 70f), (cam.h - top - dock) / (1600f * r + 120f))
             else min(cam.w / (1600f * r + 120f), (cam.h - dock) / (840f * r + 70f))
@@ -524,13 +531,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         depth = (depth + dt * (if (set) 1.25f else -1.6f)).coerceIn(0f, 1f)
         val lean = if (leaning) 1f else if (diorama?.stage?.ready == true) ease(0f, 1f, depth) else 0f
         if (homing) { val k = min(1f, dt * 9f); yaw -= yaw * k; pitch += (Camera.TILT - pitch) * k; if (abs(yaw) < .002f && abs(pitch - Camera.TILT) < .002f) { yaw = 0f; pitch = Camera.TILT; homing = false } }
-        cam.tilt = min(pitch, roof) * lean
+        cam.tilt = (if (ride.live) pitch else min(pitch, roof)) * lean
         // Les angles d'ecran gardes d'une image a l'autre tournent avec la vue.
         cam.yaw = yaw * lean
         (cam.angle - held).let { e -> if (e != 0f) { for (k in turns.keys.toList()) turns[k] = turns.getValue(k) - e; for (k in facing.keys.toList()) facing[k] = facing.getValue(k) - Math.toDegrees(e.toDouble()).toFloat(); heldA -= e } }
         if (lean == 0f && zoom < .8f) zoom = .8f
         // De biais, le premier plan grossit : on recule un peu pour tout garder.
-        cam.scale = base * zoom * (1.14f - .14f * intro) * (1f - .07f * lean)
+        unit = base * (1.14f - .14f * intro) * (1f - .07f * lean); cam.scale = unit * zoom
         // La vue ne s'eloigne jamais de la ville : il en reste toujours une bonne part a l'ecran.
         val wide = cam.w / cam.scale / 2; val tall = (cam.h - top - dock) / cam.scale / 2; val slack = if (lean > 0f) 260f else 130f
         val rx = max(0f, 800f * r - if (upright) tall else wide) + slack; val ry = max(0f, 450f * r - if (upright) wide else tall) + slack
@@ -604,7 +611,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Inclinaison permise par le relief devant la camera. */
     private var roof = Camera.MOST
     internal var homing = false
-    private var needle = 0f; private var lens = 0f
+    private var needle = 0f; private var lens = 0f; private var aside = 0f
+    private var tappedAt = -9f; private var tappedX = 0f; private var tappedY = 0f
     internal fun beat() = conductor.beat()
     private var veil: LinearGradient? = null
     private var veilOf = 0
@@ -628,8 +636,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val low = height - dock - 46 * dp; val high = (if (upright) 150 else 135) * dp
         if (veil == null || veilOf != (ground * 31 + height) * 31 + dock.toInt()) { veilOf = (ground * 31 + height) * 31 + dock.toInt()
             veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .66f), alpha(ground, .92f)), floatArrayOf(0f, high / height, low / height, (height - dock + 6 * dp) / height, 1f), Shader.TileMode.CLAMP) }
+        val bare = ease(0f, 1f, ride.clear)
         blush.above(c, s)
-        glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
+        glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), low, glare2)
+        if (bare < 1f) { glare2.alpha = (255 * (1f - finder.k) * (1f - bare)).toInt(); c.drawRect(0f, low, width.toFloat(), height.toFloat(), glare2) }
         if (s.state.road) {
             if (canal) { canals.way(c, s); canals.alarms(c, s); canals.above(c, s) }
             else (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .82f, bad = barred) }
@@ -1908,11 +1918,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.restore()
         }
 
+        // Monter a bord, a cote de l'appareil photo.
+        aside += ((if (depth > .9f && s.state.phase == Phase.PLAY && ride.any(s)) 1f else 0f) - aside) * min(1f, frame * 9f)
+        if (aside > .02f) { val bx = button(2); val by = north; fill.color = if (ride.on) LINE_COLORS[2] else ink; c.drawCircle(bx, by, 19 * dp * aside, fill)
+            Picto.draw(c, if (canal) Sign.VAPO else if (s.state.road) Sign.TAXI else Sign.TRAM, bx, by, 21 * dp * aside, if (ride.on) INK else ground) }
         // Appareil photo, sous le bouton de la maquette.
         lens += ((if (depth > .9f && s.state.phase == Phase.PLAY) 1f else 0f) - lens) * min(1f, frame * 9f)
         if (lens > .02f) { val bx = button(SOLID); val by = north; fill.color = ink; c.drawCircle(bx, by, 19 * dp * lens, fill); Picto.draw(c, Sign.CAMERA, bx, by, 21 * dp * lens, ground) }
 
-        drawLegend(c, s)
+        if (ride.clear < 1f) { c.save(); c.translate(0f, ease(0f, 1f, ride.clear) * (dock + 24 * dp)); drawLegend(c, s); c.restore() }
         flies.removeAll { clock - it.t0 > .32f }
         for (f in flies) if (clock >= f.t0) chip(f.kind)?.let { to ->
             val e = ((clock - f.t0) / .32f).let { it * it * (3 - 2 * it) }
@@ -2445,7 +2459,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val p = cam.world(px, py); finger = p
         if (finder.on) { finder.down(s, px, py); return }
         if (lens > .5f && hypot(px - button(SOLID), py - north) < 23 * dp) { finder.open(s); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
-        if (needle > .5f && hypot(px - button(4), py - north) < 23 * dp) { homing = true; s.events += Event.Tap(1); buzz(HapticFeedbackConstants.CLOCK_TICK); drag = Drag.Hud; return }
+        if (aside > .5f && hypot(px - button(2), py - north) < 23 * dp) { ride.next(s, true); drag = Drag.Hud; return }
+        if (needle > .5f && hypot(px - button(4), py - north) < 23 * dp) { if (ride.on) ride.leave() else homing = true; s.events += Event.Tap(1); buzz(HapticFeedbackConstants.CLOCK_TICK); drag = Drag.Hud; return }
         for (i in 0..4) if (hypot(px - button(i), py - 40 * dp) < 21.5f * dp) {
             if (i == SOLID) { solid(!solid); store.solid = solid; tapAt[i] = clock; s.events += Event.Tap(if (solid) 4 else 1); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
             if (i < 3) speed = i else onMenu()
@@ -2457,6 +2472,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (atelier.down(s, px, py)) { axe = -1; return }
         if (coach.down(px, py)) { axe = -1; velX = 0f; velY = 0f; s.events += Event.Tap(3); buzz(HapticFeedbackConstants.CLOCK_TICK); drag = Drag.Hud; return }
         if (beacon.down(s, px, py)) { axe = -1; velX = 0f; velY = 0f; drag = Drag.Hud; return }
+        // A bord : toucher un autre vehicule y monte, son propre train sonne, le reste redescend.
+        if (ride.on) { val v = ride.pick(s, px, py); if (v != null && !ride.isOn(v)) ride.board(s, v) else v?.let { i -> s.state.fleet.firstOrNull { it.id == i } }?.let(::cheer) ?: ride.leave(); axe = -1; drag = Drag.Hud; return }
+        if (ride.live) { axe = -1; drag = Drag.Hud; return }
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let(s::close); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
         items.firstOrNull { px > it.x - it.left && px <= it.x + it.right && abs(py - it.y) < 26 * dp }?.let {
@@ -2655,6 +2673,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     internal fun up(s: Sim, px: Float, py: Float) {
         if (finder.on) { finder.up(px, py); drag = null; return }
+        // En maquette, toucher deux fois un vehicule y fait monter.
+        if (!moved && depth > .9f && s.state.phase == Phase.PLAY && drag != Drag.Hud && tool != 2) {
+            if (clock - tappedAt < .4f && hypot(px - tappedX, py - tappedY) < 26 * dp) ride.pick(s, px, py)?.let { cancel(); ride.board(s, it); tappedAt = -9f; return }
+            tappedAt = clock; tappedX = px; tappedY = py
+        }
         val g = drag
         // L'icone flotte au-dessus du doigt : c'est elle qui vise.
         val p = if (g is Drag.Item || g is Drag.Car || g is Drag.Plane || g is Drag.Pier || g is Drag.Vapo) cam.world(px, py - lift()) else cam.world(px, py)
@@ -2799,7 +2822,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     /** Le point de la carte pris entre les deux doigts reste sous les deux doigts. */
     internal fun twoFingers(g: Gesture, e: MotionEvent) {
-        val s = sim ?: return
+        val s = sim ?: return; if (ride.live) { roof = max(roof, pitch); ride.drop() }
         val now = Gesture(e)
         val deep = depth > .9f || leaning
         fun turn(d: Float) = (d + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()
@@ -2821,7 +2844,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             pitch = free.coerceIn(Camera.LEAST, most); store.tips = store.tips or TILTED; camera(s, 0f); return
         }
         val a = cam.world(g.x, g.y)
-        zoom = (zoom * now.span / g.span).coerceIn(if (deep) .62f else .8f, 4f)
+        zoom = (zoom * now.span / g.span).coerceIn(if (deep) .62f else .8f, max(4f, zoom))
         if (deep) {
             // La carte ne tourne qu'apres un vrai pivot : un simple zoom garde le nord.
             if (!g.turning && abs(turn(now.angle - g.angle0)) > .15f) { g.turning = true; g.angle = now.angle }

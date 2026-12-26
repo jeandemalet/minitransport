@@ -446,6 +446,21 @@ class GestureTest {
         ui(act) { a -> val v = a.game; assertEquals("la vraie partie attend", time, truth!!.state.time, 0f); stroke(v, TOOL_TYPE_FINGER, listOf(knob(v, "Exit"))); assertFalse(v.finder.on); assertSame(truth, v.sim); v.solid(false) }
     }
 
+    /** A bord d'une rame en maquette : le bouton y monte, elle reste au milieu de l'image, un toucher rend la vue d'avant. */
+    @Test fun aboard() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { open(900, 901); open(901, 902) }); a.game.solid(true); a.game.covered = false; a.game.hidden = false }
+        for (i in 0..240) { Thread.sleep(1500); var deep = false; ui(act) { it.game.covered = false; it.game.hidden = false; deep = it.game.depth >= 1f }; if (deep) break }
+        Thread.sleep(2500); var was = 0f to 0f; var size = 0f; var id = -1
+        ui(act) { a -> val v = a.game; val s = v.sim!!; assertTrue("maquette", v.depth >= 1f); v.speed = 1; was = v.panX to v.panY; size = v.cam.scale; stroke(v, TOOL_TYPE_FINGER, listOf(v.button(2) to 86 * v.dp)); assertTrue("a bord", v.ride.on) }
+        for (k in 0..4) { Thread.sleep(3000); ui(act) { a -> val v = a.game; id = v.sim!!.state.fleet.first { v.ride.isOn(it.id) }.id; val p = v.poses[id]!!; if (k > 0) { assertTrue("de pres ${v.cam.scale / size}", v.cam.scale > size * 2.5f); assertTrue("au milieu ${v.x(p) / v.width} ${v.y(p) / v.height}", v.x(p) / v.width in .3f..(.7f) && v.y(p) / v.height in .3f..(.8f)) } } }
+        ui(act) { a -> val v = a.game; val n = v.sim!!.state.network.size; stroke(v, TOOL_TYPE_FINGER, listOf(v.width * .12f to v.height * .5f, v.width * .3f to v.height * .6f)); assertFalse("descendu", v.ride.on); assertEquals("rien n'est trace", n, v.sim!!.state.network.size) }
+        for (i in 0..60) { Thread.sleep(500); var still = true; ui(act) { still = it.game.ride.live }; if (!still) break }
+        ui(act) { a -> val v = a.game; assertFalse(v.ride.live); assertEquals("la vue d'avant", was.first, v.panX, 2f); assertEquals(was.second, v.panY, 2f); assertEquals(size, v.cam.scale, size * .02f); assertEquals(0f, v.yaw, .02f); assertEquals(Camera.TILT, v.pitch, .02f)
+            // Deux touchers sur la rame y montent aussi.
+            v.speed = 0; val p = v.poses[id]!!; repeat(2) { stroke(v, TOOL_TYPE_FINGER, listOf(v.x(p) to v.y(p))) }; assertTrue("deux touchers", v.ride.on); v.ride.leave() }
+        Thread.sleep(3000); ui(act) { a -> a.game.solid(false) }
+    }
+
     /** Telepherique : la croix de la legende, le cable lache dans le vide, le cable repose ailleurs. */
     @Test fun cable() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.day = 9; state.time = Sim.DAY * 9.2f }) }

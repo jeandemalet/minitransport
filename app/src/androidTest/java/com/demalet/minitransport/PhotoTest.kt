@@ -31,8 +31,19 @@ class PhotoTest {
             ui { it.finder.close(); it.start(Sim(kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<GameState>(File(dir, file).readText().replace("\"free\":false,", "").replaceFirst("{", "{\"free\":true,")))); it.covered = false; it.hidden = false }
             for (n in 0..900) { Thread.sleep(700); if (ui { it.covered = false; it.hidden = false; if (!it.solid) it.solid(true); it.depth >= 1f }) break }
             ui { it.covered = false; it.hidden = false; it.finder.open(it.sim!!) }
-            for ((n, view) in arg.getString("vues")!!.split(";").withIndex()) {
-                val v = view.trim().split(",").map { it.toFloat() }
+            // A bord : quelques vehicules de suite, captures avec le tableau de bord.
+            val rides = arg.getString("bord")?.toInt() ?: 0
+            val panel = Class.forName("com.demalet.minitransport.Panel"); val none = panel.enumConstants!!.first { it.toString() == "NONE" }
+            if (rides > 0) { ui { it.finder.close(); it.speed = 1; MainActivity::class.java.getDeclaredMethod("show", panel).apply { isAccessible = true }.invoke(act, none) }; Thread.sleep(1800)
+                for (n in 0 until rides) { ui { it.ride.next(it.sim!!, true) }; for (m in 0..1) { Thread.sleep(if (m == 0) 4200 else 2600); var shot: android.graphics.Bitmap? = null; for (t in 0..5) { shot = i.uiAutomation.takeScreenshot(); if (shot != null) break; Thread.sleep(200) }
+                    shot?.let { b -> File(dir, "photo_${tag}_b$n$m.jpg").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) } }; ui { g -> android.util.Log.i("PHOTO", "$tag bord $n zoom ${g.zoom} hauteur ${g.cam.tilt} sorte ${g.craft.size}") } } }
+                ui { it.ride.leave() }; Thread.sleep(1800); ui { g -> android.util.Log.i("PHOTO", "$tag retour zoom ${g.zoom} cap ${g.yaw} inclinaison ${g.pitch} pan ${g.panX} ${g.panY}") }; continue }
+            // Bouts d'autoroute, vus de derriere et de pres : « bouts » donne l'agrandissement.
+            val near = arg.getString("bouts")?.toFloat() ?: 0f
+            val views = if (near > 0f) ui { g -> val s = g.sim!!; s.state.highways.take(2).flatMap { k -> val (c, d) = Cell.ends(k); val t = s.net.fly(c, d); listOf(0f, t.length).map { m -> val e = t.at(m); val f = t.dir(m) * (if (m == 0f) 1f else -1f)
+                val turn = kotlin.math.atan2(f.y, f.x) + Math.PI.toFloat() / 2 + if (g.cam.upright) Math.PI.toFloat() / 2 else 0f; listOf(.95f, turn, near, e.x + f.x * 30f - s.land.center.x, e.y + f.y * 30f - s.land.center.y, .45f, 0f, .7f, 0f, 0f) } } }
+                else arg.getString("vues")!!.split(";").map { view -> view.trim().split(",").map { it.toFloat() } }
+            for ((n, v) in views.withIndex()) {
                 ui { g -> g.pitch = v[0]; g.yaw = v[1]; g.zoom = v[2]; g.panX = v[3]; g.panY = v[4]; val f = at.get(g.finder) as FloatArray; for (k in 0..4) f[k] = v[5 + k] }
                 Thread.sleep(3000); val had = last(); val t0 = System.currentTimeMillis(); ui { shoot.invoke(it.finder, it.sim) }
                 for (k in 0..480) { Thread.sleep(500); if (last() != had) break; if (k % 20 == 19) Finder::class.java.getDeclaredField("run").apply { isAccessible = true }.get(act.game.finder)?.let { r -> android.util.Log.i("PHOTO", listOf("n", "asked", "got").joinToString { q -> r.javaClass.getDeclaredField(q).apply { isAccessible = true }.get(r).toString() }) } }

@@ -33,7 +33,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         ramps = s.net.climbs.sorted().map { k -> Cell.ends(k).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } } + s.state.houses.filter { h -> e.relief.hill(h.pos) > 0f && s.net.around(h.cell).none { Cell.key(h.cell, it) in s.net.climbs } }.map { it.pos to it.pos } }
     private fun perch(p: V2) = if (ramps.isEmpty()) 0f else here?.relief?.hill(p) ?: 0f
     fun show(s: Sim) {
-        val n = g.night; names.clear(); stage.clock = g.clock
+        val n = g.night; names.clear(); loft.clear(); stage.clock = g.clock
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s); terraces(s)
         shape = if (s.state.canal) g.canals.shore.of(s, true) else null
@@ -450,6 +450,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (r > 0f) stage.put(Kit.tokenKey[k.ordinal], p.x, p.y, h, g.cam.angle, r, tint, rough = .36f, ky = tall, make = Kit.token[k.ordinal])
     }
 
+    /** Hauteur de chaque vehicule, pour la camera qui le suit. */
+    val loft = HashMap<Int, Float>()
     private fun born(id: Int) = g.cars[id]?.let { g.spring((g.clock - it) / .4f) } ?: 1f
     private fun train(s: Sim, t: Tram, n: Float) {
         if (g.dragTram == t.id && g.moved) return
@@ -461,6 +463,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val (key, make) = when { hang -> "cabin" to Kit.cabin; t.line == TUK -> "tuk" to Kit.tuk; haul -> "taxi" to Kit.taxi; t.line == KITE -> "kite" to Kit.kite; t.line == MONO -> if (e) "mono" to Kit.mono else "monocoach" to Kit.monocoach; t.line == BULLET -> if (e) "bullet" to Kit.bullet else "coach" to Kit.coach; e -> "loco" to Kit.loco; else -> "wagon" to Kit.wagon }
             val back = k > 0 && e; val tip = slope(p, d) + if (high[k] > 0f) atan((rise(line, p + d * 7f) - rise(line, p - d * 7f)) / 14f) else 0f
             stage.put(key, p.x, p.y, air + high[k] + 9f * max(0f, hop), d.yaw() + (if (back) PI.toFloat() else 0f), z * (1f + .12f * hop), g.tint(t.line), .12f + n * 1.6f, .32f, pitch = if (hang) 0f else if (back) -tip else tip, make = make)
+            if (k == 0 && (lofty(t.line) || !s.land.hill(p))) loft[t.id] = air + high[k]
             if (k == 0 && !hang && t.line != KITE && (lofty(t.line) || !s.land.hill(p))) lamp(p, d.yaw(), 3.4f + high[k], d, n)
         }
         val top = air + if (hang) 1.6f else if (t.line == TUK) 15.6f else if (haul) 11.6f else if (t.line == KITE) 5.6f else 14.7f
@@ -470,19 +473,19 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
     }
     private fun aerostat(s: Sim, t: Tram, n: Float) {
-        val (p, _) = g.carAt(s, t, 0); val h = rise(s.line(BALLOON), p) + 1.5f + (if (t.stopped) 0f else 1.2f * sin(g.clock * .9f + t.id))
+        val (p, _) = g.carAt(s, t, 0); val h = rise(s.line(BALLOON), p) + 1.5f + (if (t.stopped) 0f else 1.2f * sin(g.clock * .9f + t.id)); loft[t.id] = h + 40f
         stage.put("aerostat", p.x, p.y, h, g.clock * .06f + t.id, 1.1f * born(t.id * 8), g.tint(BALLOON), .15f + n * (2.2f + .3f * sin(g.clock * 3f + t.id)), .7f, make = Kit.aerostat)
         for ((j, r) in t.riders.withIndex()) if (g.walks.none { it.way == 1 && it.tram == t.id && it.seat == j }) token(r, g.seat(s, t, j), h + 81.6f, 4.3f, Kit.INK)
     }
     private fun airship(s: Sim, t: Tram, n: Float) {
-        val (p, _) = g.carAt(s, t, 0); val a = yaw(g.turns[t.id] ?: 0f); val h = rise(s.line(BLIMP), p).let { if (it == 0f) 42f else it } + 1.4f * sin(g.clock * 1.1f + t.id)
+        val (p, _) = g.carAt(s, t, 0); val a = yaw(g.turns[t.id] ?: 0f); val h = rise(s.line(BLIMP), p).let { if (it == 0f) 42f else it } + 1.4f * sin(g.clock * 1.1f + t.id); loft[t.id] = h
         stage.put("blimp", p.x, p.y, h, a, born(t.id * 8), g.tint(BLIMP), .12f + n * 1.5f, .45f, pitch = .025f * sin(g.clock * .8f + t.id), make = Kit.blimp)
         for ((j, r) in t.riders.withIndex()) if (g.walks.none { it.way == 1 && it.tram == t.id && it.seat == j }) token(r, g.seat(s, t, j), h + 17.8f, 4.3f, Kit.INK)
     }
     private fun ferry(s: Sim, t: Tram, n: Float) {
         if (g.dragTram == t.id && g.moved) return
         val (p, _) = g.carAt(s, t, 0); val a = yaw(g.turns[t.id] ?: 0f); val h = -5f + .7f * sin(g.clock * 1.7f + t.id)
-        stage.put("ferry", p.x, p.y, h, a, born(t.id * 8), g.mix(LINE_COLORS[SEA], Kit.INK, .2f), .1f + n * 1.6f, .4f, pitch = .012f * sin(g.clock * 1.3f), make = Kit.ferry)
+        stage.put("ferry", p.x, p.y, h, a, born(t.id * 8), g.mix(LINE_COLORS[SEA], Kit.INK, .2f), .1f + n * 1.6f, .4f, pitch = .012f * sin(g.clock * 1.3f), make = Kit.ferry); loft[t.id] = 0f
         for ((j, r) in t.riders.withIndex()) if (g.walks.none { it.way == 1 && it.tram == t.id && it.seat == j }) token(r, p + g.boatSeat(j).rot(a), h + 6f, 3.8f, Kit.INK)
     }
     private fun plane(s: Sim, t: Tram, n: Float) {
@@ -492,6 +495,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val high = g.height(t); val way = t.path; val up = if (way == null || t.stopped || t.aloft) 0f else sin(PI.toFloat() * ((t.s - 14f) / 200f).coerceIn(0f, 1f))
         val down = if (way == null || t.stopped) 1f else ((way.length - t.s - 10f) / 200f).coerceIn(0f, 1f)
         val nose = .3f * up - .17f * sin(PI.toFloat() * down) + if (t.stopped) 0f else .15f * (1f - down)
+        loft[t.id] = 1.4f + 120f * high
         stage.put("plane", p.x, p.y, 1.4f + 120f * high, a, 1.2f * born(t.id * 8), g.tint(t.line), .2f + n * 1.4f, .35f, pitch = nose, roll = g.bank(t), make = Kit.plane)
     }
     private fun walkers(s: Sim) {
@@ -646,6 +650,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (!up && !(k.i + 1 < k.way.size && Cell.key(k.way[k.i], k.way[k.i + 1]) in s.net.climbs) && buried(s, p)) continue
             val ramp = if (up) 0f else slopes(p); val cap = yaw(g.turns[k.id] ?: 0f).let { V2(cos(it), sin(it)) }
             val z = .98f * (if (k.stopped || k.i > 0 || k.loaded) 1f else min(1f, .35f + k.s / 22f)); val on = s.net.seen(k); val h = 1.9f + if (up) over(on) else ramp
+            loft[k.id] = h
             val hue = s.house(k.home)?.color ?: continue; val tip = slope(p, cap) + if (up) atan((over(on + 5f) - over(on - 5f)) / 10f) else if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f
             if (k.bike) { stage.put("bike", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), 1.1f, g.townColor(hue), .05f + n * .5f, .6f, pitch = tip, roll = if (k.stopped) .2f else .06f * sin(g.clock * 9f + k.id), make = Folk.bike); if (k.loaded && g.pinFlies.none { it.car == k.id }) (p - cap * 6f).let { stage.put("load", it.x, it.y, h + 6.4f, 0f, .56f, Kit.PAPER, rough = .25f, make = LOAD) }; continue }
             stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(hue), .15f + n * 2.2f, .28f, pitch = tip, make = Kit.auto)
@@ -709,6 +714,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         for (v in q.vapos) {
             val k = v.boat; val p = g.poses[k.id] ?: continue; if (g.canals.under(s, k) > .5f || (g.drag as? GameView.Drag.Vapo)?.id == k.id && g.moved) continue
             val a = yaw(g.turns[k.id] ?: 0f); val d = V2(cos(a), sin(a)); val h = -5f + .4f * sin(g.clock * 1.4f + k.id); val z = g.canals.pop(k.id, .4f) * if (v.big) 1f else 1.24f; val col = g.townColor(lagoon.hue(v))
+            loft[k.id] = 0f
             if (v.big) stage.put("liner", p.x, p.y, h, a, z, col, .06f + n * 1.4f, .4f, make = Venice.liner) else stage.put("skiff", p.x, p.y, h, a, z, col, .1f + n * 1.2f, .36f, make = Venice.skiff)
             if (v.big || !k.stopped) lamp(p + d * if (v.big) 12f else 4f, a, h + 4f, d, n)
             for (i in v.riders.indices) { if (g.canals.hops.any { it.boat == k.id && it.seat == i }) continue

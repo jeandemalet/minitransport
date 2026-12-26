@@ -18,7 +18,7 @@ internal class Beacon(private val g: GameView) {
 
     fun reset() { marks.clear(); goal = null; push = 0f }
     fun halt() { goal = null }
-    fun go(p: V2) { goal = p; since = g.clock }
+    fun go(p: V2) { if (g.ride.live) { g.ride.land(p); return }; goal = p; since = g.clock }
     /** Place du repere de ce lieu, s'il est affiche. */
     fun spot(id: Int) = marks[id]?.takeIf { it.on && it.k > .5f }?.let { it.x to it.y }
 
@@ -81,6 +81,6 @@ internal class Beacon(private val g: GameView) {
     fun down(s: Sim, x: Float, y: Float): Boolean {
         goal = null
         val m = marks.values.filter { it.on && it.k > .5f }.minByOrNull { hypot(it.x - x, it.y - y) } ?: return false; if (hypot(m.x - x, m.y - y) > 25 * g.dp) return false
-        goal = m.at; since = g.clock; s.events += Event.Tap(3); g.buzz(HapticFeedbackConstants.CONFIRM); return true
+        go(m.at); s.events += Event.Tap(3); g.buzz(HapticFeedbackConstants.CONFIRM); return true
     }
 }
