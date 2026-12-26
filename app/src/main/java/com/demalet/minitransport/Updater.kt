@@ -108,11 +108,10 @@ class Updater(private val context: Context) {
             PackageInstaller.STATUS_FAILURE_ABORTED -> if (message?.contains("rejected", true) == true) state.value = current?.let { Update.Available(it.first) } ?: Update.Idle
                 else refused("Bloquée par Android")
             PackageInstaller.STATUS_FAILURE_BLOCKED -> refused("Bloquée par le téléphone")
-            // Un profil refuse ne doit pas bloquer la mise a jour : le meme APK repart seul.
-            PackageInstaller.STATUS_FAILURE_INVALID -> { val f = current?.second; if (f != null && tuned) try { commit(f) } catch (e: Exception) { refused("Installation refusée") } else refused("Installation refusée") }
             PackageInstaller.STATUS_FAILURE_STORAGE -> refused("Plus assez de place")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> refused("Version incompatible")
-            else -> refused("Installation refusée")
+            // Un profil refuse ne doit pas bloquer la mise a jour : le meme APK repart seul.
+            else -> { val f = current?.second; if (f != null && tuned) try { commit(f) } catch (e: Exception) { refused("Installation refusée") } else refused("Installation refusée") }
         }
     }
     private fun refused(why: String) { state.value = Update.Failed(why, current?.first, current?.second) }

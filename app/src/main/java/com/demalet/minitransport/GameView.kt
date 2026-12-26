@@ -617,9 +617,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (!hidden) seenAt = clock
         if (clock - seenAt < 1f) { d.show(s); d.stage.draw(cam, ns) }
         if (plan > 0f || finder.k > .5f) return
-        val low = height - dock * 1.35f; val high = (if (upright) 150 else 135) * dp
-        if (veil == null || veilOf != ground * 31 + height) { veilOf = ground * 31 + height
-            veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .86f)), floatArrayOf(0f, high / height, low / height, 1f), Shader.TileMode.CLAMP) }
+        val low = height - dock - 46 * dp; val high = (if (upright) 150 else 135) * dp
+        if (veil == null || veilOf != (ground * 31 + height) * 31 + dock.toInt()) { veilOf = (ground * 31 + height) * 31 + dock.toInt()
+            veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .66f), alpha(ground, .92f)), floatArrayOf(0f, high / height, low / height, (height - dock + 6 * dp) / height, 1f), Shader.TileMode.CLAMP) }
         blush.above(c, s)
         glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glare2)
         if (s.state.road) {
