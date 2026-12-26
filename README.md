@@ -27,7 +27,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
   - tuk-tuks (Bangkok) : quatre tuk-tuks à deux places, six arrêts ;
   - métro (Londres, Budapest, Montréal), ferry (Bordeaux, Genève, Saint-Pétersbourg, Istanbul), téléphérique (Lyon, San Francisco, Hong Kong), shinkansen (Osaka, Tokyo).
 - Relief : une voie qui traverse une colline prend un tunnel, compté comme un pont (`Sim.burrow`). Métro et monorail n'en demandent pas. Aucune station sur une colline. Les parties commencées avant la 7.0 gardent leur carte (`GameState.crests`).
-  Taxis, tuk-tuks et cerfs-volants d'une même ligne gardent un intervalle au départ (`Sim.headway`).
+  Les véhicules d'une même ligne gardent un intervalle au départ, court pour les rames (`Sim.headway`) : ils ne roulent pas l'un dans l'autre (`CoreTest.tramsKeepApart`).
 - Aéroport : poser un terminal sur deux stations éloignées, puis un avion. Chaque palier de voyageurs (barre sous le compteur) apporte un terminal et son avion, toujours un terminal de plus que d'avions ; chacun a sa couleur et sa liaison. Tirer un avion vers un autre terminal change sa destination.
 - La piste prend la place la plus dégagée autour de sa station et tourne si une voie vient la gêner (`Sim.orient`, seize poses). Le port est toujours sur la berge, à 280 unités au plus ; loin de l'eau, un chemin y mène (`Sea.shore`).
 - Deux lignes qui suivent le même couloir roulent côte à côte, jamais l'une sur l'autre (`Lanes`).
@@ -42,6 +42,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Un caractère par ville dès le deuxième jour (`TRAITS`, `core/Traits.kt`), sauf Paris où l'on apprend : ponts levants (Londres, Saint-Pétersbourg), rues en pente (Lyon, San Francisco), neige (Genève, Montréal), mousson (Bangkok), caravane (Le Caire), taxis (New York, Hong Kong), vélos (Bordeaux, Berlin), fête (Budapest, Las Vegas), heure de pointe (Osaka, Tokyo), vaches (Jaipur), chats (Istanbul). `Habits` les dessine en plan, `Customs` et `stage/Folk` en maquette.
 - Villes de montagne (`PEAKS`, `Maps.kt`) : des crêtes barrent la carte, davantage de tunnels sont donnés.
 - Chaque maison a deux voitures ; un bâtiment débordé trop longtemps fait perdre.
+- Circulation (`Roads.flow`) : une voiture part quand la précédente a libéré la place (`Sim.queued`), s'arrête à la ligne (`LINE`) et passe au carrefour en même temps que celles dont le trajet ne coupe pas le sien (`Roads.cuts`). Un bouchon noué se desserre pare-chocs contre pare-chocs, puis passe coûte que coûte (`LAST`). Une rue effacée plus loin fait changer de route sans sauter (`Roads.detour`).
 
 ## Villes d'eau
 
@@ -67,6 +68,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
 - Bâtir soi-même (`Atelier`, `core/Mason.kt`), dans une partie libre : le marteau ouvre une palette ; on glisse une station, une maison ou un immeuble sur la carte, ou on le touche pour en poser à la chaîne ; la gomme retire. Dès la première pièce posée, la ville cesse de pousser seule ; la pousse verte la relance.
+- Le jeu avance par pas de 1/60 s ; l'image place les véhicules entre deux pas (`Sim.ahead`), à l'heure donnée par l'écran : le mouvement reste régulier à 120 images par seconde et en vitesse rapide (`CoreTest.movesSmoothly`).
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`). Elle s'écrit aussi toutes les quinze secondes de jeu (`Store.jot`), hors du fil de l'image : un arrêt brutal ne la perd pas.
 - Revoir une partie : `core/Chronicle` note ce qui change toutes les quatre secondes (quelques ko), `Replay` fait repousser la ville dans une partie jumelle, `Poster` la cadre en affiche et la partage en image. `WildTest` vérifie que le rejeu retombe exactement sur la partie.
 - Autoroutes qui se croisent : chacune son étage (`tier`).

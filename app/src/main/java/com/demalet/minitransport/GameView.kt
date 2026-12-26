@@ -1066,7 +1066,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val p = poses[k.id] ?: return
         // Sous la colline, on ne la voit plus.
         if (s.land.hill(p) && !(k.i + 1 < k.way.size && (s.net.fast(k.way[k.i], k.way[k.i + 1]) || Cell.key(k.way[k.i], k.way[k.i + 1]) in s.net.climbs))) return
-        val u = 1.02f * cam.scale * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)) * (1f + .1f * aloft(s, k))
+        val u = .92f * cam.scale * (if (k.stopped || k.i > 0 || k.loaded) 1f else min(1f, .35f + k.s / 22f)) * (1f + .1f * aloft(s, k))
         val col = townColor(s.house(k.home)?.color ?: return)
         c.save(); c.translate(x(p), y(p)); c.rotate(Math.toDegrees((turns[k.id] ?: 0f).toDouble()).toFloat())
         if (night > .5f && !k.stopped) {

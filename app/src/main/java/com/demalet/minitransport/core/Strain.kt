@@ -19,7 +19,7 @@ class Strain(private val g: Sim) {
     }
     private fun wait(c: Car, d: Float) {
         if (c.stopped || c.i + 1 >= c.way.size) return
-        val slow = 1f - c.v / 22f; if (slow > 0f) heat.merge(Cell.key(c.way[c.i], c.way[c.i + 1]).toLong(), slow * d / SPAN, Float::plus)
+        val slow = 1f - c.v / 40f; if (slow > 0f) heat.merge(Cell.key(c.way[c.i], c.way[c.i + 1]).toLong(), slow * d / SPAN, Float::plus)
     }
     /** Une voiture attend devant la porte que la rue se libere. */
     fun hold(a: Int, b: Int) { heat.merge(Cell.key(a, b).toLong(), .1f / SPAN, Float::plus) }
@@ -34,7 +34,7 @@ class Strain(private val g: Sim) {
     private fun seg(l: Int, a: Int, b: Int) = l * 1_000_000_000_000L + min(a, b) * 1_000_000L + max(a, b)
 
     /** Rues chargees : troncon et intensite, de 0 a 1. */
-    fun streets(): Map<Int, Float> = heat.entries.mapNotNull { (k, v) -> val x = level((v - .5f) / 2.2f); if (x > 0f && Cell.ends(k.toInt()).let { (a, b) -> g.net.has(a, b) }) k.toInt() to x else null }.toMap()
+    fun streets(): Map<Int, Float> = heat.entries.mapNotNull { (k, v) -> val x = level((v - .3f) / 1.5f); if (x > 0f && Cell.ends(k.toInt()).let { (a, b) -> g.net.has(a, b) }) k.toInt() to x else null }.toMap()
     /** Troncon i de la ligne : intensite, de 0 a 1. */
     fun rail(l: Line, i: Int): Float = level(((heat[seg(l.id, l.stops[i], l.stops[(i + 1) % l.stops.size])] ?: 0f) - .2f) / .6f)
     private fun level(x: Float) = x.coerceIn(0f, 1f)

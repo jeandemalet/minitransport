@@ -57,6 +57,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     val feat: Feat? = if (state.free || state.daily > 0 || state.port) null else Feat.of(state.game, state.city); val featGoal = if (feat == null) 0 else Feat.goal(state.game, state.city)
     var honored = false
     val featLost get() = !state.feat && state.blot >= Feat.GRACE
+    // Une partie d'avant les exploits, deja au-dela du compte : personne n'a vu si elle s'en etait passee.
+    init { if (feat != null && !state.feat && state.blot == 0f && state.delivered >= featGoal) state.blot = Feat.GRACE }
     /** Il s'annonce avec la premiere etoile. */
     var featOpen = false; get() = field || state.delivered >= firstStar; private val firstStar = goals(state.game, state.city)[0]
     private fun vow(dt: Float) {
@@ -252,7 +254,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // La fin de partie se tend lentement, surtout dans les premieres villes. La demande suit deja le materiel recu.
         val rail = !state.road
         val climb = if (rail) lerp(.045f, .11f, rank) else if (state.canal) lerp(.03f, .08f, hard) else lerp(.05f, .14f, hard); val bend = if (rail) lerp(.002f, .005f, rank) else if (state.canal) lerp(.014f, .02f, hard) else lerp(.003f, .006f, hard)
-        return a * ((if (state.road) TRIM else RAILS)[state.city] ?: 1f) * (manners?.let { EASE[state.city] } ?: 1f) * (if (rail && peaks > 0) .94f else 1f) * (1f + climb * d + bend * d * d)
+        return a * ((if (state.road) TRIM else RAILS)[state.city] ?: 1f) * (manners?.let { EASE[state.city] } ?: 1f) * (if (rail && peaks > 0) .94f else 1f) * (if (state.road && !state.canal) min(1f, .84f + .06f * d) else 1f) * (1f + climb * d + bend * d * d)
     }
     /** Regle du defi en cours. */
     fun on(t: Twist) = state.twist == t
@@ -644,7 +646,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Case de stationnement devant le batiment. */
     private fun bay(s: Shop, c: Car): V2 { if (c.bike) { val n = state.cars.filter { it.bike && it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way.perp() * (if (n % 2 == 0) 27.5f else -27.5f) + s.way * (6f + n / 2 * 7f) }
-        val n = state.cars.filter { !it.bike && it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way * 14f + s.way.perp() * ((n % 4 - 1.5f) * 12.4f) }
+        if (c.slot < 0) { var used = 0; for (o in state.cars) if (o !== c && !o.bike && o.stopped && o.to == s.id && o.slot >= 0) used = used or (1 shl o.slot); c.slot = (0..29).first { used and (1 shl it) == 0 } }
+        val n = c.slot; return s.pos + s.way * 14f + s.way.perp() * ((n % 4 - 1.5f) * 12.4f) }
     fun atHome(c: Car) = c.stopped && c.to < 0
     /** Devant de la maison : la ou sa porte d'eau s'ouvre ; sans canal, vers l'eau la plus proche. */
     fun front(h: House): V2 = (if (state.canal) lagoon!!.gates(h).firstOrNull() else door(h.cell))?.let { (Cell.pos(it) - h.pos).unit() } ?: fronts.getOrPut(h.cell) { basins?.cells?.minByOrNull { Cell.pos(it).dist(h.pos) }?.let { (Cell.pos(it) - h.pos).unit().let { d -> V2(1f, 0f).rot((atan2(d.y, d.x) / (PI.toFloat() / 2)).roundToInt() * PI.toFloat() / 2) } } ?: V2(0f, 1f) }
@@ -656,7 +659,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     private fun send(c: Car, from: Int, to: Int): Boolean {
         c.way = net.path(from, to) ?: return false
-        c.i = 0; c.s = 0f; c.v = 0f; c.stuck = 0f; c.stopped = false
+        c.i = 0; c.s = 0f; c.v = if (state.canal) 0f else GO; c.stuck = 0f; c.stopped = false; c.slot = -1
         return true
     }
     internal fun launch(c: Car, from: Int, to: Int) = send(c, from, to)
@@ -1619,14 +1622,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         const val RAIL_EASY = .48f
         const val RAIL_HARD = .92f
         const val ROAD_EASY = .28f
-        const val ROAD_HARD = .46f
+        const val ROAD_HARD = .48f
         /** Aller-retour d'une voiture sur une route directe, arret compris. */
         const val ROUND_TRIP = 10f
         /** Villes ou le site aide ou gene plus que son rang ne le dit : mesure en parties jouees. */
         private val RAILS = mapOf("paris" to .9f, "londres" to 1.05f, "sanfrancisco" to .84f, "petersbourg" to .97f, "istanbul" to .91f, "hongkong" to 1.09f)
         /** Villes dont le caractere pese plus, ou moins, que leur rang : mesure de meme. */
-        private val EASE = mapOf("budapest" to .93f, "lasvegas" to .85f, "jaipur" to .88f, "osaka" to .88f, "istanbul" to .77f, "tokyo" to .84f, "petersbourg" to .97f)
-        private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .94f, "hongkong" to .8f,
+        private val EASE = mapOf("budapest" to .93f, "lasvegas" to .85f, "jaipur" to .88f, "osaka" to .88f, "istanbul" to .77f, "tokyo" to .84f, "petersbourg" to .9f)
+        private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f,
             "v_venise" to .93f, "v_amsterdam" to .9f, "v_copenhague" to 1.05f, "v_sete" to 1.1f, "v_lauderdale" to .96f, "v_annecy" to .94f, "v_alappuzha" to .93f, "v_chioggia" to .92f)
         /** Villes d'eau : marge au bord des rives, pression au premier matin. */
         const val BANK = 14f
@@ -1666,7 +1669,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         /** Taxis par garage ; distance d'un trajet a velo. */
         const val CABS = 3
         const val RIDE = 230f
-        /** Place a laisser devant soi avant de partir. */ const val START = 14f
+        /** Place a laisser devant soi avant de partir. */ const val START = 22f; /** Elan au depart. */ const val GO = 40f
         /** Maisons par batiment dans un quartier normal. */
         const val QUARTER = 6f
         const val SHOP_ROOM = 8

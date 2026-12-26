@@ -63,7 +63,7 @@ class ViewTest {
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
             val act = a!!; val v = act.game; val dir = File(act.filesDir, "atlas")
             fun ui(f: () -> Unit) { val t = java.util.concurrent.FutureTask { f() }; act.runOnUiThread(t); t.get() }
-            fun shot(n: String) { val s = i.uiAutomation.takeScreenshot(); File(dir, "$n.jpg").outputStream().use { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+            fun shot(n: String) { var s: Bitmap? = null; var k = 0; while (s == null && k++ < 8) { s = i.uiAutomation.takeScreenshot(); if (s == null) Thread.sleep(700) }; if (s != null) File(dir, "$n.jpg").outputStream().use { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
             if (args.getString("couche") != null) ui { act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             Thread.sleep(2500); still = false
             for (f in dir.listFiles()!!.filter { it.name.endsWith(".json") && Regex(only).containsMatchIn(it.name) }.sortedBy { it.name }) {
