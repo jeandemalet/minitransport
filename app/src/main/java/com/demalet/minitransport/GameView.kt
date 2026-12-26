@@ -179,17 +179,22 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Pendant un glissement de menu, le fond ne deborde pas sur la vue voisine.
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         drawn++
-        val now = System.nanoTime()
-        val dt = finder.pulse() ?: if (tempo > 0f) tempo else if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceAtMost(.05f)
+        // L'heure de l'image, pas celle du dessin : le mouvement reste regulier quand le dessin prend plus ou moins de temps.
+        val now = System.nanoTime().let { if (it - beatNs in 0L..40_000_000L) beatNs else it }
+        Choreographer.getInstance().run { removeFrameCallback(beat); postFrameCallback(beat) }
+        val dt = finder.pulse() ?: if (tempo > 0f) tempo else if (lastNs == 0L) 0f else ((now - lastNs) / 1e9f).coerceIn(0f, .05f)
         lastNs = now
         clock += dt; frame = dt
         val s = sim ?: return
         if (drag != null || gesture != null || homing) stirred = clock
+        val led = s.ahead
         if (!covered && speed > 0) {
             acc += dt * if (speed == 2) 2.2f else 1f
             s.gripped = when (val d = drag) { is Drag.Seg -> d.line; is Drag.End -> d.line; is Drag.Rope -> d.line; else -> -1 }
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
+        // Le jeu avance par pas fixes, l'ecran a son propre rythme : l'image montre les vehicules la ou ils sont entre deux pas.
+        if (tempo == 0f) s.ahead = if (s.state.phase == Phase.PLAY) acc else led
         finder.tick(s)
         if (demo) { canvas = c; poster?.let { film(c, s, it, dt); return }; wall?.let { it(s); settle(s); drawWorld(c, s); return }; showcase(s, dt); return }
         for (e in s.events) react(e)
@@ -254,6 +259,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     var onPace: (Int) -> Unit = {}
     private var rate = -1
     private var frameAt = 0L
+    /** Heure de l'image en cours, donnee par l'ecran. */
+    private var beatNs = 0L
+    private val beat = Choreographer.FrameCallback { beatNs = it }
     /** Prochaine image : la maquette se contente de soixante par seconde, une ville en pause de trente. */
     private fun pace(s: Sim) {
         val deep = depth > 0f && diorama?.stage?.ready == true; val calm = (speed == 0 || covered) && clock - stirred > 1.2f && s.state.phase != Phase.OVER && (depth == 0f || depth == 1f)
@@ -1053,7 +1061,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     /** Hauteur d'une voiture sur son autoroute, de 0 a 1 ; 0 dans la rue. */
-    internal fun aloft(s: Sim, k: Car): Float { if (k.stopped || k.i + 1 >= k.way.size) return 0f; val a = k.way[k.i]; val b = k.way[k.i + 1]; return if (s.net.fast(a, b)) high(k.s, s.net.span(a, b)) else 0f }
+    internal fun aloft(s: Sim, k: Car): Float { if (k.stopped || k.i + 1 >= k.way.size) return 0f; val a = k.way[k.i]; val b = k.way[k.i + 1]; return if (s.net.fast(a, b)) high(s.net.seen(k), s.net.span(a, b)) else 0f }
     internal fun drawAuto(c: Canvas, s: Sim, k: Car) {
         val p = poses[k.id] ?: return
         // Sous la colline, on ne la voit plus.

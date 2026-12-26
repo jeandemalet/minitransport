@@ -633,8 +633,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             fun over(m: Float) = rise(m, long, tier) + sill(Cell.pos(k.way[k.i]), Cell.pos(k.way[k.i + 1]), m, long)
             if (!up && !(k.i + 1 < k.way.size && Cell.key(k.way[k.i], k.way[k.i + 1]) in s.net.climbs) && buried(s, p)) continue
             val ramp = if (up) 0f else slopes(p); val cap = yaw(g.turns[k.id] ?: 0f).let { V2(cos(it), sin(it)) }
-            val z = 1.12f * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)); val h = 1.9f + if (up) over(k.s) else ramp
-            val hue = s.house(k.home)?.color ?: continue; val tip = slope(p, cap) + if (up) atan((over(k.s + 5f) - over(k.s - 5f)) / 10f) else if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f
+            val z = 1.12f * (if (k.stopped || k.i > 0) 1f else min(1f, .35f + k.s / 22f)); val on = s.net.seen(k); val h = 1.9f + if (up) over(on) else ramp
+            val hue = s.house(k.home)?.color ?: continue; val tip = slope(p, cap) + if (up) atan((over(on + 5f) - over(on - 5f)) / 10f) else if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f
             if (k.bike) { stage.put("bike", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), 1.1f, g.townColor(hue), .05f + n * .5f, .6f, pitch = tip, roll = if (k.stopped) .2f else .06f * sin(g.clock * 9f + k.id), make = Folk.bike); if (k.loaded && g.pinFlies.none { it.car == k.id }) (p - cap * 6f).let { stage.put("load", it.x, it.y, h + 6.4f, 0f, .56f, Kit.PAPER, rough = .25f, make = LOAD) }; continue }
             stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(hue), .15f + n * 2.2f, .28f, pitch = tip, make = Kit.auto)
             if (hue == CAB) stage.put("livery", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, glow = .6f + n * 1.8f, rough = .4f, pitch = tip, make = Folk.livery)

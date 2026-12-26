@@ -255,35 +255,42 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         Turn(Track(out), before, after)
     }
     /** Voiture engagee dans un anneau : son centre, le virage, et la distance deja faite dedans. */
-    private fun ring(c: Car): Triple<Int, Turn, Float>? {
-        val w = c.way; if (rounds.isEmpty() || c.i + 1 >= w.size) return null
-        if (c.i > 0 && round(w[c.i])) turn(w[c.i - 1], w[c.i], w[c.i + 1]).let { if (c.s < it.after) return Triple(w[c.i], it, (it.before + c.s) / it.rate) }
-        if (c.i + 2 < w.size && round(w[c.i + 1])) turn(w[c.i], w[c.i + 1], w[c.i + 2]).let { val s = c.s - (span(w[c.i], w[c.i + 1]) - it.before); if (s > 0f) return Triple(w[c.i + 1], it, s / it.rate) }
+    private fun ring(c: Car, i: Int = c.i, on: Float = c.s): Triple<Int, Turn, Float>? {
+        val w = c.way; if (rounds.isEmpty() || i + 1 >= w.size) return null
+        if (i > 0 && round(w[i])) turn(w[i - 1], w[i], w[i + 1]).let { if (on < it.after) return Triple(w[i], it, (it.before + on) / it.rate) }
+        if (i + 2 < w.size && round(w[i + 1])) turn(w[i], w[i + 1], w[i + 2]).let { val s = on - (span(w[i], w[i + 1]) - it.before); if (s > 0f) return Triple(w[i + 1], it, s / it.rate) }
         return null
     }
 
+    /** Secondes ecoulees depuis le dernier pas : a l'image, les vehicules avancent d'autant, sinon ils tremblent sur un ecran rapide. */
+    var ahead = 0f
+    /** Distance parcourue sur le carreau en cours, telle qu'on la voit. */
+    fun seen(c: Car) = if (c.stopped || c.i + 1 >= c.way.size) c.s else min(span(c.way[c.i], c.way[c.i + 1]), c.s + c.v * ahead)
+
     /** Position sur la chaussee : la voiture suit la meme courbe que la route dessinee, sur la voie de droite, ou de gauche dans les villes ou c'est l'usage. */
     fun place(c: Car): Pair<V2, V2> {
-        ring(c)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
-        val w = c.way; val side = (if (c.bike) KERB else LANE) * hand
-        val i = w[c.i]; val j = w[min(c.i + 1, w.size - 1)]; val a = Cell.pos(i); val b = Cell.pos(j)
+        val w = c.way; var at = c.i; var on = c.s
+        if (ahead > 0f && at + 1 < w.size) { on += c.v * ahead * (if (rounds.isEmpty()) 1f else ring(c)?.second?.rate ?: 1f); val l = span(w[at], w[at + 1]); if (on >= l) { if (at + 2 < w.size) { on -= l; at++ } else on = l } }
+        ring(c, at, on)?.let { (_, t, s) -> return t.track.at(s) to (t.track.at(s + 3f) - t.track.at(max(0f, s - 3f))).unit() }
+        val side = (if (c.bike) KERB else LANE) * hand
+        val i = w[at]; val j = w[min(at + 1, w.size - 1)]; val a = Cell.pos(i); val b = Cell.pos(j)
         val l = span(i, j); val d = lead(i, j)
         fun arc(p0: V2, p1: V2, p2: V2, t: Float): Pair<V2, V2> {
             val q = p0 * ((1 - t) * (1 - t)) + p1 * (2 * t * (1 - t)) + p2 * (t * t)
             val e = ((p1 - p0) * (1 - t) + (p2 - p1) * t).unit()
             return q + e.perp() * side to e
         }
-        if (c.i > 0 && c.s < half(a, b)) {
-            val z = Cell.pos(w[c.i - 1])
-            return arc(a + lead(i, w[c.i - 1]) * half(z, a), a, a + d * half(a, b), .5f + .5f * c.s / half(a, b))
+        if (at > 0 && on < half(a, b)) {
+            val z = Cell.pos(w[at - 1])
+            return arc(a + lead(i, w[at - 1]) * half(z, a), a, a + d * half(a, b), .5f + .5f * on / half(a, b))
         }
-        if (c.i + 2 < w.size && l - c.s < half(a, b)) {
-            val z = Cell.pos(w[c.i + 2])
-            return arc(b + lead(j, i) * half(a, b), b, b + lead(j, w[c.i + 2]) * half(b, z), .5f - .5f * (l - c.s) / half(a, b))
+        if (at + 2 < w.size && l - on < half(a, b)) {
+            val z = Cell.pos(w[at + 2])
+            return arc(b + lead(j, i) * half(a, b), b, b + lead(j, w[at + 2]) * half(b, z), .5f - .5f * (l - on) / half(a, b))
         }
-        if (fast(i, j)) fly(i, j).let { t -> val e = (t.at(min(l, c.s + 5f)) - t.at(max(0f, c.s - 5f))).unit(); return t.at(c.s) + e.perp() * side to e }
-        val calm = min(if (i in homes) c.s / max(1f, l - 20f) else 1f, if (j in homes) (l - c.s) / max(1f, l - 20f) else 1f).coerceIn(0f, 1f)
-        return a + d * c.s + d.perp() * (side * lerp(.25f, 1f, calm)) to d
+        if (fast(i, j)) fly(i, j).let { t -> val e = (t.at(min(l, on + 5f)) - t.at(max(0f, on - 5f))).unit(); return t.at(on) + e.perp() * side to e }
+        val calm = min(if (i in homes) on / max(1f, l - 20f) else 1f, if (j in homes) (l - on) / max(1f, l - 20f) else 1f).coerceIn(0f, 1f)
+        return a + d * on + d.perp() * (side * lerp(.25f, 1f, calm)) to d
     }
 
     /** Le trajet est coupe plus loin : la voiture change de route sans quitter sa place, quitte a faire demi-tour ; sa rue a disparu : elle repart du bout le plus proche. */
@@ -368,7 +375,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             val go = c.v * dt * (here?.second?.rate ?: 1f)
             c.s += go
             if (go >= rest - .01f) {
-                if (c.i + 2 < c.way.size) { c.i++; c.s = 0f } else { c.stopped = true; c.v = 0f; arrive(c) }
+                if (c.i + 2 < c.way.size) { c.i++; c.s = max(0f, go - rest) } else { c.stopped = true; c.v = 0f; arrive(c) }
             }
         }
     }

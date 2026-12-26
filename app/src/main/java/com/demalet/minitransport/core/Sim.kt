@@ -292,6 +292,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     fun step(dt: Float) {
         if (state.phase != Phase.PLAY) return
+        ahead = 0f
         state.time += dt; diary.note()
         if (state.time >= (state.day + 1) * DAY) { endDay(); return }
         strain.step(dt); vow(dt)
@@ -1046,7 +1047,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private val gone = HashMap<Triple<Int, Int, Int>, Float>()
     /** Intervalle entre deux departs : un peu moins que le tour partage entre les vehicules, donc jamais un frein. */
     private fun headway(l: Line): Float { val round = (0 until l.segments).sumOf { hop(l, l.stops[it], l.stops[(it + 1) % l.stops.size]).toDouble() }.toFloat() * if (l.loop) 1f else 2f
-        return (.55f * round / max(1, state.fleet.count { it.line == l.id })).coerceIn(.4f, 3f) }
+        return (.55f * round / max(1, state.fleet.count { it.line == l.id })).coerceIn(.4f, if (laid(l.id)) .9f else 3f) }
     private fun restorePath(t: Tram) {
         val l = line(t.line) ?: return
         t.path = trackBetween(l, t.from, t.to) ?: Track(listOf(station(t.from).pos, station(t.to).pos + V2(.1f, 0f)))
@@ -1585,10 +1586,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         return true
     }
 
+    /** Secondes ecoulees depuis le dernier pas : a l'image, les vehicules avancent d'autant. Un pas du jeu l'annule. */
+    var ahead = 0f; set(v) { field = v; net.ahead = v }
     /** Position et sens de la voiture k (0 = motrice). */
     fun car(t: Tram, k: Int): Pair<V2, V2> {
         val p = t.path ?: return station(t.from).pos to V2(1f, 0f)
-        val s = t.s - k * CAR_GAP
+        val s = (if (t.stopped || ahead == 0f) t.s else min(p.length, t.s + t.v * ahead)) - k * CAR_GAP
         if (s >= 0) return p.at(s) to p.dir(s)
         var left = -s
         for (b in t.trail) { if (left < b.length) return b.at(b.length - left) to b.dir(b.length - left); left -= b.length }

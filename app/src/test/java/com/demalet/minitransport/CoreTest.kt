@@ -241,6 +241,22 @@ class CoreTest {
         println("RAMES ${rows.sumOf { it.second[0] }} l'une dans l'autre ${rows.sumOf { it.second[1] }} a quai ensemble ${rows.sumOf { it.second[2] }} voyageurs ${rows.sumOf { it.third.delivered }} jours ${rows.map { it.third.time / Sim.DAY }.average()}")
     }
 
+    /** Sur un ecran a 120 images par seconde, et en vitesse rapide, les vehicules avancent d'autant a chaque image. */
+    @Test fun movesSmoothly() {
+        for (g in Game.entries) for (fast in listOf(1f, 2.2f)) {
+            val s = Sim.of(g, cities(g)[1].id, 41); val b = Bot(s, true, true); var n = 0
+            while (s.state.phase != Phase.OVER && s.state.day < 3) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+            fun all(): Map<Int, Pair<V2, Float>> = s.state.fleet.filter { !it.stopped }.associate { it.id to (s.car(it, 0).first to it.v) } + (s.state.cars + s.state.vapos.map { it.boat }).filter { !it.stopped && it.way.size > 1 }.associate { it.id to (s.net.place(it).first to it.v) }
+            var acc = 0f; var was = all(); var bad = 0; var seen = 0; val d = 1 / 120f * fast
+            repeat(2400) {
+                acc += d; while (acc >= dt) { s.step(dt); acc -= dt }; s.events.clear(); s.ahead = acc
+                if (s.state.phase == Phase.CHOICE) b.act()
+                val now = all(); for ((k, x) in now) was[k]?.let { y -> if (min(x.second, y.second) > 40f && abs(x.second - y.second) < 3f) { seen++; if (abs(x.first.dist(y.first) - x.second * d) > .4f * x.second * d) bad++ } }; was = now
+            }
+            println("FLUIDE $g x$fast : $bad images irregulieres sur $seen"); assertTrue("$g saccade : $bad sur $seen", seen > 500 && bad < seen * .1f)
+        }
+    }
+
     /** Le record : son allure soir apres soir, et la couronne quand il tombe, une seule fois. */
     @Test fun recordFalls() {
         val old = play("paris", 3, true); val r = Rival(old.state)
