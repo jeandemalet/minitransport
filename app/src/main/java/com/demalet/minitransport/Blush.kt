@@ -12,6 +12,8 @@ internal class Blush(private val g: GameView) {
     private var k = 0f; private var readAt = -9f; private var of: Sim? = null
     private var low = emptyList<Spot>(); private var high = emptyList<Spot>()
     private var since = -9f
+    /** La phrase des premieres pauses est a l'ecran. */
+    var talking = false; private set
 
     fun tick(s: Sim) {
         val on = g.speed == 0 && !g.demo && s.state.phase == Phase.PLAY && !s.state.canal
@@ -42,9 +44,10 @@ internal class Blush(private val g: GameView) {
     }
     /** La premiere fois, une phrase le dit, pres du pire endroit. */
     fun word(c: Canvas, s: Sim) {
+        talking = false
         if (k <= 0f || g.demo || g.store.tips and SEEN != 0 || g.drag != null) return
         val top = (low + high).maxByOrNull { it.heat }?.takeIf { it.heat > .35f } ?: return; val a = g.clock - since; if (a > 6f) { g.store.tips = g.store.tips or SEEN; return }
-        val z = g.ease(.5f, .8f, a) * (1f - g.ease(5.6f, 6f, a)); if (z <= 0f) return
+        val z = g.ease(.5f, .8f, a) * (1f - g.ease(5.6f, 6f, a)); if (z <= 0f) return; talking = true
         val p = top.pts[top.pts.size / 2]; val t = g.text; val dp = g.dp; t.textSize = 13.5f * dp; t.textAlign = Paint.Align.CENTER
         val words = listOf("En pause, la carte rougit où ça coince", if (s.state.road) "Ici, les voitures n'avancent plus" else "Ici, les trains partent pleins")
         val w = words.maxOf { t.measureText(it) } / 2 + 14 * dp; val h = 50 * dp

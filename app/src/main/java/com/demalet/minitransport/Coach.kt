@@ -1,0 +1,50 @@
+package com.demalet.minitransport
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import com.demalet.minitransport.core.*
+import kotlin.math.*
+
+/** Le conseil de la pause : le geste le plus utile a cet instant, en une phrase, et l'endroit qui se cercle. Rien quand la ville va bien. */
+internal class Coach(private val g: GameView) {
+    private var k = 0f; private var since = -9f; private var readAt = -9f; private var of: Sim? = null
+    private var tip: Verdict? = null; private var next: Verdict? = null; private var high = false; private var mid = 0f; private var laid = 0
+    private var words = emptyList<String>(); private var wide = 0f
+
+    fun draw(c: Canvas, s: Sim) {
+        if (of !== s) { of = s; k = 0f; tip = null; next = null }
+        val on = g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock
+        if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = s.advice() }
+        // Une phrase laisse sa place avant que la suivante n'arrive.
+        val same = tip?.text == next?.text && tip?.line == next?.line; if (same && next != null) tip = next
+        val go = on && same && tip != null && g.drag == null && g.clock - since > .35f && !g.blush.talking
+        k += ((if (go) 1f else 0f) - k) * min(1f, g.frame * if (go) 9f else 16f)
+        if (k < .02f) { k = 0f; if (!same) { tip = next; tip?.let { lay(s, it) } } else if (go) tip?.let { lay(s, it) }; if (!go) return }
+        if (laid != g.width) tip?.let { lay(s, it) }
+        val v = tip ?: return; val d = g.dp; val z = k.coerceIn(0f, 1f)
+        v.at?.let { p -> val x = g.x(p); val y = g.y(p); for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * d; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * d, g.stroke) } }
+        val h = tall(); val x0 = mid - wide / 2; val y0 = place(h) + (1f - z) * (if (high) -14 else 14) * d; val r = 17 * d; val cx = x0 + 10 * d + r; val cy = y0 + h / 2
+        g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x0, y0, x0 + wide, y0 + h, 12 * d, 12 * d, g.fill)
+        val hue = if (v.line >= 0) LINE_COLORS[v.line] else g.ground
+        g.fill.color = g.alpha(hue, z); c.drawCircle(cx, cy, r, g.fill); Picto.draw(c, sign(v.gift, s.state.canal), cx, cy, 20 * d, g.alpha(if (v.line >= 0) GameView.PAPER else g.ink, z))
+        pen(); g.text.color = g.alpha(g.ground, z); words.forEachIndexed { i, w -> c.drawText(w, cx + r + 11 * d, cy + (5 + (i - (words.size - 1) / 2f) * 18) * d, g.text) }
+        g.text.textAlign = Paint.Align.CENTER
+    }
+    private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
+    private fun place(h: Float) = if (high) (if (!g.upright) 66 else if (g.sim?.state?.canal == true) 150 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
+    private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }
+    private fun cut(t: String, room: Float): List<String> { val out = ArrayList<String>(); var line = ""
+        for (w in t.split(" ")) { val l = if (line.isEmpty()) w else "$line $w"; if (line.isNotEmpty() && g.text.measureText(l) > room && w.length > 1) { out += line; line = w } else line = l }
+        return out + line }
+    /** Coupe la phrase et choisit la place, en bas ou en haut, qui cache le moins de monde. */
+    private fun lay(s: Sim, v: Verdict) {
+        val d = g.dp; pen(); var room = min(g.width - 24 * d, 430 * d) - 66 * d; words = cut(v.text, room)
+        // Meme nombre de lignes, mais de longueurs voisines : pas de mot seul en dessous.
+        if (words.size > 1) while (true) { room -= 4 * d; val t = cut(v.text, room); if (t.size > words.size) break; words = t }
+        wide = words.maxOf { g.text.measureText(it) } + 66 * d
+        val st = s.state; val all = st.stations.map { it.pos } + st.shops.map { it.body } + st.houses.map { it.pos }; val h = tall()
+        fun under(p: Pair<Boolean, Float>): Int { high = p.first; val y = place(h); return all.count { q -> abs(g.x(q) - p.second) < wide / 2 + 14 * d && g.y(q) in y - 24 * d..y + h + 14 * d } }
+        val w = g.width.toFloat(); val spots = listOf(false, true).flatMap { top -> listOf(w / 2, (if (top && !g.upright) 215 else 12) * d + wide / 2, w - 12 * d - wide / 2).map { top to it } }
+        spots.minBy(::under).let { high = it.first; mid = it.second }; laid = g.width
+    }
+}

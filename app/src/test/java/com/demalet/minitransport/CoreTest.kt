@@ -166,6 +166,25 @@ class CoreTest {
         }
     }
 
+    /** Le conseil de la pause : jamais d'erreur, court, sur la carte, et silencieux quand tout va bien. */
+    @Test fun adviceHelps() {
+        for (g in Game.entries) {
+            val said = java.util.concurrent.ConcurrentHashMap<String, Int>(); val mute = java.util.concurrent.atomic.AtomicInteger(); val all = java.util.concurrent.atomic.AtomicInteger()
+            cities(g).flatMap { c -> (1L..2L).map { c.id to it } }.parallelStream().forEach { (c, k) ->
+                val s = Sim.of(g, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0
+                while (s.state.phase != Phase.OVER && s.state.day < 12) {
+                    if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                    s.step(dt); s.events.clear()
+                    if (n % 240 != 0 || s.state.phase != Phase.PLAY) continue
+                    val v = s.advice(); all.incrementAndGet(); if (v == null) { mute.incrementAndGet(); continue }
+                    assertTrue(v.text, v.text.length in 12..100); said.merge(v.text.replace(Regex("[0-9]+"), "#").replace(Regex("un [a-zé-]+ (qu|:)"), "un X $1"), 1, Int::plus)
+                }
+            }
+            println("CONSEIL ${g.name} muet ${mute.get()} sur ${all.get()}"); for ((t, n) in said.entries.sortedByDescending { it.value }) println("CONSEIL ${g.name} $n $t")
+            assertTrue(g.name, said.size >= 4 && mute.get() > 0)
+        }
+    }
+
     /** Le record : son allure soir apres soir, et la couronne quand il tombe, une seule fois. */
     @Test fun recordFalls() {
         val old = play("paris", 3, true); val r = Rival(old.state)

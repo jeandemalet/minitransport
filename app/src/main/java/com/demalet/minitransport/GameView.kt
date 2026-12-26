@@ -305,7 +305,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Dessin et gestes du jeu de l'eau et de l'electricite, puis des villes d'eau. */
     internal val canals = Canals(this)
     internal val habits = Habits(this)
-    private val blush = Blush(this)
+    internal val blush = Blush(this)
+    private val coach = Coach(this)
     internal val atelier = Atelier(this)
     internal val finder = Finder(this)
     internal val beacon = Beacon(this)
@@ -1917,7 +1918,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
 
         drawTitle(c, s)
-        blush.word(c, s)
+        blush.word(c, s); coach.draw(c, s)
         drawNote(c)
         drawAxe(c)
         drawBits(c)
