@@ -1966,15 +1966,27 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.restore()
         }
     }
+    /** Place du nom de la ville : en bas a gauche, sinon la premiere, en remontant, qui ne cache ni maison, ni station, ni le geste montre. */
+    private var titleOf = -9f; private var titleX = 0f; private var titleY = 0f
+    private fun titleSpot(s: Sim, x0: Float, w: Float, z: Float, under: Float) {
+        if (titleOf == entry) return; titleOf = entry
+        val q = s.state; val spots = q.stations.map { it.pos to 22f } + q.houses.map { it.pos to 20f } + q.shops.flatMap { listOf(it.body to 40f, it.pos to 20f) }
+        val all = spots + if (spots.size > 7) emptyList() else spots.flatMap { a -> spots.flatMap { b -> (1..5).map { a.first + (b.first - a.first) * (it / 6f) to 8f } } }
+        val low = height - max(0f, dock) - 30 * dp - under; val top = max(this.top, north + 26 * dp) + z; val far = width - x0 - w
+        var best = 1e9f; var y = low
+        while (y >= top || y == low) { for (x in if (under > 0f || far - x0 < 40 * dp) listOf(x0) else listOf(x0, far)) {
+            val hit = all.sumOf { (p, r) -> val m = r * cam.scale + 6 * dp; if (x(p) in x - m..x + w + m && y(p) in y - z - m..y + under + 10 * dp + m) r.toDouble() else 0.0 }.toFloat() + (low - y) / height * .5f + if (x > x0) .1f else 0f
+            if (hit < best) { best = hit; titleX = x; titleY = y } }; y -= 26 * dp }
+    }
     /** Le nom de la ville monte lettre a lettre, comme sur un quai ; dessous, la regle du defi. */
     private fun drawTitle(c: Canvas, s: Sim) {
         val t = clock - entry - .45f; if (t < 0f || t > stay + .8f) return
         val twist = s.state.twist; val dare = s.feat?.takeIf { s.featOpen && !s.honored && !s.state.feat && !s.featLost }; val rule = twist?.title ?: dare?.let { "${it.title} · ${s.featGoal}" }; val name = s.city.name; val x0 = side.coerceAtLeast(20 * dp)
         text.typeface = heavy; text.textAlign = Paint.Align.LEFT; text.textSize = 52 * dp
         text.measureText(name).let { w -> val room = width - 2 * x0; if (w > room) text.textSize *= room / w }
-        val z = text.textSize; val base = height - max(0f, dock) - (if (rule == null) 30 else 86) * dp
+        val z = text.textSize; titleSpot(s, x0, text.measureText(name), z, if (rule == null) 0f else 56 * dp); val base = titleY
         c.save(); c.clipRect(0f, base - z, width.toFloat(), base + z * .26f)
-        text.color = ink; val each = FloatArray(name.length); text.getTextWidths(name, each); var x = x0
+        text.color = ink; val each = FloatArray(name.length); text.getTextWidths(name, each); var x = titleX
         for (i in name.indices) { val up = spring((t - i * .035f) / .42f).coerceAtLeast(0f); val away = ease(stay, stay + .4f, t - i * .02f)
             if (up > 0f) c.drawText(name, i, i + 1, x, base + z * 1.3f * (1f - up + away), text); x += each[i] }
         c.restore()
