@@ -117,7 +117,7 @@ class Mesh {
     }
     /** foot : hauteur du dessous, pour une arche ou un remblai ; sinon l'epaisseur est constante. */
     /** Ruban le long d'un trace, a section trapezoidale. y : hauteur du dessus en fonction de la distance parcourue. */
-    fun ribbon(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, off: Float = 0f, ends: Boolean = true, foot: ((Float) -> Float)? = null, y: (Float) -> Float) {
+    fun ribbon(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, off: Float = 0f, ends: Boolean = true, foot: ((Float) -> Float)? = null, /** Couleur au fil du ruban. */ hue: ((Float) -> Int)? = null, y: (Float) -> Float) {
         var p = pts.filterIndexed { i, q -> i == 0 || q.dist(pts[i - 1]) > .05f }
         // Sur un sol vallonne, un long segment se coupe en petits pour epouser le relief.
         if (lift != null) { val o = ArrayList<V2>(); for (i in p.indices) { if (i > 0) { val a = p[i - 1]; val k = ceil(a.dist(p[i]) / 14f).toInt(); for (j in 1 until k) o += a + (p[i] - a) * (j / k.toFloat()) }; o += p[i] }; p = o }
@@ -125,6 +125,7 @@ class Mesh {
         val h = w / 2; val chamfer = min(1f, thick * .35f); var s = 0f; var last: IntArray? = null
         for (i in p.indices) {
             if (i > 0) s += p[i].dist(p[i - 1])
+            val col = hue?.invoke(s) ?: col; val side = if (hue == null) side else col
             val a = if (i > 0) (p[i] - p[i - 1]).unit() else (p[1] - p[0]).unit(); val b = if (i < p.size - 1) (p[i + 1] - p[i]).unit() else a
             val m = a.perp() + b.perp(); val t = m.unit(); val k = 1f / max(.4f, t.x * a.perp().x + t.y * a.perp().y); val yy = y(s)
             val low = foot?.invoke(s) ?: (yy - thick)
@@ -138,6 +139,13 @@ class Mesh {
         if (ends) for ((q, z) in listOf(p.first() to y(0f), p.last() to y(s))) disc(q + (if (off == 0f) V2(0f, 0f) else V2(0f, 0f)), h, z, thick, col, side)
     }
     fun disc(q: V2, r: Float, y: Float, thick: Float, col: Int, side: Int = col, n: Int = 20) = extrude((0 until n).map { val a = 2 * PI.toFloat() * it / n; V2(q.x + cos(a) * r, q.y + sin(a) * r) }, y - thick, y, min(1f, thick * .35f), side, col, true)
+    /** Pastille posee sur une surface en pente : chaque point prend sa hauteur. */
+    fun drape(q: V2, r: Float, col: Int, n: Int = 24, y: (V2) -> Float) {
+        // Eclairee comme le ruban qu'elle recouvre : normales vers le ciel.
+        fun put(p: V2) = vertex(p.x, y(p), p.y, 0f, 1f, 0f, col)
+        val o = put(q); val rings = floatArrayOf(.35f, .7f, 1f).map { k -> (0 until n).map { val a = 2 * PI.toFloat() * it / n; put(V2(q.x + cos(a) * r * k, q.y + sin(a) * r * k)) } }
+        for (i in 0 until n) { val j = (i + 1) % n; tri(o, rings[0][i], rings[0][j]); for (k in 1 until rings.size) quad(rings[k - 1][i], rings[k - 1][j], rings[k][j], rings[k][i]) }
+    }
     fun beam(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, w: Float, col: Int) {
         val dx = bx - ax; val dy = by - ay; val dz = bz - az; val l = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
         // Deux axes perpendiculaires a la poutre.

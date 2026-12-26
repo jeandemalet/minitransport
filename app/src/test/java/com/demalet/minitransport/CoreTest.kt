@@ -178,6 +178,10 @@ class CoreTest {
                     if (n % 240 != 0 || s.state.phase != Phase.PLAY) continue
                     val v = s.advice(); all.incrementAndGet(); if (v == null) { mute.incrementAndGet(); continue }
                     assertTrue(v.text, v.text.length in 12..100); said.merge(v.text.replace(Regex("[0-9]+"), "#").replace(Regex("un [a-zé-]+ (qu|:)"), "un X $1"), 1, Int::plus)
+                    // Le conseil doit pouvoir se suivre : le materiel nomme se pose bien la ou il le dit.
+                    if ("attend en réserve" in v.text) { val t = s.twin(); val here = t.state.stations.minByOrNull { p -> v.at?.let { p.pos.dist(it) } ?: 1e9f }; val cell = v.at?.let(Cell::of) ?: 0
+                        assertTrue("$g $c ${v.text}", when (v.gift) { Gift.TRAM -> t.addTram(v.line) != null; Gift.WAGON -> t.state.fleet.any { it.line == v.line && t.room(it) && t.addWagon(it) }; Gift.POLE -> t.addHub(here!!)
+                            Gift.ROND -> t.addRound(cell); Gift.FEU -> t.addLight(cell); Gift.VAPORETTO -> t.lagoon!!.vaposFree() > 0; Gift.AUTOROUTE -> t.highwaysFree() > 0; else -> true }) }
                 }
             }
             println("CONSEIL ${g.name} muet ${mute.get()} sur ${all.get()}"); for ((t, n) in said.entries.sortedByDescending { it.value }) println("CONSEIL ${g.name} $n $t")

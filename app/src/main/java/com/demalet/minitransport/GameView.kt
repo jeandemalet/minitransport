@@ -2447,6 +2447,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             return
         }
         if (atelier.down(s, px, py)) { axe = -1; return }
+        if (coach.down(px, py)) { axe = -1; velX = 0f; velY = 0f; s.events += Event.Tap(3); buzz(HapticFeedbackConstants.CLOCK_TICK); drag = Drag.Hud; return }
         if (beacon.down(s, px, py)) { axe = -1; velX = 0f; velY = 0f; drag = Drag.Hud; return }
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let(s::close); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }

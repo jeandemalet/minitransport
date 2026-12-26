@@ -606,10 +606,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k)
             if (z > 0f) fix("way$k", listOf((z * 40).toInt(), t.pts, tier, v), LINE_COLORS[2], .6f, make = highway(s, t, z, tier))
             // La rue prend peu a peu la couleur de l'autoroute.
-            if (z > 0f) for (e in 0..1) if (slopes(if (e == 0) t.pts.first() else t.pts.last()) < .05f) for (i in 0..5)
-                fix("melt$k-$e-$i", listOf((z * 40).toInt(), t.pts, tier, v, (n * 20).toInt()), g.mix(asphalt, LINE_COLORS[2], (i + .5f) / 6f), .75f) {
-                    val l = t.length; val o = GameView.SEAM - .5f + i * MELT / 6f; val p = (0..2).map { t.at((o + it * 2.8f).let { m -> if (e == 0) m else l - m }) }.let { if (e == 0) it else it.reversed() }; val m0 = if (e == 0) o else l - o - 5.6f
-                    ribbon(p, 25f + i * .5f, 4f, Kit.tone(1f), Kit.tone(.8f), ends = false) { 2.1f + rise(m0 + it, l, tier) * z + .2f + i * .05f } }
+            if (z > 0f) for (e in 0..1) { val a = t.pts.first(); val b = t.pts.last(); val o = if (e == 0) a else b; val hung = slopes(o) >= .05f
+                fix("melt$k-$e", listOf((z * 40).toInt(), t.pts, tier, v, (n * 20).toInt()), rough = .8f) {
+                    val l = t.length; val m0 = if (hung) 9f else GameView.SEAM - .5f; val m1 = (if (hung) 3f else GameView.SEAM) + MELT + 2.4f; val gold = LINE_COLORS[2]; val brim = g.mix(gold, 0xFF000000.toInt(), .2f)
+                    fun strip(from: Float, w: Float, drop: Float, c0: Int, c1: Int) = ribbon((0..14).map { i -> lerp(from, m1, i / 14f).let { t.at(if (e == 0) it else l - it) } }, w, 4f, c1, ends = false,
+                        hue = { Kit.own(g.mix(c0, c1, smooth((from + it - m0 - if (hung) 5f else 0f) / (m1 - m0 - 3f - if (hung) 5f else 0f)))) }) { deckAt(if (e == 0) from + it else l - from - it, l, tier, z, a, b) - drop }
+                    strip(if (hung) 14f else m0, 29f, .03f, edge, brim); strip(m0, 24f, -.47f, asphalt, gold) }
+                // Sur une rue en pente, la chaussee s'arrondit sous le depart.
+                if (hung) fix("knot$k-$e", v, asphalt, .9f, cast = false) { drape(o, 11.6f, Kit.tone(1f)) { 1.93f + slopes(it) } } }
         }
         for (e in g.lost) { val z = e.left(g.clock); if (z > .02f) fix("lost${e.key}", listOf((z * 40).toInt(), e.t.pts, e.tier, v), LINE_COLORS[2], .6f, make = highway(s, e.t, z, e.tier)) }
         for (c in q.rounds) Cell.pos(c).let { stage.put("island", it.x, it.y, .4f + slopes(it), 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), 0xFF7FA06B.toInt(), make = Kit.island) }
@@ -725,15 +729,15 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun slopes(p: V2) = hills?.y(p) ?: 0f
     /** Une bretelle posee sur une rue en pente part de sa hauteur. */
     private fun sill(a: V2, b: V2, m: Float, l: Float) = slopes(a).let { if (it > 0f) it * (1f - smooth(m / g.slant(l))) else 0f } + slopes(b).let { if (it > 0f) it * (1f - smooth((l - m) / g.slant(l))) else 0f }
+    /** Dessus d'une autoroute a la distance x de son depart. */
+    private fun deckAt(x: Float, l: Float, tier: Int, z: Float, a: V2, b: V2) = 2.1f + rise(x, l, tier) * z + sill(a, b, x, l)
     private fun highway(s: Sim, t: Track, z: Float, tier: Int): Mesh.() -> Unit = {
         val l = t.length; val a = t.pts.first(); val b = t.pts.last(); val from = if (slopes(a) < .05f) GameView.SEAM else 3f; val to = l - if (slopes(b) < .05f) GameView.SEAM else 3f
-        fun y(x: Float) = 2.1f + rise(x, l, tier) * z + sill(a, b, x, l)
+        fun y(x: Float) = deckAt(x, l, tier, z, a, b)
         fun part(u: Float, v: Float) = max(4, ((v - u) / 6f).toInt()).let { n -> (0..n).map { t.at(lerp(u, v, it / n.toFloat())) } }
-        // Les bouts poses au sol sont faits a part, de la couleur de la rue a celle de l'autoroute.
-        val f0 = from + if (slopes(a) < .05f) MELT - .6f else 0f; val f1 = to - if (slopes(b) < .05f) MELT - .6f else 0f
+        // Les bouts sont faits a part, de la couleur de la rue a celle de l'autoroute.
+        val f0 = from + MELT - .6f; val f1 = to - MELT + .6f
         val p = part(f0, f1); ribbon(p, 29f, 4f, Kit.tone(.8f), ends = false) { y(f0 + it) }; ribbon(p, 24f, 1f, Kit.tone(1f), ends = false) { y(f0 + it) + .5f }
-        // Sur une rue en pente, pas de fondu : un plateau rond, ou plusieurs autoroutes se rejoignent proprement.
-        for ((e, m) in listOf(a to 0f, b to l)) if (slopes(e) >= .05f) { disc(e, 14.5f, y(m) + .05f, 4f, Kit.tone(.8f)); disc(e, 12f, y(m) + .55f, 1f, Kit.tone(1f)) }
         val r0 = if (slopes(a) < .05f) from + 8f else 17f; val r1 = if (slopes(b) < .05f) to - 8f else l - 17f
         val rail = part(r0, r1); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(r0 + m) + .6f + 2.6f * min(1f, min(m, r1 - r0 - m) / 26f) }
         var x = max(from + 9f, r0); while (x < min(to, r1 + 8f) - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }

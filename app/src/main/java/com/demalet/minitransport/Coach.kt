@@ -5,24 +5,25 @@ import android.graphics.Paint
 import com.demalet.minitransport.core.*
 import kotlin.math.*
 
-/** Le conseil de la pause : le geste le plus utile a cet instant, en une phrase, et l'endroit qui se cercle. Rien quand la ville va bien. */
+/** Le conseil de la pause : le geste le plus utile a cet instant, en une phrase, et l'endroit qui se cercle. Rien quand la ville va bien.
+ * Toucher la carte la range jusqu'au conseil suivant et amene la vue sur l'endroit. */
 internal class Coach(private val g: GameView) {
-    private var k = 0f; private var since = -9f; private var readAt = -9f; private var of: Sim? = null
+    private var k = 0f; private var ring = 0f; private var seen: String? = null; private var since = -9f; private var readAt = -9f; private var of: Sim? = null
     private var tip: Verdict? = null; private var next: Verdict? = null; private var high = false; private var mid = 0f; private var laid = 0
     private var words = emptyList<String>(); private var wide = 0f
 
     fun draw(c: Canvas, s: Sim) {
-        if (of !== s) { of = s; k = 0f; tip = null; next = null }
-        val on = g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock
+        if (of !== s) { of = s; k = 0f; ring = 0f; seen = null; tip = null; next = null }
+        val on = g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock; if (g.speed > 0) seen = null
         if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = s.advice() }
         // Une phrase laisse sa place avant que la suivante n'arrive.
         val same = tip?.text == next?.text && tip?.line == next?.line; if (same && next != null) tip = next
-        val go = on && same && tip != null && g.drag == null && g.clock - since > .35f && !g.blush.talking
+        val near = on && same && tip != null && g.clock - since > .35f && !g.blush.talking; val go = near && g.drag == null && tip?.text != seen
+        ring += ((if (near) 1f else 0f) - ring) * min(1f, g.frame * 9f); if (ring > .02f) tip?.at?.let { halo(c, it, ring) }
         k += ((if (go) 1f else 0f) - k) * min(1f, g.frame * if (go) 9f else 16f)
-        if (k < .02f) { k = 0f; if (!same) { tip = next; tip?.let { lay(s, it) } } else if (go) tip?.let { lay(s, it) }; if (!go) return }
+        if (k < .02f) { k = 0f; if (!same) { tip = next; ring = 0f; tip?.let { lay(s, it) } } else if (go) tip?.let { lay(s, it) }; if (!go) return }
         if (laid != g.width) tip?.let { lay(s, it) }
         val v = tip ?: return; val d = g.dp; val z = k.coerceIn(0f, 1f)
-        v.at?.let { p -> val x = g.x(p); val y = g.y(p); for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * d; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * d, g.stroke) } }
         val h = tall(); val x0 = mid - wide / 2; val y0 = place(h) + (1f - z) * (if (high) -14 else 14) * d; val r = 17 * d; val cx = x0 + 10 * d + r; val cy = y0 + h / 2
         g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x0, y0, x0 + wide, y0 + h, 12 * d, 12 * d, g.fill)
         val hue = if (v.line >= 0) LINE_COLORS[v.line] else g.ground
@@ -30,6 +31,11 @@ internal class Coach(private val g: GameView) {
         pen(); g.text.color = g.alpha(g.ground, z); words.forEachIndexed { i, w -> c.drawText(w, cx + r + 11 * d, cy + (5 + (i - (words.size - 1) / 2f) * 18) * d, g.text) }
         g.text.textAlign = Paint.Align.CENTER
     }
+    private fun halo(c: Canvas, p: V2, z: Float) { val x = g.x(p); val y = g.y(p)
+        for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * g.dp; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * g.dp, g.stroke) } }
+    fun down(x: Float, y: Float): Boolean { val v = tip ?: return false; if (k < .5f || g.speed != 0) return false
+        val y0 = place(tall()); if (abs(x - mid) > wide / 2 + 4 * g.dp || y !in y0 - 4 * g.dp..y0 + tall() + 4 * g.dp) return false
+        seen = v.text; v.at?.let(g.beacon::go); return true }
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
     private fun place(h: Float) = if (high) (if (!g.upright) 66 else if (g.sim?.state?.canal == true) 150 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
     private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }

@@ -19,6 +19,8 @@ fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || stat
 
 // ------------------------------------------------------------ rails
 
+/** Une ligne qui prend les rames et les wagons de la reserve. */
+private fun takes(l: Line) = l.mode == Mode.TRAM || l.mode == Mode.METRO
 private fun Sim.cars(l: Line) = state.fleet.filter { it.line == l.id }.sumOf { it.cars }
 private fun Sim.bare() = "Cette ligne n'a pas de train : " + if (tramsFree() > 0) "tires-y une locomotive" else "prends-en un à une autre ligne"
 /** Stations que l'on peut rejoindre d'ici, elle comprise. */
@@ -35,11 +37,12 @@ private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     fun say(g: Gift, now: String, past: String, line: Int = -1) = Verdict(g, if (live) now else past, line, s.pos)
     val here = state.network.filter { s.id in it.stops }; val rails = here.filter { laid(it.id) }
     if (rails.isEmpty()) return say(Gift.LIGNE, "Aucune ligne ne passe par cette station", "Aucune ligne ne passait par cette station")
-    here.firstOrNull { l -> state.fleet.none { it.line == l.id } }?.let { return say(Gift.TRAM, bare(), "Cette ligne n'avait pas de train", it.id) }
+    here.firstOrNull { l -> takes(l) && state.fleet.none { it.line == l.id } }?.let { return say(Gift.TRAM, bare(), "Cette ligne n'avait pas de train", it.id) }
     // Une ligne trop longue pour ses trains : on y attend trop.
-    val worst = rails.maxByOrNull { it.stops.size / cars(it).coerceAtLeast(1).toFloat() }!!; val busy = if (live) worst.id else -1
-    if (tramsFree() > 0) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), busy)
-    if (wagonsFree() > 0) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), busy)
+    fun long(l: Line) = l.stops.size / cars(l).coerceAtLeast(1).toFloat()
+    val worst = rails.maxByOrNull(::long)!!; val pull = rails.filter(::takes).maxByOrNull(::long); val hook = rails.filter { l -> takes(l) && state.fleet.any { it.line == l.id && room(it) } }.maxByOrNull(::long)
+    if (tramsFree() > 0 && (!live || pull != null)) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), if (live) pull!!.id else -1)
+    if (wagonsFree() > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
     if (!live && lineFree() != null) return say(Gift.LIGNE, "", "Une ligne restait à tracer")
     if (hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, elle double les places", "Une grande gare restait en réserve : elle double les places d'une station")
     if (metroFree() != null) return say(Gift.METRO, "Un métro attend d'être tracé : fais-le passer ici", "Un métro restait à tracer")
@@ -58,14 +61,14 @@ private fun Sim.relieve(): Verdict? {
     val st = state.stations; fun full(s: Station) = s.waiting.size / room(s).toFloat()
     st.filter { it.overload > 0f || full(it) > .8f }.maxByOrNull { it.overload * 9f + full(it) }?.let { return crowded(it, true) }
     val rails = state.network.filter { laid(it.id) && it.stops.size > 1 }
-    rails.firstOrNull { l -> state.fleet.none { it.line == l.id } }?.let { return Verdict(Gift.TRAM, bare(), it.id, station(it.stops[0]).pos) }
+    rails.firstOrNull { l -> takes(l) && state.fleet.none { it.line == l.id } }?.let { return Verdict(Gift.TRAM, bare(), it.id, station(it.stops[0]).pos) }
     st.firstOrNull { s -> state.time - s.born > 6f && state.network.none { s.id in it.stops } }?.let { return Verdict(Gift.LIGNE, "Aucune ligne ne passe par cette station", -1, it.pos) }
     // Le meme but manque a plusieurs : une ligne isolee des autres.
     st.map { it to stranded(it) }.filter { it.second.size >= 3 }.maxByOrNull { it.second.size }?.let { (s, lost) -> val k = lost.groupingBy { it }.eachCount().maxBy { it.value }
         return Verdict(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} un ${k.key.label} qu'aucune ligne n'atteint", -1, s.pos) }
     // Le materiel dort : la ligne qui en a le plus besoin.
     fun need(l: Line) = (l.stops.sumOf { station(it).waiting.size } + l.stops.size) / cars(l).coerceAtLeast(1).toFloat()
-    val worst = rails.filter { it.id < AIR }.maxByOrNull(::need)
+    val worst = rails.filter(::takes).maxByOrNull(::need)
     if (worst != null) { val p = station(worst.stops.maxBy { station(it).waiting.size }).pos
         if (tramsFree() > 0) return Verdict(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", worst.id, p)
         if (wagonsFree() > 0 && state.fleet.any { it.line == worst.id && room(it) }) return Verdict(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", worst.id, p) }
@@ -107,8 +110,8 @@ private fun Sim.unblock(): Verdict? {
     val (e, heat) = strain.streets().maxByOrNull { it.value }?.toPair() ?: return null; if (heat < .45f) return null
     val (a, b) = Cell.ends(e); val mid = (Cell.pos(a) + Cell.pos(b)) * .5f
     if (highwaysFree() > 0) return Verdict(Gift.AUTOROUTE, "Une autoroute attend en réserve : elle passerait au-dessus de ce bouchon", -1, mid)
-    val node = listOf(a, b).firstOrNull { net.around(it).size > 2 && it !in state.rounds && it !in state.lights } ?: return null
-    if (roundsFree() > 0) return Verdict(Gift.ROND, "Un rond-point attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
+    val node = listOf(a, b).firstOrNull { net.meets(it) && it !in state.rounds && it !in state.lights } ?: return null
+    if (roundsFree() > 0 && roomy(node)) return Verdict(Gift.ROND, "Un rond-point attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
     if (lightsFree() > 0) return Verdict(Gift.FEU, "Un feu attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
     return null
 }

@@ -18,6 +18,7 @@ internal class Beacon(private val g: GameView) {
 
     fun reset() { marks.clear(); goal = null; push = 0f }
     fun halt() { goal = null }
+    fun go(p: V2) { goal = p; since = g.clock }
     /** Place du repere de ce lieu, s'il est affiche. */
     fun spot(id: Int) = marks[id]?.takeIf { it.on && it.k > .5f }?.let { it.x to it.y }
 

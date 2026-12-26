@@ -68,9 +68,9 @@ internal class Queues(private val g: GameView) {
         for (o in s.state.stations) if (o !== x && o.pos.dist(x.pos) < 190f) { weigh(o.pos, 60f); for (q in RIM) weigh(o.pos + q * 24f, 22f)
             val z = sides[o.id] ?: continue; for (i in 0..7) weigh(o.pos + world(seat(z.now, i, 8, if (o.hub) 42f else 31f)), 5f) }
         if (x.port) s.quay(x)?.let { q -> for (i in 2..5) weigh(x.pos + (q - x.pos) * (i / 5f), 6f) }
-        // Hors de l'ecran, carte entiere : non plus.
+        // Hors de l'ecran ou sous les boutons, carte entiere : non plus.
         if (g.zoom < 1.03f && g.width > 0 && !g.demo) for (k in 0..3) for (i in intArrayOf(0, 3, 4)) { val p = x.pos + world(seat(k, i, 8, far)); val a = g.x(p); val b = g.y(p); val m = 9f * g.cam.scale
-            if (a < m || a > g.width - m || b < g.top + m || b > g.height - g.dock - m) cost[k] += 25f }
+            if (a < m || a > g.width - m || b < g.top + m || b > g.height - g.dock - m || !g.upright && b < 64 * g.dp + m && (a < 190 * g.dp + m || a > g.button(0) - 23 * g.dp - m)) cost[k] += 25f }
         return (0..3).minByOrNull { cost[it] }!!
     }
     private companion object { const val RIGHT = 0; const val BELOW = 1; const val LEFT = 2; const val ABOVE = 3; const val GAP = 19.5f; val RIM = listOf(V2(1f, 0f), V2(-1f, 0f), V2(0f, 1f), V2(0f, -1f)) }
