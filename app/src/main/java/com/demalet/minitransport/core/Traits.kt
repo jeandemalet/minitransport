@@ -22,10 +22,10 @@ enum class Trait(val title: String, val boon: String) {
     POINTE("Heure de pointe", "Matin et soir, une couleur demande bien plus ; l'icône l'annonce"),
 }
 /** Villes ou l'on roule a gauche. */
-val KEEP_LEFT = setOf("londres", "jaipur", "bangkok", "osaka", "tokyo", "hongkong")
+val KEEP_LEFT = setOf("londres", "jaipur", "bangkok", "osaka", "tokyo", "hongkong", "sydney")
 val TRAITS = mapOf("bordeaux" to Trait.VELO, "londres" to Trait.LEVIS, "lyon" to Trait.PENTE, "geneve" to Trait.NEIGE, "budapest" to Trait.FETE, "montreal" to Trait.NEIGE,
     "berlin" to Trait.VELO, "newyork" to Trait.TAXI, "lasvegas" to Trait.FETE, "lecaire" to Trait.CARAVANE, "jaipur" to Trait.VACHE, "bangkok" to Trait.MOUSSON,
-    "sanfrancisco" to Trait.PENTE, "osaka" to Trait.POINTE, "petersbourg" to Trait.LEVIS, "istanbul" to Trait.CHAT, "tokyo" to Trait.POINTE, "hongkong" to Trait.TAXI)
+    "rome" to Trait.CHAT, "sydney" to Trait.POINTE, "rio" to Trait.FETE, "sanfrancisco" to Trait.PENTE, "osaka" to Trait.POINTE, "petersbourg" to Trait.LEVIS, "istanbul" to Trait.CHAT, "tokyo" to Trait.POINTE, "hongkong" to Trait.TAXI)
 
 /** Couleur d'un garage de taxis : aucune, donc toutes. */
 const val CAB = 90

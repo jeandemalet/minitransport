@@ -461,7 +461,7 @@ class CoreTest {
     @Test fun dailies() {
         val from = java.time.LocalDate.of(2026, 12, 25); val year = List(400) { Daily(from.plusDays(it.toLong())) }
         assertEquals(Twist.entries.toSet(), year.map { it.twist }.toSet()); assertTrue(year.all { it.twist.game == it.game && Daily.of(it.id).date == it.date })
-        assertTrue(year.zipWithNext().all { (a, b) -> a.game != b.game }); assertTrue(year.chunked(3).map { it[0].city }.toSet().size == 19)
+        assertTrue(year.zipWithNext().all { (a, b) -> a.game != b.game }); assertTrue(year.chunked(3).map { it[0].city }.toSet().size == CITIES.size)
         for (d in year.take(40)) { val a = d.start().state; val b = d.start().state; assertEquals(Json.encodeToString(a), Json.encodeToString(b)); assertEquals(d.id, a.daily) }
         val weeks = Daily.weeks(from); assertEquals(35, weeks.size); assertTrue(from in weeks.takeLast(7) && weeks[0].dayOfWeek == java.time.DayOfWeek.MONDAY)
         val problems = ArrayList<String>()

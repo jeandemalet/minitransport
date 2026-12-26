@@ -46,7 +46,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Villes d'eau
 
-- Dix-neuf villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. Les passants attendent devant leur palais ; les bateaux partent du lieu de leur couleur, font leur tournée et ramènent tout le monde. Un point par passant déposé. Une maison qui déborde trop longtemps fait perdre (`Sim.gather`).
+- Vingt-deux villes bâties sur l'eau (`PORTS`, `core/Harbor.kt`), de Venise à Suzhou. Les passants attendent devant leur palais ; les bateaux partent du lieu de leur couleur, font leur tournée et ramènent tout le monde. Un point par passant déposé. Une maison qui déborde trop longtemps fait perdre (`Sim.gather`).
 - Un canal dessert toutes les portes qu'il longe (`Lagoon.gates`) : on creuse une rue d'eau, pas une entrée par maison.
 - Le courant (`core/Currents.kt`) : un canal ouvert aux deux bouts sur l'eau se met à courir dans le sens du tracé ; on y va plus vite dans son sens, lentement contre lui. Un toucher l'inverse. Une impasse dort.
 - L'eau de la ville (`WATERS`), dès le deuxième jour : marée (les impasses s'envasent), fleuve, vent qui tourne chaque soir, gel la nuit, nénuphars. L'eau qui court n'est jamais prise.
@@ -56,7 +56,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 
 ## Parties
 
-- Dix-neuf villes et dix-neuf villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
+- Vingt-deux villes et vingt-deux villes d'eau réelles (`Maps.kt`), eaux simplifiées en pans à 45 degrés d'après l'image satellite ; seules les stations et les collines sont tirées au sort. L'accueil est un plan : villes de gauche à droite, jeux de haut en bas (glisser). Le total transporté ouvre les villes, puis les routes et les villes d'eau.
 - Trois étoiles par ville et par jeu (`goals`).
 - Monument de chaque ville (`stage/Landmarks`) : modèle posé au fond de la maquette 3D. Le plan, lui, n'en montre aucun : seuls le réseau, l'eau et le relief y figurent.
 - Mode expert, ville par ville, dès la deuxième étoile : ce qui est tracé ne se retire plus, record à part (`Store.hard`).

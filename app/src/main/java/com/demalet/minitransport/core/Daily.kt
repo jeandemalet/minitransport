@@ -25,13 +25,14 @@ class Daily(val date: LocalDate) {
     /** aaaammjj, pour les sauvegardes. */
     val id = date.year * 10000 + date.monthValue * 100 + date.dayOfMonth
     val game = Game.entries[n.mod(3)]
-    // Sept est premier avec dix-neuf : toutes les villes passent avant qu'une revienne.
-    val city = cities(game).let { it[(n * 7).mod(it.size)].id }
+    // Sept est premier avec vingt-deux : toutes les villes passent avant qu'une revienne. Les defis d'avant la 10.0 gardent leur ville.
+    val city = (if (n < TEN) cities(game).filter { it.id !in FRESH } else cities(game)).let { it[(n * 7).mod(it.size)].id }
     val twist = Twist.entries.filter { it.game == game }.let { it[(n / 3).mod(it.size)] }
     private val seed = (n * 982_451_653L + 57_885_161L).mod(1_000_000_007L)
     fun start() = Sim.of(game, city, seed, daily = id, twist = twist)
 
     companion object {
+        private val TEN = LocalDate.of(2026, 12, 28).toEpochDay().toInt()
         fun of(id: Int) = Daily(LocalDate.of(id / 10000, id / 100 % 100, id % 100))
         /** Cinq semaines, du lundi au dimanche, la derniere etant celle de ce jour. */
         fun weeks(today: LocalDate): List<LocalDate> = today.with(DayOfWeek.MONDAY).minusWeeks(4).let { m -> List(35) { m.plusDays(it.toLong()) } }

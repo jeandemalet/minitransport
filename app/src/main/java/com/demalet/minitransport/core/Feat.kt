@@ -38,11 +38,12 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
         const val GRACE = 5f
         // Le Ring de Berlin, la Circle line, la boucle d'Osaka et la Yamanote tournent vraiment en rond.
         private val RAILS = mapOf("paris" to TRIO, "bordeaux" to LEGER, "lyon" to TERRE, "londres" to RONDE, "geneve" to SEREIN, "budapest" to TRIO, "montreal" to LEGER, "berlin" to RONDE, "lasvegas" to SEREIN,
-            "newyork" to TERRE, "jaipur" to RONDE, "lecaire" to TRIO, "bangkok" to LEGER, "sanfrancisco" to TERRE, "osaka" to RONDE, "petersbourg" to SEREIN, "istanbul" to TRIO, "tokyo" to RONDE, "hongkong" to LEGER)
+            "newyork" to TERRE, "jaipur" to RONDE, "lecaire" to TRIO, "bangkok" to LEGER, "sanfrancisco" to TERRE, "osaka" to RONDE, "petersbourg" to SEREIN, "istanbul" to TRIO, "tokyo" to RONDE, "hongkong" to LEGER, "rome" to RONDE, "sydney" to SEREIN, "rio" to TRIO)
         fun of(game: Game, city: String): Feat {
             if (game == Game.RAIL) RAILS[city]?.let { return it }
             val mine = entries.filter { it.game == game }
-            return mine[cities(game).indexOfFirst { it.id == city }.coerceAtLeast(0) % mine.size]
+            if (city in FRESH) return mine[city.sumOf { it.code } % mine.size]
+            return mine[cities(game).filter { it.id !in FRESH }.indexOfFirst { it.id == city }.coerceAtLeast(0) % mine.size]
         }
         fun goal(game: Game, city: String) = (goals(game, city)[1] * of(game, city).reach / 10).toInt() * 10
     }

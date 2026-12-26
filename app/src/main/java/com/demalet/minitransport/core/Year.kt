@@ -6,6 +6,9 @@ data class Season(val snow: Float, val gold: Float, val bloom: Float) {
     companion object { val NONE = Season(0f, 0f, 0f) }
 }
 
+/** Villes de l'autre hemisphere : les saisons y sont a l'envers. */
+val AUSTRAL = setOf("sydney")
+
 /** L'annee avance avec la partie : une saison tous les deux jours et demi de jeu, a partir de celle du calendrier. */
 object Year {
     private const val SPAN = 2.5f * Sim.DAY

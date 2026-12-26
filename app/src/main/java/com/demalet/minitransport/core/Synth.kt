@@ -155,10 +155,10 @@ class Conductor(private val synth: Synth) {
         ORIENT(intArrayOf(0, 2, 5, 7, 9), intArrayOf(0, 5, 7, 2)),
         SUD(intArrayOf(0, 2, 4, 7, 9), intArrayOf(9, 2, 5, 0));
         companion object {
-            private val nord = setOf("berlin", "newyork", "lasvegas", "sanfrancisco", "petersbourg", "budapest", "montreal", "stockholm", "hambourg", "copenhague")
+            private val nord = setOf("berlin", "newyork", "lasvegas", "sanfrancisco", "petersbourg", "budapest", "montreal", "stockholm", "hambourg", "copenhague", "rotterdam")
             private val sable = setOf("lecaire", "istanbul", "jaipur", "srinagar", "alappuzha")
             private val orient = setOf("tokyo", "osaka", "hongkong", "suzhou", "bangkok", "cantho")
-            private val sud = setOf("recife", "tigre", "lauderdale", "sete", "venise", "chioggia")
+            private val sud = setOf("recife", "tigre", "lauderdale", "sete", "venise", "chioggia", "rome", "rio", "aveiro", "xochimilco")
             internal val named = nord + sable + orient + sud
             fun of(city: String) = when (city.removePrefix("v_")) { in nord -> NORD; in sable -> SABLE; in orient -> ORIENT; in sud -> SUD; else -> CLAIR }
         }

@@ -21,10 +21,10 @@ enum class Clime(val soil: Int, val leaf: Int, val dark: Int, val trees: IntArra
         fun of(city: String) = when (city.removePrefix("v_")) {
             "bordeaux", "lyon", "strasbourg" -> VIGNES
             "montreal", "petersbourg", "stockholm", "geneve", "srinagar", "annecy" -> NORD
-            "venise", "sete", "chioggia", "istanbul", "sanfrancisco" -> SUD
+            "venise", "sete", "chioggia", "istanbul", "sanfrancisco", "rome", "sydney", "aveiro" -> SUD
             "lecaire", "lasvegas", "jaipur" -> DESERT
             "osaka", "tokyo", "suzhou" -> JAPON
-            "hongkong", "recife", "lauderdale", "bangkok", "cantho", "alappuzha", "tigre" -> TROPIQUE
+            "hongkong", "recife", "lauderdale", "bangkok", "cantho", "alappuzha", "tigre", "rio", "xochimilco" -> TROPIQUE
             else -> TEMPERE
         }
     }
@@ -36,18 +36,19 @@ class Skyline(val peak: Float, val roll: Float = 1f, val shape: Shape = Shape.CH
     companion object {
         fun of(city: String) = when (city.removePrefix("v_")) {
             // Polders, deltas et lagunes : le ciel descend jusqu'aux champs.
-            "amsterdam", "giethoorn", "bruges", "venise", "chioggia", "cantho", "alappuzha", "tigre", "lauderdale" -> Skyline(.05f, .4f)
+            "amsterdam", "giethoorn", "bruges", "venise", "chioggia", "cantho", "alappuzha", "tigre", "lauderdale", "rotterdam", "aveiro" -> Skyline(.05f, .4f)
             "berlin", "petersbourg", "copenhague", "hambourg", "bangkok", "bordeaux", "suzhou", "recife" -> Skyline(.12f, .6f)
-            "londres", "paris", "newyork", "stockholm" -> Skyline(.22f, .9f)
-            "montreal", "budapest", "sete", "istanbul" -> Skyline(.42f)
+            "londres", "paris", "newyork", "stockholm", "sydney" -> Skyline(.22f, .9f)
+            "montreal", "budapest", "sete", "istanbul", "rome" -> Skyline(.42f)
             "lyon" -> Skyline(.62f, 1.1f)
             "strasbourg", "sanfrancisco" -> Skyline(.45f, 1.15f)
-            "hongkong" -> Skyline(.48f, 1.15f)
+            "hongkong", "rio" -> Skyline(.48f, 1.15f)
             "geneve", "annecy", "srinagar" -> Skyline(1.25f, 1.1f)
             "lasvegas" -> Skyline(.62f, .8f, Shape.MESAS)
             "jaipur" -> Skyline(.45f, .9f)
             "lecaire" -> Skyline(1f, .6f, Shape.DUNES)
             "tokyo" -> Skyline(.24f, .8f, Shape.VOLCAN)
+            "xochimilco" -> Skyline(.3f, .5f, Shape.VOLCAN)
             "osaka" -> Skyline(.6f)
             else -> Skyline(1f)
         }

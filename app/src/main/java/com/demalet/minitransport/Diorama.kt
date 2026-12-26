@@ -614,7 +614,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             // Un conge a son propre talus, et son garde-corps suit l'arc.
             for (o in round) { o.shape(5.5f, 8)?.let { fan(it, 4f, Kit.STONE, Kit.own(0xB7AFA2), ::foot, ::top) }
                 if (o.r > 5.4f) o.shape(4.9f, 8)?.drop(1)?.let { a -> rail(listOf(a.first() + o.d1 * 3f) + a + (a.last() + o.d2 * 3f)) { 0 } } }
-            for (c in s.net.nodes) { val o = Cell.pos(c); if (s.net.around(c).size == 2) continue; val y = up.deck(o); if (y > .05f && level(s, up, o)) lathe(o.x, o.y, listOf(17f to min(-9f, up.foot(o, y)), 17f to y + .9f, 0f to y + .9f), 18) { Kit.STONE } }
+            for (c in s.net.nodes) { val o = Cell.pos(c); if (s.net.around(c).size == 2) continue; val y = up.deck(o); if (y > .05f) { if (level(s, up, o)) lathe(o.x, o.y, listOf(17f to min(-9f, up.foot(o, y)), 17f to y + .9f, 0f to y + .9f), 18) { Kit.STONE }
+                // En pente, le massif epouse les rues : aucun vide dans le coin exterieur du carrefour.
+                else drape(o, 17f, Kit.STONE, 24, Kit.own(0xB7AFA2), ::foot, ::top) } }
         }
         val gates = mouths(s)
         if (gates.isNotEmpty()) fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }

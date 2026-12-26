@@ -13,10 +13,10 @@ enum class Water(val title: String, val boon: String) {
 }
 val WATERS = mapOf(
     "v_venise" to Water.MAREE, "v_hambourg" to Water.MAREE, "v_recife" to Water.MAREE, "v_lauderdale" to Water.MAREE, "v_chioggia" to Water.MAREE,
-    "v_bangkok" to Water.FLEUVE, "v_strasbourg" to Water.FLEUVE, "v_cantho" to Water.FLEUVE, "v_tigre" to Water.FLEUVE,
-    "v_copenhague" to Water.VENT, "v_sete" to Water.VENT, "v_annecy" to Water.VENT,
+    "v_bangkok" to Water.FLEUVE, "v_strasbourg" to Water.FLEUVE, "v_cantho" to Water.FLEUVE, "v_tigre" to Water.FLEUVE, "v_rotterdam" to Water.FLEUVE,
+    "v_copenhague" to Water.VENT, "v_sete" to Water.VENT, "v_annecy" to Water.VENT, "v_aveiro" to Water.VENT,
     "v_amsterdam" to Water.GEL, "v_stockholm" to Water.GEL, "v_bruges" to Water.GEL,
-    "v_suzhou" to Water.LOTUS, "v_giethoorn" to Water.LOTUS, "v_srinagar" to Water.LOTUS, "v_alappuzha" to Water.LOTUS)
+    "v_suzhou" to Water.LOTUS, "v_giethoorn" to Water.LOTUS, "v_srinagar" to Water.LOTUS, "v_alappuzha" to Water.LOTUS, "v_xochimilco" to Water.LOTUS)
 
 /** Allure de l'eau d'un carreau a son voisin, selon le sens. */
 interface Pull { fun ready(); fun at(a: Int, b: Int): Float }

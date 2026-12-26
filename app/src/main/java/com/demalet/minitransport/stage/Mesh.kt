@@ -164,12 +164,15 @@ class Mesh {
         for ((i, q) in arc.withIndex()) { val e = (arc[min(i + 1, arc.lastIndex)] - arc[max(0, i - 1)]).unit().perp().let { if (it.x * (mid.x - c.x) + it.y * (mid.y - c.y) < 0) it * -1f else it }; val h = y(q)
             val a = vertex(q.x, foot?.invoke(q, h) ?: (h - thick), q.y, e.x, 0f, e.y, side); val b = vertex(q.x, h, q.y, e.x, 0f, e.y, side); if (pa >= 0) quad(pa, pb, b, a); pa = a; pb = b }
     }
-    /** Pastille posee sur une surface en pente : chaque point prend sa hauteur. */
-    fun drape(q: V2, r: Float, col: Int, n: Int = 24, y: (V2) -> Float) {
+    /** Pastille posee sur une surface en pente : chaque point prend sa hauteur. foot : dessous de sa jupe, si elle en a une. */
+    fun drape(q: V2, r: Float, col: Int, n: Int = 24, side: Int = col, foot: ((V2, Float) -> Float)? = null, y: (V2) -> Float) {
         // Eclairee comme le ruban qu'elle recouvre : normales vers le ciel.
         fun put(p: V2) = vertex(p.x, y(p), p.y, 0f, 1f, 0f, col)
         val o = put(q); val rings = floatArrayOf(.35f, .7f, 1f).map { k -> (0 until n).map { val a = 2 * PI.toFloat() * it / n; put(V2(q.x + cos(a) * r * k, q.y + sin(a) * r * k)) } }
         for (i in 0 until n) { val j = (i + 1) % n; tri(o, rings[0][i], rings[0][j]); for (k in 1 until rings.size) quad(rings[k - 1][i], rings[k - 1][j], rings[k][j], rings[k][i]) }
+        if (foot == null) return
+        var pa = -1; var pb = -1
+        for (i in 0..n) { val a = 2 * PI.toFloat() * i / n; val x = cos(a); val z = sin(a); val p = V2(q.x + x * r, q.y + z * r); val h = y(p); val low = vertex(p.x, foot(p, h), p.y, x, 0f, z, side); val top = vertex(p.x, h, p.y, x, 0f, z, side); if (pa >= 0) quad(pa, pb, top, low); pa = low; pb = top }
     }
     fun beam(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, w: Float, col: Int) {
         val dx = bx - ax; val dy = by - ay; val dz = bz - az; val l = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)

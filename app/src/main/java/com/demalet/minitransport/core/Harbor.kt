@@ -5,7 +5,7 @@ enum class Game(val need: Int) { RAIL(0), ROAD(60), PORT(200) }
 
 /** Voyageurs pour chacune des trois etoiles d'une ville : les villes difficiles en demandent moins. */
 fun goals(game: Game, city: String, twist: Twist? = null): List<Int> {
-    val k = (1f - .4f * cities(game).indexOfFirst { it.id == city }.coerceAtLeast(0) / CITIES.lastIndex) * (twist?.reach ?: 1f)
+    val k = (1f - .4f * rank(game, city)) * (twist?.reach ?: 1f)
     return when (game) { Game.RAIL -> listOf(120, 340, 780); Game.ROAD -> listOf(150, 420, 950); Game.PORT -> listOf(180, 500, 1100) }.map { (it * k / 10).toInt() * 10 }
 }
 fun stars(game: Game, city: String, best: Int, twist: Twist? = null) = goals(game, city, twist).count { best >= it }

@@ -322,7 +322,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Mois du calendrier : la partie s'ouvre a sa saison. Fixe pour les essais. */
     internal var month = java.time.LocalDate.now().monthValue
     /** Part d'annee d'une ville, et sa saison selon son pays. La ou la neige bloque les rues, l'hiver ne finit pas. */
-    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(month, if (demo) 0f else s.state.time)
+    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(if (s.state.city in AUSTRAL) month + 6 else month, if (demo) 0f else s.state.time)
     private var seasonNow = Season.NONE; private var seasonKey = ""; private var seasonAt = -1f
     internal fun season(s: Sim): Season {
         val p = finder.phase(phase(s)); if (abs(p - seasonAt) < .002f && seasonKey == s.state.city) return seasonNow

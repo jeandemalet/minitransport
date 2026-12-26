@@ -8,7 +8,7 @@ import kotlin.math.*
 /** Un monument par ville, au bord de la carte : on sait ou l'on est sans rien lire. */
 object Landmarks {
     /** Rang du monument d'une ville dans la liste, ou -1. */
-    fun of(city: String): Int = when (val c = city.removePrefix("v_")) { "chioggia" -> NAMES.indexOf("venise"); "alappuzha", "sete", "lauderdale" -> NAMES.indexOf("phare"); "cantho" -> NAMES.indexOf("suzhou"); else -> NAMES.indexOf(c) }
+    fun of(city: String): Int = when (val c = city.removePrefix("v_")) { "chioggia" -> NAMES.indexOf("venise"); "alappuzha", "sete", "lauderdale" -> NAMES.indexOf("phare"); "cantho" -> NAMES.indexOf("suzhou"); "aveiro" -> NAMES.indexOf("phare"); else -> NAMES.indexOf(c) }
     /** Le jet d'eau est le seul a vouloir de l'eau sous lui. */
     fun wet(city: String) = city == "geneve"
     /** Ceux qui ont leur ile. */
@@ -16,7 +16,8 @@ object Landmarks {
     /** Plus grands que nature, pour se lire depuis la vue d'ouverture. */
     fun scale(city: String, r: Float) = if (city == "lecaire") 2f else min(1.7f, 76f / r)
     private val NAMES = listOf("paris", "bordeaux", "londres", "lyon", "geneve", "budapest", "montreal", "berlin", "newyork", "lasvegas", "lecaire", "jaipur", "sanfrancisco", "bangkok", "osaka", "petersbourg", "istanbul", "tokyo", "hongkong",
-        "venise", "amsterdam", "copenhague", "stockholm", "hambourg", "suzhou", "recife", "bruges", "srinagar", "annecy", "strasbourg", "phare")
+        "venise", "amsterdam", "copenhague", "stockholm", "hambourg", "suzhou", "recife", "bruges", "srinagar", "annecy", "strasbourg", "phare",
+        "rome", "sydney", "rio", "rotterdam", "xochimilco")
     val count = NAMES.size
     /** Cap de pose : la facade regarde la camera, telephone debout comme couche. */
     fun turn(city: String) = if (city == "strasbourg") .6f + PI.toFloat() else .6f
@@ -154,6 +155,61 @@ object Landmarks {
                 lathe(-18f, -7f, listOf(6f to 58f, 5.6f to 84f), 8) { r }; for (k in 0 until 8) { val a = 2 * PI_ * (k + .5f) / 8; block(-18f + 5.5f * cos(a), -7f + 5.5f * sin(a), 1f, 1f, 62f, 80f, dark) }; for (k in 0..3) { val a = PI_ / 4 + k * PI_ / 2; tube(-18f + 6.6f * cos(a), -7f + 6.6f * sin(a), 1.4f, 58f, 1.2f, 84f, r, 6) }; for (i in 0..4) lathe(-18f, -7f, listOf(6f - i * 1.15f to 84f + i * 8f, 4.6f - i * 1.05f to 92f + i * 8f), 8) { if (i % 2 == 0) r else rose }; beam(-18f, 123f, -7f, -18f, 130f, -7f, 1f, r) },
             // Un phare raye, au bord des lagunes et des ports.
             Built(15f) { block(4f, 0f, 10f, 7f, -6f, 9f, white); with(Kit) { hip(4f, 0f, 10f, 7f, 9f, 5f, c(0xC67B57)) }; for (i in 0..5) tube(-6f, 0f, 6f - i * .5f, if (i == 0) -6f else i * 11f, 5.5f - i * .5f, (i + 1) * 11f, if (i % 2 == 0) red else white, 16); lathe(-6f, 0f, listOf(5f to 66f, 5f to 68f, 2.6f to 68f), 16) { dark }; tube(-6f, 0f, 2.6f, 68f, 2.6f, 74f, Kit.lamp(0xFFE3A0), 12); spire(-6f, 0f, 3.6f, 74f, 5f, red, 12) },
+            // Rome : le Colisee, son grand mur creve et ses arcades.
+            Built(42f) { val t = c(0xDCC49A); val u = c(0xC9AE82); val n = 40; val ax = 41f; val az = 34f
+                fun p(i: Int, k: Float, y: Float): FloatArray { val a = 2 * PI_ * i / n; return floatArrayOf(ax * k * cos(a), y, az * k * sin(a)) }
+                fun wall(i: Int, k: Float, y0: Float, y1: Float, col: Int, out: Boolean) { val a = p(if (out) i + 1 else i, k, y0); val b = p(if (out) i else i + 1, k, y0); face(col, a[0], y0, a[2], b[0], y0, b[2], b[0], y1, b[2], a[0], y1, a[2]) }
+                fun top(i: Int, k: Float, q: Float, y: Float, z: Float, col: Int) { val a = p(i, k, y); val b = p(i + 1, k, y); val d = p(i + 1, q, z); val e = p(i, q, z); slope(col, a[0], y, a[2], b[0], y, b[2], d[0], z, d[2], e[0], z, e[2]) }
+                // Une travee percee d'un arc : la nuit, chaque arc s'allume.
+                fun arch(i: Int, k: Float, y: Float) { val a = 2 * PI_ * (i + .5f) / n; val cx = ax * k * cos(a); val cz = az * k * sin(a); val w = p(i, k, 0f); val v = p(i + 1, k, 0f); val l = hypot(w[0] - v[0], w[2] - v[2]); val dx = (w[0] - v[0]) / l; val dz = (w[2] - v[2]) / l; val nx = -dz * -.25f; val nz = dx * -.25f; val s = if (nx * cx + nz * cz > 0) 1f else -1f
+                    val r = 1.7f; val pts = ArrayList<Float>(); fun at(x: Float, h: Float) { pts += cx + dx * x + nx * s; pts += y + h; pts += cz + dz * x + nz * s }; at(-r, 0f); at(r, 0f); for (j in 0..6) { val b = PI_ * j / 6; at(r * cos(b), 5f + r * sin(b)) }; face(Kit.WINDOW, *pts.toFloatArray()) }
+                disc(V2(0f, 0f), 49f, 1f, 8f, stone, n = 32)
+                for (i in 0 until n) { val high = when (i) { in 6..28 -> 4; 5, 29 -> 3; else -> 2 }; val h = high * 11f + if (high == 4) 2f else 0f
+                    wall(i, 1f, -4f, h, t, true); wall(i, .86f, -4f, h, u, false); top(i, 1f, .86f, h, h, t)
+                    for (q in 1..high) { wall(i, 1.016f, q * 11f - 1.2f, q * 11f, u, true); top(i, 1.016f, 1f, q * 11f, q * 11f, u) }
+                    for (q in 0 until min(3, high)) arch(i, 1.002f, q * 11f + 1.4f); if (high == 4 && i % 2 == 0) { val a = 2 * PI_ * (i + .5f) / n; block(ax * 1.004f * cos(a), az * 1.004f * sin(a), 1f, 1f, 37f, 40f, dark) }
+                    // La breche : les bords du grand mur se voient en tranche.
+                    val near = when (i) { in 6..28 -> 4; 5, 29 -> 3; else -> 2 }; for ((j, e) in listOf(i - 1 to i, i + 1 to i + 1)) { val o = when ((j + n) % n) { in 6..28 -> 46f; 5, 29 -> 33f; else -> 22f }; if (o < near * 11f) { val a = p(e, 1f, 0f); val b = p(e, .86f, 0f); for (z in 0..1) { val x = if (z == 0) a else b; val y = if (z == 0) b else a; face(u, x[0], o, x[2], y[0], o, y[2], y[0], h, y[2], x[0], h, x[2]) } } }
+                    for (q in 0..3) { val k = .8f - q * .1f; val y = 17f - q * 4.6f; top(i, k + .06f, k - .04f, y, y, if (q % 2 == 0) u else t); wall(i, k - .04f, y - 4.6f, y, t, false) }; top(i, .46f, .01f, 1.4f, 1.4f, sand) }
+                for (k in -3..3) block(0f, k * 3.4f, 15f - abs(k) * 1.6f, .5f, 1f, 4f, u) },
+            // Sydney : l'Opera, ses voiles blanches sur leur socle.
+            Built(44f) { val base = c(0xCFAF98); val sail = c(0xFAF7EF); val rib = c(0xE4DFD2)
+                extrude(listOf(V2(-44f, -20f), V2(26f, -26f), V2(46f, -12f), V2(46f, 14f), V2(26f, 26f), V2(-44f, 20f)), -8f, 7f, .8f, base); for (i in 0..4) box(-50f + i * 1.6f, -43f, -15f, 15f, -8f, i * 1.6f, 0f, base)
+                /** Une voile : deux quartiers de sphere qui se rejoignent sur l'arete, et la verriere dans sa bouche. d : sens ou elle regarde. */
+                fun shell(x: Float, z: Float, l: Float, w: Float, h: Float, d: Float) { val m = 9; val q = 6
+                    fun ridge(t: Float) = floatArrayOf(x + d * l * (t.pow(1.25f) - .5f), 7f + h * sin(t * PI_ / 2).pow(.85f), z)
+                    for (s in SIDES) { fun at(i: Int, j: Int): FloatArray { val r = ridge(i / m.toFloat()); val v = j / q.toFloat(); val fx = x + d * l * (-.18f + .3f * i / m); val b = sin(PI_ * v)
+                            return floatArrayOf(fx + (r[0] - fx) * v, 7f + (r[1] - 7f) * v + b * h * .1f * i / m, z + s * (w * (1f - v) + b * w * .34f) * (.35f + .65f * sin(PI_ / 2 * min(1f, i / m.toFloat() * 1.6f)))) }
+                        for (i in 0 until m) for (j in 0 until q) { val a = at(i, j); val b = at(i + 1, j); val e = at(i + 1, j + 1); val g = at(i, j + 1); val col = if (i == m - 1) rib else sail
+                            face(col, a[0], a[1], a[2], b[0], b[1], b[2], e[0], e[1], e[2], g[0], g[1], g[2]); face(col, g[0], g[1], g[2], e[0], e[1], e[2], b[0], b[1], b[2], a[0], a[1], a[2]) }
+                        // La verriere, un peu en retrait.
+                        val o = floatArrayOf(x + d * l * .08f, 7f, z); for (j in 0 until q) { val a = at(m - 1, j); val b = at(m - 1, j + 1); face(Kit.WINDOW, o[0], o[1], o[2], a[0], a[1], a[2], b[0], b[1], b[2]); face(Kit.WINDOW, b[0], b[1], b[2], a[0], a[1], a[2], o[0], o[1], o[2]) } } }
+                shell(-17f, -9f, 24f, 10f, 30f, 1f); shell(2f, -9f, 30f, 12f, 46f, 1f); shell(23f, -9f, 26f, 10f, 32f, 1f); shell(-32f, -9f, 18f, 9f, 20f, -1f)
+                shell(-13f, 13f, 19f, 7.6f, 22f, 1f); shell(2f, 13f, 24f, 9f, 33f, 1f); shell(19f, 13f, 20f, 7.6f, 23f, 1f); shell(-25f, 13f, 14f, 7f, 15f, -1f); shell(-37f, 17f, 9f, 4.6f, 11f, 1f) },
+            // Rio : le Christ redempteur, bras ouverts sur son rocher.
+            Built(38f) { val rock = c(0x9A9488); val moss = c(0x74946A); val soap = c(0xEFEBE0)
+                val n = 22; val rings = listOf(40f to -8f, 37f to 4f, 30f to 17f, 22f to 31f, 15f to 44f, 9f to 53f, 7f to 56f); fun at(k: Int, i: Int): FloatArray { val (r, y) = rings[k]; val a = 2 * PI_ * i / n; val z = if (k == rings.lastIndex) 1f else 1f + .13f * sin(a * 3f + k) + .07f * sin(a * 7f + 2f * k); return floatArrayOf(r * z * cos(a), y, r * z * .84f * sin(a)) }
+                for (k in 0 until rings.size - 1) for (i in 0 until n) { val a = at(k, i); val b = at(k, i + 1); val d = at(k + 1, i + 1); val e = at(k + 1, i); face(if (k < 2 || k < 4 && (i * 5 + k * 3) % 7 < 4) moss else rock, a[0], a[1], a[2], e[0], e[1], e[2], d[0], d[1], d[2], b[0], b[1], b[2]) }
+                disc(V2(0f, 0f), 8f, 57f, 3f, stone, n = 12); tier(0f, 0f, listOf(5.4f to 57f, 4.8f to 66f, 5.4f to 66f, 5.4f to 67.4f, 0f to 67.4f)) { stone }
+                lathe(0f, 0f, listOf(3.9f to 67f, 3.2f to 74f, 3f to 84f, 3.7f to 92f, 3.2f to 96f, 1.5f to 98f), 12) { soap }; for (i in 0 until 8) { val a = 2 * PI_ * i / 8; beam(3.8f * cos(a), 67f, 3.8f * sin(a), 3.2f * cos(a), 88f, 3.2f * sin(a), .9f, c(0xDDD7C8)) }
+                for (s in SIDES) { val z = s * 17f; face(soap, -1.9f, 95.6f, 0f, -1.4f, 95f, z, -1.4f, 92f, z, -2.2f, 86f, s * 2f); box(-1.7f, 1.7f, min(0f, s * 15f), max(0f, s * 15f), 91.4f, 95.4f, .9f, soap); box(-1.5f, 1.5f, min(s * 6f, s * 14f), max(s * 6f, s * 14f), 88.6f, 92f, .6f, soap); box(-1.1f, 1.1f, min(s * 15f, s * 19f), max(s * 15f, s * 19f), 92.2f, 94.6f, .8f, soap) }
+                ball(0f, 100.6f, 0f, 2.7f, soap, 1.2f, 12) },
+            // Rotterdam : les maisons cubes, posees sur la pointe, et l'Euromast.
+            Built(40f) { val y = c(0xE8BC48); val pale = c(0xF1E3BE); val s = 17f; val e = listOf(floatArrayOf(.8165f, .5774f, 0f), floatArrayOf(-.4082f, .5774f, .7071f), floatArrayOf(-.4082f, .5774f, -.7071f))
+                disc(V2(0f, 0f), 40f, 2f, 9f, stone, n = 24)
+                fun cube(x: Float, z: Float, y0: Float) { fun at(a: Float, b: Float, d: Float, k: Float = 1f) = FloatArray(3) { i -> (e[0][i] * a + e[1][i] * b + e[2][i] * d) * s + when (i) { 0 -> x; 1 -> y0; else -> z } }
+                    fun quad4(col: Int, n: FloatArray, vararg q: FloatArray) { val u = FloatArray(3) { q[1][it] - q[0][it] }; val v = FloatArray(3) { q[2][it] - q[0][it] }; val dot = (u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2]; val l = if (dot > 0f) q.toList() else q.reversed(); face(col, *l.flatMap { it.toList() }.toFloatArray()) }
+                    for (i in 0..2) { val j = (i + 1) % 3; val k = (i + 2) % 3; for (up in 0..1) { val n = FloatArray(3) { e[i][it] * if (up == 1) 1f else -1f }
+                        fun q(a: Float, b: Float, lift: Float): FloatArray { val w = FloatArray(3); w[i] = if (up == 1) 1f + lift else -lift; w[j] = a; w[k] = b; return at(w[0], w[1], w[2]) }
+                        quad4(if (up == 1) pale else y, n, q(0f, 0f, 0f), q(1f, 0f, 0f), q(1f, 1f, 0f), q(0f, 1f, 0f))
+                        for ((a, b) in if (up == 1) listOf(.62f to .62f, .2f to .62f, .62f to .2f) else listOf(.58f to .3f, .3f to .58f, .66f to .66f)) quad4(Kit.WINDOW, n, q(a, b, .012f), q(a + .2f, b, .012f), q(a + .2f, b + .2f, .012f), q(a, b + .2f, .012f)) } } }
+                for ((i, p) in listOf(V2(16f, -25f), V2(16f, -1f), V2(16f, 23f), V2(-5f, -13f), V2(-5f, 11f)).withIndex()) { lathe(p.x, p.y, listOf(5.6f to 0f, 4.6f to 17f), 6) { if (i % 2 == 0) white else stone }; cube(p.x, p.y, 13f) }
+                lathe(-27f, 0f, listOf(4.6f to 0f, 3.6f to 60f, 3.4f to 92f), 14) { c(0xDAD7CF) }; lathe(-27f, 0f, listOf(3.6f to 60f, 9.6f to 64f, 9.6f to 70f, 3.6f to 71f), 18) { if (it == 1) Kit.WINDOW else white }; tube(-27f, 0f, 2.4f, 92f, 1.8f, 120f, white, 10); tube(-27f, 0f, 3.4f, 104f, 3.4f, 108f, red, 12); beam(-27f, 120f, 0f, -27f, 132f, 0f, .9f, dark) },
+            // Xochimilco : une pyramide a degres et son temple.
+            Built(38f) { val a = c(0xCDB58E); val b = c(0xBFA47A); val rr = c(0xB95B45); for (i in 0..5) { val r = 34f - i * 5f; block(0f, 0f, r, r, if (i == 0) -8f else i * 7f - .5f, i * 7f + 6f, if (i % 2 == 0) a else b); block(0f, 0f, r + .7f, r + .7f, i * 7f + 5f, i * 7f + 7f, b) }
+                for (i in 0 until 21) { val y = i * 2f; val r = 38f - i * 1.42f; for (s in SIDES) { block(s * r * .5f, 0f, r * .5f, 6f, y - 1f, y + 2f, stone); block(0f, s * r * .5f, 6f, r * .5f, y - 1f, y + 2f, stone) } }
+                for (s in SIDES) for (q in SIDES) { beam(s * 39f, 0f, q * 7f, s * 9f, 43f, q * 7f, 2f, a); beam(q * 7f, 0f, s * 39f, q * 7f, 43f, s * 9f, 2f, a) }
+                block(0f, 0f, 7.4f, 7.4f, 42f, 53f, rr); for (s in SIDES) { block(s * 7.5f, 0f, .2f, 2.2f, 42f, 49f, Kit.WINDOW); block(0f, s * 7.5f, 2.2f, .2f, 42f, 49f, Kit.WINDOW) }; block(0f, 0f, 8.4f, 8.4f, 53f, 55f, stone); block(0f, 0f, 6f, 6f, 55f, 58f, rr); for (s in SIDES) for (q in SIDES) block(s * 5f, q * 5f, 1f, 1f, 58f, 60.4f, stone) },
         )
     }
 }

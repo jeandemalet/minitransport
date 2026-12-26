@@ -35,12 +35,18 @@ class Flyover(private val near: (Int) -> List<Int>?) {
                 least = y; best = t; pick[0] = i; pick[1] = j; pick[2] = g; pick[3] = h; return true }
             for (i in 0 until min(3, out.size)) for (j in 0 until min(3, back.size)) for (g in SWAY.indices) attempt(i, j, g, g)
             // Puis on affine : un bout ou un ventre a la fois.
-            var round = 0; do { var better = false
+            fun refine() { var round = 0; do { var better = false
                 for (i in out.indices) better = attempt(i, pick[1], pick[2], pick[3]) || better
                 for (j in back.indices) better = attempt(pick[0], j, pick[2], pick[3]) || better
                 for (g in SWAY.indices) better = attempt(pick[0], pick[1], g, pick[3]) || better
                 for (h in SWAY.indices) better = attempt(pick[0], pick[1], pick[2], h) || better
-            } while (better && round++ < 3)
+            } while (better && round++ < 3) }
+            refine()
+            // Encore une maison dessous, ou un virage qui se replie : on essaie toutes les sorties et les courbes en S, et seul un trace net est pris.
+            if (b >= 0 && !clean(best, a, b)) { val more = ArrayList<Pair<Float, List<V2>>>()
+                for (i in 0 until min(4, out.size)) for (j in 0 until min(4, back.size)) for (g in SWAY.indices) for (h in if (g == 0) S0 else intArrayOf(g, if (g % 2 == 1) g + 1 else g - 1)) { val (d, sd) = out[i]; val (e, se) = back[j]
+                    val t = bend(p, d, q, e, SWAY[g] * l, SWAY[h] * l); more += price(t, l, sd - out[0].second, se - back[0].second) + harm(t, a, b, others, 1e9f) to t }
+                more.sortBy { it.first }; more.take(24).firstOrNull { clean(it.second, a, b) }?.let { best = it.second } }
         }
         return Track(ample(best)).also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
     }
@@ -57,6 +63,10 @@ class Flyover(private val near: (Int) -> List<Int>?) {
             for (n in 3 until m - 3) { val i = if (turn % 2 == 0) n else m - 1 - n; if (near[i]) p[i] = p[i] * -.4f + ((p[i - 1] + p[i + 1]) * 4f - p[i - 2] - p[i + 2]) * (1.4f / 6f) } }
         return p
     }
+    /** Une fois elargi, le trace ne passe sur rien et ne se replie nulle part. */
+    private fun clean(l: List<V2>, a: Int, b: Int): Boolean { val t = Track(ample(l)); if (hits(t, a, b)) return false
+        val q = t.samples(6f); for (i in 4 until q.size - 4) { val v = (q[i] - q[i - 1]).unit(); val w = (q[i + 1] - q[i]).unit(); if (acos((v.x * w.x + v.y * w.y).coerceIn(-1f, 1f)) > 6f / 16f) return false }
+        return true }
     /** Le trace passe sur une maison ou un batiment. */
     fun hits(t: Track, a: Int, b: Int): Boolean = t.samples(6f).any { p -> bodies.any { max(abs(it.x - p.x), abs(it.y - p.y)) < 45f } ||
         Cell.of(p).let { c -> (-1..1).any { dy -> (-1..1).any { dx -> val n = c + dy * 64 + dx; n in homes.indices && homes[n] && n != a && n != b && Cell.pos(n).dist(p) < 25f } } } }
@@ -118,6 +128,7 @@ class Flyover(private val near: (Int) -> List<Int>?) {
         /** Sous cette hauteur, une voiture ne passe pas. */ const val CLEAR = 15f
         private const val HOME = 33f; private const val BODY = 52f; private const val STREET = 26f
         private val SWAY = floatArrayOf(0f, .16f, -.16f, .34f, -.34f, .56f, -.56f, .85f, -.85f)
+        private val S0 = intArrayOf(0)
         private val EIGHT = (0 until 8).map { V2(cos(it * PI.toFloat() / 4), sin(it * PI.toFloat() / 4)) }
     }
 }

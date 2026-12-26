@@ -9,7 +9,7 @@ import kotlin.random.Random
 class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ given: Terrain? = null) {
     val city = city(state.city)
     /** 0 pour la premiere ville, 1 pour la derniere : la seule mesure de sa difficulte. */
-    val rank = cities(state.game).indexOf(city) / (CITIES.size - 1f)
+    val rank: Float = rank(state.game, state.city)
     /** La marche est haute entre la premiere ville et la deuxieme, puis la pente s'adoucit. */
     private val hard = rank.pow(.6f)
     val peaks = if (state.canal) 0 else if (state.crests) PEAKS[state.city] ?: 0 else if (state.road && state.peaks) PEAKS_6[state.city] ?: 0 else 0
