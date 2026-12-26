@@ -64,7 +64,8 @@ class ViewTest {
             val act = a!!; val v = act.game; val dir = File(act.filesDir, "atlas")
             fun ui(f: () -> Unit) { val t = java.util.concurrent.FutureTask { f() }; act.runOnUiThread(t); t.get() }
             fun shot(n: String) { val s = i.uiAutomation.takeScreenshot(); File(dir, "$n.jpg").outputStream().use { s.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
-            Thread.sleep(1500); still = false
+            if (args.getString("couche") != null) ui { act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            Thread.sleep(2500); still = false
             for (f in dir.listFiles()!!.filter { it.name.endsWith(".json") && Regex(only).containsMatchIn(it.name) }.sortedBy { it.name }) {
                 val n = f.name.removeSuffix(".json")
                 ui {
