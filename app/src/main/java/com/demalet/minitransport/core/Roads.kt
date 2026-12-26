@@ -37,7 +37,8 @@ class Shop(
     val covers get() = listOf(40f, 80f).flatMap { a -> listOf(-40f, 0f, 40f).map { b -> Cell.of(pos + way * a + way.perp() * b) } }
     /** Villes d'eau : place du passant i sur le parvis, face a l'eau. */
     fun wait(i: Int) = pos + way * (31.5f + (i / 8) * 10.5f) + way.perp() * ((i % 8 - 3.5f) * 10.5f)
-    companion object { val DIRS = listOf(V2(1f, 0f), V2(0f, 1f), V2(-1f, 0f), V2(0f, -1f)) }
+    companion object { val DIRS = listOf(V2(1f, 0f), V2(0f, 1f), V2(-1f, 0f), V2(0f, -1f))
+        /** Milieu d'une place, devant la facade : l'arriere de la voiture laisse passer la rue. */ const val BAY = 19.5f }
 }
 
 /** Voiture d'une maison : elle va chercher une demande au batiment de sa couleur, puis rentre. */

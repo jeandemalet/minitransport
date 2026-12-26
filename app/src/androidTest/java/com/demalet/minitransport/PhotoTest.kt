@@ -40,7 +40,9 @@ class PhotoTest {
                 ui { it.ride.leave() }; Thread.sleep(1800); ui { g -> android.util.Log.i("PHOTO", "$tag retour zoom ${g.zoom} cap ${g.yaw} inclinaison ${g.pitch} pan ${g.panX} ${g.panY}") }; continue }
             // Bouts d'autoroute, vus de derriere et de pres : « bouts » donne l'agrandissement.
             val near = arg.getString("bouts")?.toFloat() ?: 0f
-            val views = if (near > 0f) ui { g -> val s = g.sim!!; s.state.highways.take(2).flatMap { k -> val (c, d) = Cell.ends(k); val t = s.net.fly(c, d); listOf(0f, t.length).map { m -> val e = t.at(m); val f = t.dir(m) * (if (m == 0f) 1f else -1f)
+            // Un lieu de la carte, vu des quatre cotes : « lieu » donne x, y et l'agrandissement.
+            val place = arg.getString("lieu")?.split(",")?.map { it.toFloat() }?.takeIf { it.size == 3 }
+            val views = if (place != null) ui { g -> val o = g.sim!!.land.center; (0..3).map { listOf(.9f, .3f + it * 1.571f, place[2], place[0] - o.x, place[1] - o.y, .45f, 0f, .7f, 0f, 0f) } } else if (near > 0f) ui { g -> val s = g.sim!!; s.state.highways.take(2).flatMap { k -> val (c, d) = Cell.ends(k); val t = s.net.fly(c, d); listOf(0f, t.length).map { m -> val e = t.at(m); val f = t.dir(m) * (if (m == 0f) 1f else -1f)
                 val turn = kotlin.math.atan2(f.y, f.x) + Math.PI.toFloat() / 2 + if (g.cam.upright) Math.PI.toFloat() / 2 else 0f; listOf(.95f, turn, near, e.x + f.x * 30f - s.land.center.x, e.y + f.y * 30f - s.land.center.y, .45f, 0f, .7f, 0f, 0f) } } }
                 else arg.getString("vues")!!.split(";").map { view -> view.trim().split(",").map { it.toFloat() } }
             for ((n, v) in views.withIndex()) {

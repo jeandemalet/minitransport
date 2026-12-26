@@ -42,7 +42,20 @@ class Flyover(private val near: (Int) -> List<Int>?) {
                 for (h in SWAY.indices) better = attempt(pick[0], pick[1], pick[2], h) || better
             } while (better && round++ < 3)
         }
-        return Track(best).also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
+        return Track(ample(best)).also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
+    }
+    /** Un virage plus serre que le tablier n'est large le replierait sur lui-meme : il s'ouvre jusqu'a tenir. Les bouts, dans l'axe des rues, ne bougent pas. */
+    private fun ample(l: List<V2>): List<V2> {
+        fun bent(p: List<V2>, i: Int): Boolean { val a = p[i] - p[i - 1]; val b = p[i + 1] - p[i]; val u = a.unit(); val v = b.unit(); return acos((u.x * v.x + u.y * v.y).coerceIn(-1f, 1f)) > min(a.len, b.len) / SNUG }
+        val t = Track(l); val len = t.length; if (len < 2 * SEAM + 30f) return l
+        val p = (listOf(l.first()) + t.let { s -> val n = ((len - 2 * SEAM) / 5f).toInt(); (0..n).map { s.at(SEAM + (len - 2 * SEAM) * it / n) } } + l.last()).toMutableList()
+        // Chaque point va vers la courbe la moins pliee entre ses voisins : le virage s'elargit, sans couper au plus court.
+        val m = p.size; val near = BooleanArray(m)
+        repeat(120) { turn -> near.fill(false); var tight = false
+            for (i in 2 until m - 2) if (bent(p, i)) { tight = true; for (j in max(3, i - 14)..min(m - 4, i + 14)) near[j] = true }
+            if (!tight) return p
+            for (n in 3 until m - 3) { val i = if (turn % 2 == 0) n else m - 1 - n; if (near[i]) p[i] = p[i] * -.4f + ((p[i - 1] + p[i + 1]) * 4f - p[i - 2] - p[i + 2]) * (1.4f / 6f) } }
+        return p
     }
     /** Le trace passe sur une maison ou un batiment. */
     fun hits(t: Track, a: Int, b: Int): Boolean = t.samples(6f).any { p -> bodies.any { max(abs(it.x - p.x), abs(it.y - p.y)) < 45f } ||
@@ -94,6 +107,7 @@ class Flyover(private val near: (Int) -> List<Int>?) {
     }
 
     companion object {
+        /** Rayon le plus court d'un virage : un peu plus que la moitie du tablier et de son parapet. */ const val SNUG = 21f
         /** Ou commence le tablier, au bout de la rue. */ const val SEAM = 21f
         /** Rampe d'une autoroute longue de l : elle monte sur cette distance, puis court a plat. */
         fun slant(l: Float) = min(108f, (l - 2 * SEAM) * .42f)

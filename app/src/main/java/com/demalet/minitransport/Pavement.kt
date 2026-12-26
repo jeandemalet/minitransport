@@ -90,7 +90,7 @@ class Pavement(private val g: GameView) {
         g.world(c) {
             paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.BUTT; paint.color = chalk; paint.strokeWidth = 1.5f; c.drawPath(marks, paint)
             // Places de stationnement.
-            for (b in s.state.shops) { val z = grown(b); if (z > .9f) for (i in -1..1) { val q = b.pos + b.way.perp() * (i * 12.4f); val m = q + b.way * 5f; val n = q + b.way * 24f; c.drawLine(m.x, m.y, n.x, n.y, paint) } }
+            for (b in s.state.shops) { val z = grown(b); if (z > .9f) for (i in -1..1) { val q = b.pos + b.way.perp() * (i * 12.4f); val m = q + b.way * 11f; val n = q + b.way * 29f; c.drawLine(m.x, m.y, n.x, n.y, paint) } }
             paint.strokeCap = Paint.Cap.ROUND
         }
         // Parapets : une rue sur l'eau est un pont.

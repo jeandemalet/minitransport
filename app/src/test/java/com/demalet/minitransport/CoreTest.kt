@@ -740,7 +740,7 @@ class CoreTest {
 
     /** Une autoroute contourne maisons et batiments, ne frole pas une rue tant qu'elle est basse, et rien ne se construit dessous. */
     @Test fun flyoversKeepClear() {
-        val rng = kotlin.random.Random(5); var ways = 0; var hit = 0; var low = 0; var worst = 0L; var sum = 0L; var calls = 0; var raw = 0
+        val rng = kotlin.random.Random(5); var ways = 0; var hit = 0; var low = 0; var worst = 0L; var sum = 0L; var calls = 0; var raw = 0; var snug = 999f; var sharp = 0
         repeat(60) { n ->
             val s = Sim(CITIES[n % CITIES.size].id, n.toLong(), road = true); val o = s.land.center; val g = s.state
             g.shops.clear(); g.houses.clear(); g.cars.clear(); g.nextHouse = 1e9f; g.roadStock = 900; g.highwayStock = 9; g.bridges = 99; g.tunnels = 99; g.time = 1f
@@ -754,6 +754,8 @@ class CoreTest {
             for (h in u.state.highways) { val (a, b) = Cell.ends(h); val t = u.net.fly(a, b); ways++; val l = t.length
                 fun over(q: V2) = u.state.houses.any { it.pos.dist(q) < 25f } || u.state.shops.any { max(abs(it.body.x - q.x), abs(it.body.y - q.y)) < 44f }
                 if (Flyover { null }.trace(Cell.pos(a), a, emptyList(), Cell.pos(b), b, emptyList(), emptyList()).samples(5f).any(::over)) raw++
+                // Aucun virage plus serre que le tablier n'est large.
+                t.samples(6f).let { q -> for (i in 4 until q.size - 4) { val v = (q[i] - q[i - 1]).unit(); val w = (q[i + 1] - q[i]).unit(); val r = 6f / kotlin.math.acos((v.x * w.x + v.y * w.y).coerceIn(-1f, 1f)).coerceAtLeast(1e-4f); if (r < snug) snug = r; if (r < 14f) { sharp++; break } } }
                 val pts = t.samples(5f); if (pts.any(::over)) { hit++; println("SUR $n l=${l.toInt()} corde ${Cell.pos(a).dist(Cell.pos(b)).toInt()} m=${pts.indices.filter { over(pts[it]) }.map { it * 5 }} voisins ${u.net.around(a).size}/${u.net.around(b).size} autres ${u.state.highways.indexOf(h)}") }
                 if ((8 until (l / 5).toInt() - 8).any { i -> val m = i * 5f; val q = t.at(m); Flyover.rise(m, l) < 9f && u.state.roads.any { r -> val (x, y) = Cell.ends(r); x != a && y != a && x != b && y != b && distToSegment(q, Cell.pos(x), Cell.pos(y)) < 14f } }) low++ }
             // Rien ne nait dessous.
@@ -761,7 +763,7 @@ class CoreTest {
             for (h in u.state.houses) if (h.id !in old) assertTrue("maison sous l'autoroute", u.state.highways.none { k2 -> val (a, b) = Cell.ends(k2); u.net.fly(a, b).dist(h.pos) < 25f })
         }
         println("AUTOROUTES $ways, sur une maison $hit (tout droit $raw), sur une rue basse $low, pire calcul ${worst / 1000} us, moyen ${sum / 1000 / calls} us")
-        assertTrue("$hit sur $ways", hit * 60 < ways)
+        println("RAYON le plus court $snug, trop serres $sharp"); assertTrue("$hit sur $ways", hit * 60 < ways); assertTrue("virages trop serres : $sharp", sharp * 60 < ways)
     }
 
     /** Une route ne relie jamais deux maisons entre elles, mais une rue peut en desservir plusieurs. */

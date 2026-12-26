@@ -626,7 +626,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                     val l = t.length; val m0 = if (hung) 9f else GameView.SEAM - .5f; val m1 = (if (hung) 3f else GameView.SEAM) + MELT + 2.4f; val gold = LINE_COLORS[2]; val brim = g.mix(gold, 0xFF000000.toInt(), .2f)
                     fun strip(from: Float, w: Float, drop: Float, c0: Int, c1: Int) = ribbon((0..14).map { i -> lerp(from, m1, i / 14f).let { t.at(if (e == 0) it else l - it) } }, w, 4f, c1, ends = false,
                         hue = { Kit.own(g.mix(c0, c1, smooth((from + it - m0 - if (hung) 5f else 0f) / (m1 - m0 - 3f - if (hung) 5f else 0f)))) }) { deckAt(if (e == 0) from + it else l - from - it, l, tier, z, a, b) - drop }
-                    strip(if (hung) 14f else m0, 29f, .03f, edge, brim); strip(m0, 24f, -.47f, asphalt, gold) }
+                    strip(if (hung) 14f else m0, 29f, .03f, edge, brim); strip(m0 - if (hung) 0f else 2f, 24f, -.47f, asphalt, gold) }
                 // Sur une rue en pente, la chaussee s'arrondit sous le depart.
                 if (hung) fix("knot$k-$e", v, asphalt, .9f, cast = false) { drape(o, 11.6f, Kit.tone(1f)) { 1.93f + slopes(it) } } }
         }
@@ -770,7 +770,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         fun pad(e: Float): List<V2> { val a = b.pos - b.way * (Streets.WIDE + e) - w * (Streets.LOT + e); val c = b.pos + b.way * 31f + w * (Streets.LOT + e); return com.demalet.minitransport.stage.Mesh.round(min(a.x, c.x), max(a.x, c.x), min(a.y, c.y), max(a.y, c.y), Streets.ROUND + e) }
         fix("rim${b.id}", 0, g.mix(0xFFE9E2D3.toInt(), 0xFF7C7D86.toInt(), n)) { extrude(pad(2.5f), -3f, 1.52f, 0f, Kit.tone(1f)) }
         fix("park${b.id}", 0, asphalt, .9f) { extrude(pad(0f), 1f, 1.93f, 0f, Kit.tone(1f)) }
-        fix("bays${b.id}", 0, g.mix(0xFFFDFBF6.toInt(), 0xFFB9BBC2.toInt(), n), .8f, cast = false) { for (i in -1..1) { val o = b.pos + w * (i * 12.4f); ribbon(listOf(o + b.way * 5f, o + b.way * 24f), 1.4f, .3f, Kit.tone(1f), ends = false) { 2.15f } } }
+        fix("bays${b.id}", 0, g.mix(0xFFFDFBF6.toInt(), 0xFFB9BBC2.toInt(), n), .8f, cast = false) { for (i in -1..1) { val o = b.pos + w * (i * 12.4f); ribbon(listOf(o + b.way * 11f, o + b.way * 29f), 1.4f, .3f, Kit.tone(1f), ends = false) { 2.15f } } }
         works(s, b, z, n)
     }
     /** Le batiment et ses demandes. */
