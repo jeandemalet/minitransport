@@ -176,7 +176,7 @@ class Decks(private val parts: List<Part>, private val land: Terrain, private va
 class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'une colline que les rues grimpent. */ private val brow: (V2) -> Float = { 0f }) {
     /** wet : bouts du troncon au-dessus de l'eau, de 0 a 1 ; null sur la terre ferme. */
     inner class Piece(val i: Int, val j: Int, val wet: ClosedFloatingPointRange<Float>?, private val top: Float) {
-        val a = Cell.pos(i); val b = Cell.pos(j); private val full = a.dist(b); private val l = ramp(i, j); private val pad = pad(i)
+        val a = Cell.pos(i); val b = Cell.pos(j); private val full = a.dist(b); private val l = ramp(i, j); private val pad = pad(i, j)
         private fun run(t: Float) = (t * full - pad).coerceIn(0f, l)
         private val w0 = wet?.let { run(it.start) } ?: 0f; private val w1 = wet?.let { run(it.endInclusive) } ?: 0f
         fun y(t: Float): Float {
@@ -192,9 +192,10 @@ class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'un
             return h * Relief.smooth(door / (h * RUN * .8f).coerceAtLeast(12f))
         }
     }
-    /** Un carrefour est un palier : la pente ne reprend qu'apres lui, et sa longueur ne compte pas dans la rampe. */
-    private fun pad(c: Int) = if (net.around(c).count { !net.fast(c, it) } > 2) 15f else 0f
-    private fun ramp(i: Int, j: Int) = Cell.pos(i).dist(Cell.pos(j)) - pad(i) - pad(j)
+    /** Un carrefour est un palier : la pente ne reprend qu'apres lui, et sa longueur ne compte pas dans la rampe. Deux rues en angle aigu se separent plus loin. */
+    private fun pad(c: Int, n: Int): Float { val w = net.around(c).filter { !net.fast(c, it) }; if (w.size <= 2) return 0f
+        val o = Cell.pos(c); val d = (Cell.pos(n) - o).unit(); return if (w.any { m -> m != n && (Cell.pos(m) - o).unit().let { it.x * d.x + it.y * d.y } > .6f }) min(26f, o.dist(Cell.pos(n)) * .5f - 4f) else 15f }
+    private fun ramp(i: Int, j: Int) = Cell.pos(i).dist(Cell.pos(j)) - pad(i, j) - pad(j, i)
     private val high: Map<Int, Float>; private val low: Map<Int, Float>; private val flat: Map<Int, Float>
     val pieces: List<Piece>
     init {
@@ -214,27 +215,38 @@ class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'un
             return d
         }
         fun banks(top: Float): Map<Int, Float> { val o = HashMap<Int, Float>()
-            for ((k, r) in spans) if (tops[k] == top) { val (a, b) = Cell.ends(k); val l = Cell.pos(a).dist(Cell.pos(b)); val e = ramp(a, b); val pa = pad(a)
+            for ((k, r) in spans) if (tops[k] == top) { val (a, b) = Cell.ends(k); val l = Cell.pos(a).dist(Cell.pos(b)); val e = ramp(a, b); val pa = pad(a, b)
                 val from = (r.start * l - pa).coerceIn(0f, e); val to = (r.endInclusive * l - pa).coerceIn(0f, e)
                 o[a] = min(o[a] ?: 1e6f, from); o[b] = min(o[b] ?: 1e6f, e - to) }
             return o }
         high = reach(banks(TOP), TOP * RUN); low = reach(banks(LOW), LOW * RUN)
-        flat = if (net.wet.isEmpty()) emptyMap() else reach(net.dead.filter { net.around(it).isNotEmpty() }.associateWith { 0f }, 160f)
+        flat = if (net.wet.isEmpty()) emptyMap() else reach(net.dead.filter { net.around(it).isNotEmpty() }.associateWith { if (it in net.homes) 0f else -LOT }, 160f)
         val near = net.wet + (high.keys + low.keys).flatMap { c -> net.around(c).filter { !net.fast(c, it) }.map { Cell.key(c, it) } }
         pieces = near.toSet().map { k -> val (i, j) = Cell.ends(k); Piece(i, j, spans[k], tops[k] ?: 0f) }
     }
     /** Troncon sous ce point, et la part parcourue. */
     fun at(p: V2): Pair<Piece, Float>? {
-        var best = 15f; var o: Pair<Piece, Float>? = null
+        var best = 20f; var o: Pair<Piece, Float>? = null
         for (q in pieces) { val d = q.b - q.a; val t = (((p.x - q.a.x) * d.x + (p.y - q.a.y) * d.y) / (d.x * d.x + d.y * d.y)).coerceIn(0f, 1f); val e = p.dist(q.a + d * t); if (e < best) { best = e; o = q to t } }
         return o
     }
-    /** Hauteur d'un pont et de ses rampes. */
-    fun deck(p: V2) = at(p)?.let { (q, t) -> q.y(t) } ?: 0f
+    /** Rues autour des ponts, celles qui restent au sol comprises. */
+    private inner class Bit(val i: Int, val j: Int, val q: Piece?) { val a = Cell.pos(i); private val b = Cell.pos(j); private val d = b - a; private val n = d.x * d.x + d.y * d.y; var t = 0f; var e = 0f
+        fun meet(p: V2) { t = (((p.x - a.x) * d.x + (p.y - a.y) * d.y) / n).coerceIn(0f, 1f); e = p.dist(a + d * t) } }
+    private val bits = if (pieces.isEmpty()) emptyList() else { val on = pieces.mapTo(HashSet()) { Cell.key(it.i, it.j) }
+        val by = net.nodes.filter { c -> val p = Cell.pos(c); pieces.any { distToSegment(p, it.a, it.b) < 70f } }
+        pieces.map { Bit(it.i, it.j, it) } + by.flatMap { c -> net.around(c).filter { !net.fast(c, it) }.map { Cell.key(c, it) } }.distinct().filter { it !in on }.map { k -> Cell.ends(k).let { (i, j) -> Bit(i, j, null) } } }
+    /** Hauteur d'un pont et de ses rampes. Pres d'un carrefour, les rues qui s'y rejoignent se fondent selon leur distance : la surface reste d'un seul tenant. */
+    fun deck(p: V2): Float {
+        var best: Bit? = null; for (x in bits) { if (abs(x.a.x - p.x) > 90f || abs(x.a.y - p.y) > 90f) { x.e = 1e9f; continue }; x.meet(p); if (x.e < (best?.e ?: EDGE)) best = x }
+        val o = best ?: return 0f; var sum = 0f; var all = 0f
+        for (x in bits) if (x.e < REACH && (x.i == o.i || x.j == o.j || x.i == o.j || x.j == o.i)) { val w = ((1f - x.e / REACH) / (x.e + 2f)).let { it * it }; all += w; x.q?.let { sum += w * it.y(x.t) } }
+        return sum / all
+    }
     private val up = net.climbs.map { k -> Cell.ends(k).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } }
     /** Rien ne quitte le sol. */
     val level get() = pieces.isEmpty() && up.isEmpty()
-    fun y(p: V2): Float { val d = if (pieces.isEmpty()) 0f else deck(p); return if (up.isEmpty() || up.none { (a, b) -> distToSegment(p, a, b) < 15f }) d else max(d, brow(p)) }
+    fun y(p: V2): Float { val d = if (pieces.isEmpty()) 0f else deck(p); return if (up.isEmpty() || up.none { (a, b) -> distToSegment(p, a, b) < 20f }) d else max(d, brow(p)) }
     /** Dessous de l'ouvrage : plein sur la terre, une arche au-dessus de chaque bras d'eau. */
     fun foot(p: V2, y: Float): Float {
         val (q, t) = at(p) ?: return -9f; val w = q.wet; if (w == null || t !in w) return -9f
@@ -242,5 +254,5 @@ class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'un
         val u = abs((t - w.start) / (w.endInclusive - w.start).coerceAtLeast(.01f) * 2 - 1) * 1.14f
         return if (u >= 1f) -27f else min(y - 2.6f, -9f + (y + 6.4f) * sqrt(1 - u * u))
     }
-    companion object { /** Hauteur d'un pont, et longueur de rampe par unite de hauteur. */ const val TOP = 19f; const val LOW = 2.5f; const val RUN = 5f }
+    companion object { /** Hauteur d'un pont, et longueur de rampe par unite de hauteur. */ const val TOP = 19f; const val LOW = 2.5f; const val RUN = 5f; /** Un parking est a plat jusqu'a son bord. */ private const val LOT = 18f; /** Portee du fondu entre deux rues, et limite de la chaussee et de ses conges. */ private const val REACH = 28f; private const val EDGE = 27f }
 }

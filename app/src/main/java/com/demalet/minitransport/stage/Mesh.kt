@@ -139,6 +139,31 @@ class Mesh {
         if (ends) for ((q, z) in listOf(p.first() to y(0f), p.last() to y(s))) disc(q + (if (off == 0f) V2(0f, 0f) else V2(0f, 0f)), h, z, thick, col, side)
     }
     fun disc(q: V2, r: Float, y: Float, thick: Float, col: Int, side: Int = col, n: Int = 20) = extrude((0 until n).map { val a = 2 * PI.toFloat() * it / n; V2(q.x + cos(a) * r, q.y + sin(a) * r) }, y - thick, y, min(1f, thick * .35f), side, col, true)
+    /** Ruban drape : d'un bord a l'autre, chaque point prend la hauteur du sol sous lui. Deux rues qui se rejoignent en pente n'ont plus de marche. */
+    fun sheet(pts: List<V2>, w: Float, thick: Float, col: Int, side: Int = col, foot: ((V2, Float) -> Float)? = null, y: (V2) -> Float) {
+        val p = pts.filterIndexed { i, q -> i == 0 || q.dist(pts[i - 1]) > .05f }; if (p.size < 2) return
+        val rows = max(2, (w / 5f).roundToInt()); var last: IntArray? = null
+        for (i in p.indices) {
+            val a = if (i > 0) (p[i] - p[i - 1]).unit() else (p[1] - p[0]).unit(); val b = if (i < p.size - 1) (p[i + 1] - p[i]).unit() else a
+            val m = a.perp() + b.perp(); val t = m.unit(); val k = w / 2 / max(.4f, t.x * a.perp().x + t.y * a.perp().y)
+            val row = IntArray(rows + 5)
+            for (j in 0..rows) { val q = p[i] + t * (k * (2f * j / rows - 1)); val h = y(q); row[j + 2] = vertex(q.x, h, q.y, 0f, 1f, 0f, col)
+                if (j == 0 || j == rows) { val e = if (j == 0) -1f else 1f; val low = vertex(q.x, foot?.invoke(q, h) ?: (h - thick), q.y, t.x * e, 0f, t.y * e, side); val top = vertex(q.x, h, q.y, t.x * e, 0f, t.y * e, side)
+                    if (j == 0) { row[0] = low; row[1] = top } else { row[rows + 3] = top; row[rows + 4] = low } } }
+            last?.let { o -> for (j in 0..rows + 3) if (j != 1 && j != rows + 2) quad(o[j], o[j + 1], row[j + 1], row[j]) }
+            last = row
+        }
+    }
+    /** Eventail drape, du coin poly[0] a l'arc qui le suit, avec sa jupe le long de l'arc. */
+    fun fan(poly: List<V2>, thick: Float, col: Int, side: Int = col, foot: ((V2, Float) -> Float)? = null, y: (V2) -> Float) {
+        val c = poly[0]; val arc = poly.drop(1); if (arc.size < 2) return
+        fun put(p: V2) = vertex(p.x, y(p), p.y, 0f, 1f, 0f, col)
+        val o = put(c); val rings = floatArrayOf(.34f, .67f, 1f).map { k -> arc.map { put(c + (it - c) * k) } }
+        for (i in 0 until arc.size - 1) { tri(o, rings[0][i], rings[0][i + 1]); for (k in 1..2) quad(rings[k - 1][i], rings[k - 1][i + 1], rings[k][i + 1], rings[k][i]) }
+        val mid = c + (arc.first() + arc.last() - c * 2f) * .5f; var pa = -1; var pb = -1
+        for ((i, q) in arc.withIndex()) { val e = (arc[min(i + 1, arc.lastIndex)] - arc[max(0, i - 1)]).unit().perp().let { if (it.x * (mid.x - c.x) + it.y * (mid.y - c.y) < 0) it * -1f else it }; val h = y(q)
+            val a = vertex(q.x, foot?.invoke(q, h) ?: (h - thick), q.y, e.x, 0f, e.y, side); val b = vertex(q.x, h, q.y, e.x, 0f, e.y, side); if (pa >= 0) quad(pa, pb, b, a); pa = a; pb = b }
+    }
     /** Pastille posee sur une surface en pente : chaque point prend sa hauteur. */
     fun drape(q: V2, r: Float, col: Int, n: Int = 24, y: (V2) -> Float) {
         // Eclairee comme le ruban qu'elle recouvre : normales vers le ciel.

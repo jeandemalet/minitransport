@@ -257,6 +257,20 @@ class CoreTest {
         }
     }
 
+    /** Rues en pente de la maquette : la chaussee reste d'un seul tenant d'un bord a l'autre et a chaque carrefour, a plat aux portes et sur les parkings. */
+    @Test fun slopesHoldTogether() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(); val worst = java.util.concurrent.ConcurrentHashMap<String, Float>()
+        cities(Game.ROAD).flatMap { c -> (1L..2L).map { c.id to it } }.parallelStream().forEach { (c, k) ->
+            val s = play(c, k, true, 8, game = Game.ROAD); val up = com.demalet.minitransport.stage.Slopes(s.net, s.land); if (up.pieces.isEmpty()) return@forEach
+            fun note(what: String, v: Float) { worst.merge(what, v, ::maxOf) }
+            for (h in s.state.houses) note("porte", up.deck(h.pos)); for (b in s.state.shops) for (a in -12..12 step 4) note("parking", up.deck(b.pos + b.way.perp() * a.toFloat()))
+            for (p in up.pieces) { seen.incrementAndGet(); val d = (p.b - p.a).unit(); val n = d.perp(); val l = p.a.dist(p.b).toInt()
+                for (m in 0 until l) for (e in -14..14 step 2) { val q = p.a + d * m.toFloat() + n * e.toFloat(); val y = up.deck(q); note(if (abs(e) < 12) "en long" else "bord en long", abs(up.deck(q + d) - y)); if (e < 14) note(if (abs(e) < 12) "en travers" else "bord en travers", abs(up.deck(q + n) - y)) } }
+        }
+        println("PENTES ${seen.get()} troncons : " + worst.entries.sortedBy { it.key }.joinToString { "${it.key} ${"%.2f".format(it.value)}" }); assertTrue(seen.get() > 100)
+        assertTrue("porte", worst["porte"]!! < .1f); assertTrue("parking", worst["parking"]!! < .6f); assertTrue("marche", worst["en long"]!! < 1.2f)
+    }
+
     /** Le record : son allure soir apres soir, et la couronne quand il tombe, une seule fois. */
     @Test fun recordFalls() {
         val old = play("paris", 3, true); val r = Rival(old.state)

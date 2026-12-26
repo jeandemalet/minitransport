@@ -208,11 +208,11 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
     private fun plot(q: Quarter, crop: Int, w: Int, h: Int) {
         val far = crop == WHEAT
         for (j in -h..h) for (i in -w..w) { val p = q.at(i * 14.8f, j * 14.8f)
-            if (!solid(p, 5f) || t.hill(p, 12f) || !free(p, 7.3f, .97f)) continue
+            if (!solid(p, 5f) || t.hill(p, 12f) || !flat(p, 7f, 3f) || !free(p, 7.3f, .97f)) continue
             add(p, crop, 1f, 7.3f, q.a)
         }
-        if (r.nextInt(3) > 0) for (i in -w..w) { val p = q.at(i * 14.8f, (h + .9f) * 14.8f); if (solid(p, 3f) && free(p, 6f, .9f)) add(p, HEDGE, 1f, 6f, q.a) }
-        if (far) for (i in 0..3) { val p = q.at((w + .95f) * 14.8f, (i - 1.5f) * 17f); if (solid(p, 3f) && free(p, 4f, .9f)) add(p, HAY, .8f + r.nextFloat() * .3f, 4f) }
+        if (r.nextInt(3) > 0) for (i in -w..w) { val p = q.at(i * 14.8f, (h + .9f) * 14.8f); if (solid(p, 3f) && !t.hill(p, 9f) && flat(p, 7f, 2.4f) && free(p, 6f, .9f)) add(p, HEDGE, 1f, 6f, q.a) }
+        if (far) for (i in 0..3) { val p = q.at((w + .95f) * 14.8f, (i - 1.5f) * 17f); if (solid(p, 3f) && !t.hill(p, 9f) && flat(p, 5f, 2.4f) && free(p, 4f, .9f)) add(p, HAY, .8f + r.nextFloat() * .3f, 4f) }
     }
     private fun orchard(q: Quarter) {
         val kind = if (clime == Clime.JAPON) CHERRY else if (clime == Clime.DESERT || clime == Clime.TROPIQUE) DATE else if (clime == Clime.SUD) OLIVE else FRUIT

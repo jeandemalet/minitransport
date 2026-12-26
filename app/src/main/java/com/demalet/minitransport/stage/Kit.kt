@@ -168,7 +168,9 @@ object Kit {
     val pin: Mesh.() -> Unit = { lathe(0f, 0f, listOf(.7f to 0f, .7f to 5f), 8) { STEEL }; ball(0f, 8.6f, 0f, 4.6f, tone(1f), 1f, 14) }
     val signal: Mesh.() -> Unit = { lathe(0f, 0f, listOf(2f to 0f, 1f to 1.6f, .9f to 20f), 10) { INK }; pill(-3f, 3f, -3f, 3f, 1.6f, 19f, 29f, 1f, INK) }
     val bulb: Mesh.() -> Unit = { ball(0f, 30f, 0f, 3.6f, (tone(1f) and 0xFFFFFF) or (0x80 shl 24), 1f, 10) }
-    val island: Mesh.() -> Unit = { disc(V2(0f, 0f), 30f, 1.7f, 2f, own(0x8F8C84), n = 40); disc(V2(0f, 0f), 27.5f, 2f, 2f, own(0x6A6B70), n = 40); disc(V2(0f, 0f), 11.5f, 4f, 3f, STONE, n = 28); disc(V2(0f, 0f), 9.4f, 5f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 4.5f, 0f, .8f, 0f) }
+    val rim: Mesh.() -> Unit = { disc(V2(0f, 0f), 30f, 1.52f, 4f, tone(1f), tone(.86f), 48) }
+    val ring: Mesh.() -> Unit = { disc(V2(0f, 0f), 27.5f, 1.94f, 1f, tone(1f), n = 48) }
+    val island: Mesh.() -> Unit = { disc(V2(0f, 0f), 11.5f, 4f, 3f, STONE, n = 28); disc(V2(0f, 0f), 9.4f, 5f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 4.5f, 0f, .8f, 0f) }
     /** Ilot d'un bassin : un jardin rond et son arbre. */
     val islet: Mesh.() -> Unit = { disc(V2(0f, 0f), 11.5f, 2f, 9f, STONE, n = 28); disc(V2(0f, 0f), 9.6f, 3f, 3f, own(0x6F9A6A), n = 28); stamp(Mesh().apply(tree), 0f, 2.5f, 0f, .8f, 0f) }
     /** Portail : arc de pierre, mur de soutenement en gradins, et la voute sombre derriere. x : vers la sortie. */
