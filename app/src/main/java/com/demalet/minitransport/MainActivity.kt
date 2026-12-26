@@ -312,6 +312,12 @@ class MainActivity : ComponentActivity() {
             .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = Role.Button }, Alignment.Center) { Icon(s, size * .46f, tint) }
     }
 
+    /** Le plan de ligne, avec une pastille doree tant qu'une ville nouvelle attend. */
+    @Composable private fun Plan() = Box {
+        Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) }
+        if (remember { Game.entries.any { g -> FRESH.any { id -> cities(g).any { it.id == id } && store.fresh(g, id) } } }) Box(Modifier.align(Alignment.TopEnd).size(17.dp).background(Paper, CircleShape).padding(3.dp).background(hue(2), CircleShape))
+    }
+
     /** Ligne pleine largeur sur laquelle sont poses les arrets ; une rame y passe. */
     @Composable private fun Rail(color: Color, train: Color, height: Dp, content: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxWidth().height(height), Alignment.Center) {
         // La rame passe, puis la ligne reste libre un moment : entre deux passages, plus rien ne se redessine.
@@ -399,13 +405,13 @@ class MainActivity : ComponentActivity() {
             Text(if (upright || maxWidth < 560.dp) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
-                if (!upright) { UpdateButton(); Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) } }
+                if (!upright) { UpdateButton(); Plan() }
                 // Jaune tant que le defi du jour attend.
                 val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
                 Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
-            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) } }
+            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); Plan() }
             // Un echec de mise a jour s'explique sous son bouton.
             (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
                 Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
@@ -732,7 +738,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(6.dp)); Box(Modifier.size(20.dp).background(hue(2), CircleShape), Alignment.Center) { Icon(Sign.CHECK, 15.dp, Dark) }; Text("${cities(g).count { store.badge(g, it.id) }}", fontSize = 20.sp, fontFamily = Heavy, color = Cream)
         }
         @Composable fun Track(g: Game, step: Dp, tail: Dp) = Box(Modifier.fillMaxWidth()) {
-            val all = cities(g); val allowed = remember { store.opened(g) }; val open = remember { all.map { allowed && total >= it.unlock } }; val at = remember { all.indexOfFirst { it.id == store.last(g) } }
+            val all = cities(g); val allowed = remember { store.opened(g) }; val open = remember { all.map { allowed && total >= it.unlock } }; val fresh = remember { all.map { store.fresh(g, it.id) } }; val at = remember { all.indexOfFirst { it.id == store.last(g) } }
             // La ligne serpente comme sur un plan : deux pans a 45 degres, et l'arret suit.
             fun lane(i: Int) = if (i in 7..12 && !wide) 1 else 0
             Canvas(Modifier.matchParentSize()) {
@@ -744,7 +750,7 @@ class MainActivity : ComponentActivity() {
                 drawPath(way(0, all.lastIndex), dim, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
                 if (last > 0) drawPath(way(0, last), Cream, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
                 if (tail > 0.dp) drawLine(if (last == all.lastIndex) Cream else dim, Offset(px(all.lastIndex), py(all.lastIndex)), Offset(px(all.lastIndex), size.height + tail.toPx()), 9 * u)
-                for (i in all.indices) { val o = Offset(px(i), py(i)); if (open[i]) { drawCircle(Dark, 9.5f * u, o); drawCircle(Cream, 6f * u, o) } else drawLine(dim, o, o + Offset(12 * u, 0f), 5 * u) }
+                for (i in all.indices) { val o = Offset(px(i), py(i)); if (open[i]) { drawCircle(Dark, 9.5f * u, o); drawCircle(if (fresh[i]) hue(2) else Cream, 6f * u, o) } else drawLine(dim, o, o + Offset(12 * u, 0f), 5 * u) }
                 if (at >= 0) { val o = Offset(px(at), py(at)); drawCircle(Cream, 13 * u, o); drawCircle(hue(0), 9.5f * u, o) }
             }
             Column { all.forEachIndexed { i, c ->

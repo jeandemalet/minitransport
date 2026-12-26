@@ -48,6 +48,8 @@ class Store(context: Context) {
     fun total() = Game.entries.sumOf { g -> cities(g).sumOf { best(it.id, g) } } + CITIES.sumOf { p.getInt("best_grid_${it.id}", 0) }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
     fun opened(g: Game) = total() >= g.need || last(g) != null || cities(g).any { best(it.id, g) > 0 }
+    /** Ville arrivee avec une mise a jour, ouverte et jamais jouee : une pastille doree la signale. */
+    fun fresh(g: Game, city: String) = city in FRESH && best(city, g) == 0 && !has(g, city) && opened(g) && total() >= cities(g).first { it.id == city }.unlock
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
     /** Partie vue en maquette. */

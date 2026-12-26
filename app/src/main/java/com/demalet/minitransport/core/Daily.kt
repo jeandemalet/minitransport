@@ -9,13 +9,13 @@ enum class Twist(val game: Game, val title: String, val boon: String, val gift: 
     QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE, reach = 2.2f),
     GARES(Game.RAIL, "Grandes gares", "Une grande gare chaque soir, et la foule qui va avec", Gift.POLE, Gift.POLE),
     MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL, reach = 1.2f),
-    AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON, reach = 2f),
+    AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON, reach = 1.6f),
     VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE, reach = .8f),
     BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE, reach = .9f),
     MANEGE(Game.ROAD, "Manège", "Un rond-point chaque soir, jamais de feu", Gift.ROND, Gift.ROND, reach = 1.2f),
     PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.FEU, reach = .9f),
     TORRENT(Game.PORT, "Grandes eaux", "L'eau qui court porte bien plus fort", Gift.ROUTE),
-    ABORD(Game.PORT, "Tous à bord", "Un vaporetto chaque soir, deux fois moins de canaux", Gift.VAPORETTO, Gift.VAPORETTO, reach = 1.8f),
+    ABORD(Game.PORT, "Tous à bord", "Un vaporetto chaque soir, deux fois moins de canaux", Gift.VAPORETTO, Gift.VAPORETTO, reach = 2.6f),
     CARNAVAL(Game.PORT, "Carnaval", "La fête revient deux fois plus vite", Gift.PONTON),
 }
 
