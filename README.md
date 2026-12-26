@@ -77,6 +77,8 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Sons : `SON=1` et `CoreTest.listen` enregistrent chaque jeu et chaque signal en WAV. Un téléphone ne rend rien sous 250 Hz : tout son utile a des harmoniques au-dessus.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
 - Repères de bord (`Beacon.kt`) : une station, un immeuble ou une maison qui déborde hors de l'écran s'annonce au bord, avec son anneau d'alarme ; un toucher y mène la carte. Carte agrandie, un tracé ou un objet tenu au bord la fait défiler.
+- Files d'attente (`Queues.kt`) : les voyageurs se rangent du côté libre de leur station, à droite ou dessous d'ordinaire ; si une voie s'y pose, la file fait le tour. Une station est relue par image.
+- Fond d'écran animé (`Wall.kt`, bouton dans les réglages) : la dernière ville jouée vit derrière les icônes du téléphone, sans score ni son, à trente images par seconde quand on la voit, aucune sinon.
 
 ## Maquette 3D
 
@@ -135,3 +137,12 @@ Chaque événement du réseau est posé sur la grille musicale (`Conductor`), qu
 `py tools/release.py --notes "..."`. Clé de signature hors dépôt : `~/.signing/minitransport/`. La perdre empêche toute mise à jour du jeu installé.
 
 Comme Nareader, le jeu lit `https://jeandemalet.fr/minitransport/releases/latest.json` à son ouverture et propose la nouvelle version. Aucun compte ni réglage. L'APK vient des publications de ce dépôt, public, et du site si GitHub ne répond pas. `Fetch` télécharge par morceaux, en parallèle, reprend là où il s'est arrêté et vérifie l'empreinte ; `Updater` dit la cause d'un échec et passe la main à l'installateur du téléphone si Android refuse la première fois.
+
+## Économie
+
+- Plan : chaque rive, fleuve, colline ou voie posée garde un seul tracé en unités de carte (`GameView.keep`, `area`, `band`), que la carte graphique réutilise d'une image à l'autre ; la vue s'élargit par petits glissements, puis se pose. Les formes des voyageurs et les toits sont des tracés de taille 1, mis à l'échelle.
+- Sous un menu installé, plus aucune image n'est dessinée ; seule la musique avance (`GameView.lull`). La rame des panneaux passe, puis se repose.
+- `Synth` calcule par blocs : table de sinus, enveloppes par produit, silence sans calcul.
+- `V2` est une valeur sur soixante-quatre bits, sans objet en mémoire ; on compare avec `==`.
+- Profil d'installation : `app/src/main/baseline-prof.txt`, transmis avec chaque version (`profile` dans `latest.json`, écrit `base.dm` par `Updater.commit`). Android compile alors le jeu dès la mise à jour ; un refus du profil relance l'installation sans lui.
+- Mesures : `PerfTest` (temps et mémoire par image, `probe` par fonction) ; `ChaosTest` : gestes au hasard sur des parties avancées, sans plantage admis.

@@ -67,7 +67,7 @@ class Shoreline(rivers: List<River>, lakes: List<List<V2>>) {
     }
     private fun stroke(to: FloatArray, l: List<V2>, half: Float) {
         for (i in 1 until l.size) { val p = l[i - 1]; val q = l[i]; val dx = q.x - p.x; val dy = q.y - p.y; val n = (dx * dx + dy * dy).coerceAtLeast(1e-6f)
-            around(p.x, p.y, q.x, q.y, half + REACH) { k, x, y -> val t = (((x - p.x) * dx + (y - p.y) * dy) / n).coerceIn(0f, 1f); val v = hypot(x - p.x - dx * t, y - p.y - dy * t) - half; if (v < to[k]) to[k] = v } }
+            around(p.x, p.y, q.x, q.y, half + REACH) { k, x, y -> val t = (((x - p.x) * dx + (y - p.y) * dy) / n).coerceIn(0f, 1f); val u = x - p.x - dx * t; val w = y - p.y - dy * t; val v = sqrt(u * u + w * w) - half; if (v < to[k]) to[k] = v } }
     }
     private fun lake(to: FloatArray, l: List<V2>) {
         val x0 = l.minOf { it.x }; val x1 = l.maxOf { it.x }; val y0 = l.minOf { it.y }; val y1 = l.maxOf { it.y }
@@ -83,7 +83,7 @@ class Shoreline(rivers: List<River>, lakes: List<List<V2>>) {
         val o = (l[0] + l[2]) * .5f; val u = (l[1] - l[0]).unit(); val v = (l[3] - l[0]).unit(); val a = l[0].dist(l[1]) / 2; val b = l[0].dist(l[3]) / 2
         around(l.minOf { it.x }, l.minOf { it.y }, l.maxOf { it.x }, l.maxOf { it.y }, REACH) { k, x, y ->
             val px = abs((x - o.x) * u.x + (y - o.y) * u.y) - a; val py = abs((x - o.x) * v.x + (y - o.y) * v.y) - b
-            val d = hypot(max(px, 0f), max(py, 0f)) + min(max(px, py), 0f); if (d < to[k]) to[k] = d }
+            val u = max(px, 0f); val v = max(py, 0f); val d = sqrt(u * u + v * v) + min(max(px, py), 0f); if (d < to[k]) to[k] = d }
     }
     /** Reunion a raccord rond de rayon r : hors du raccord, la plus proche des deux. */
     private fun blend(a: FloatArray, b: FloatArray, r: Float) { for (k in a.indices) { val y = b[k]; if (y >= FAR) continue; val x = a[k]

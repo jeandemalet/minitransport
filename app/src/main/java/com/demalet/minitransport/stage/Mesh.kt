@@ -141,15 +141,14 @@ class Mesh {
     fun beam(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, w: Float, col: Int) {
         val dx = bx - ax; val dy = by - ay; val dz = bz - az; val l = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
         // Deux axes perpendiculaires a la poutre.
-        var ux = -dz; var uz = dx; val ul = hypot(ux, uz); if (ul < 1e-4f) { ux = 1f; uz = 0f } else { ux /= ul; uz /= ul }
+        var ux = -dz; var uz = dx; val ul = sqrt(ux * ux + uz * uz); if (ul < 1e-4f) { ux = 1f; uz = 0f } else { ux /= ul; uz /= ul }
         val vx = (dy * uz) / l; val vy = (dz * ux - dx * uz) / l; val vz = (-dy * ux) / l; val h = w / 2
-        fun c(px: Float, py: Float, pz: Float, i: Int, j: Int) = floatArrayOf(px + (ux * i + vx * j) * h, py + vy * j * h, pz + (uz * i + vz * j) * h)
-        val r = listOf(1 to 1, -1 to 1, -1 to -1, 1 to -1)
-        for (k in 0..3) { val (i, j) = r[k]; val (m, o) = r[(k + 1) % 4]
-            val nx = ux * (i + m) + vx * (j + o); val ny = vy * (j + o); val nz = uz * (i + m) + vz * (j + o)
-            val q = listOf(c(ax, ay, az, i, j), c(ax, ay, az, m, o), c(bx, by, bz, m, o), c(bx, by, bz, i, j)).map { vertex(it[0], it[1], it[2], nx, ny, nz, col) }
-            quad(q[0], q[1], q[2], q[3]) }
-        for ((e, sg) in listOf(floatArrayOf(ax, ay, az) to -1f, floatArrayOf(bx, by, bz) to 1f)) { val q = r.map { (i, j) -> c(e[0], e[1], e[2], i, j).let { vertex(it[0], it[1], it[2], dx * sg, dy * sg, dz * sg, col) } }; quad(q[0], q[1], q[2], q[3]) }
+        // Des milliers de traverses par voie : ni liste ni tableau par poutre.
+        fun corner(end: Boolean, k: Int, nx: Float, ny: Float, nz: Float): Int { val i = TURN_I[k]; val j = TURN_J[k]
+            return vertex((if (end) bx else ax) + (ux * i + vx * j) * h, (if (end) by else ay) + vy * j * h, (if (end) bz else az) + (uz * i + vz * j) * h, nx, ny, nz, col) }
+        for (k in 0..3) { val q = (k + 1) % 4; val i = TURN_I[k] + TURN_I[q]; val j = TURN_J[k] + TURN_J[q]; val nx = ux * i + vx * j; val ny = vy * j; val nz = uz * i + vz * j
+            val a = corner(false, k, nx, ny, nz); val b = corner(false, q, nx, ny, nz); val c = corner(true, q, nx, ny, nz); quad(a, b, c, corner(true, k, nx, ny, nz)) }
+        for (e in 0..1) { val g = if (e == 0) -1f else 1f; val a = corner(e == 1, 0, dx * g, dy * g, dz * g); val b = corner(e == 1, 1, dx * g, dy * g, dz * g); val c = corner(e == 1, 2, dx * g, dy * g, dz * g); quad(a, b, c, corner(e == 1, 3, dx * g, dy * g, dz * g)) }
     }
     /** Recopie un modele a sa place : foret, rangee de lampadaires. */
     fun stamp(o: Mesh, x: Float, y: Float, z: Float, k: Float, a: Float) {
@@ -159,6 +158,7 @@ class Mesh {
     }
 
     companion object {
+        private val TURN_I = intArrayOf(1, -1, -1, 1); private val TURN_J = intArrayOf(1, 1, -1, -1)
         fun round(x0: Float, x1: Float, z0: Float, z1: Float, r: Float, n: Int = 5): List<V2> {
             val out = ArrayList<V2>()
             for ((q, c) in listOf(V2(x1 - r, z1 - r), V2(x0 + r, z1 - r), V2(x0 + r, z0 + r), V2(x1 - r, z0 + r)).withIndex()) for (i in 0..n) { val a = PI.toFloat() / 2 * (q + i / n.toFloat()); out += V2(c.x + cos(a) * r, c.y + sin(a) * r) }

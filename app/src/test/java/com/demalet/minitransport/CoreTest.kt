@@ -1119,7 +1119,7 @@ class CoreTest {
     /** Deux ponts qui se croisent partagent un palier ; une voie longee par une autre garde sa hauteur ; aux stations, tout est au sol. */
     @Test fun bridgesJoin() {
         val land = Terrain(V2(800f, 450f), listOf(River(listOf(V2(800f, -200f), V2(800f, 1100f)), 120f)), emptyList())
-        fun line(vararg p: V2) = com.demalet.minitransport.stage.Span(Track(p.toList()), land)
+        fun line(a: V2, b: V2) = com.demalet.minitransport.stage.Span(Track(listOf(a, b)), land)
         val a = line(V2(500f, 300f), V2(1100f, 600f)); val b = line(V2(500f, 600f), V2(1100f, 300f)); val c = line(V2(710f, 700f), V2(710f, 200f)); val d = line(V2(300f, 100f), V2(300f, 800f))
         val k = com.demalet.minitransport.stage.Decks(listOf(a, b, c, d).map { com.demalet.minitransport.stage.Decks.Part(it, 10.5f) }, land)
         val m = V2(800f, 450f); assertEquals(a.near(m).first, b.near(m).first, .05f); assertTrue(a.near(m).first > 22f)

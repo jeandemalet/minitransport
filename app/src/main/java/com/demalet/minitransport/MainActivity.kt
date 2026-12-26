@@ -311,13 +311,15 @@ class MainActivity : ComponentActivity() {
 
     /** Ligne pleine largeur sur laquelle sont poses les arrets ; une rame y passe. */
     @Composable private fun Rail(color: Color, train: Color, height: Dp, content: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxWidth().height(height), Alignment.Center) {
-        val run by if (still) remember { mutableFloatStateOf(-1f) } else rememberInfiniteTransition(label = "").animateFloat(-.3f, 1.9f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "")
+        // La rame passe, puis la ligne reste libre un moment : entre deux passages, plus rien ne se redessine.
+        val lane = remember { Animatable(-1f) }
+        if (!still) LaunchedEffect(Unit) { while (true) { lane.snapTo(-.3f); lane.animateTo(1.5f, tween(3400, easing = LinearEasing)); kotlinx.coroutines.delay(5200) } }
         Canvas(Modifier.fillMaxSize()) {
             val y = size.height / 2; val u = 1.dp.toPx()
             drawLine(color, Offset(0f, y), Offset(size.width, y), 12 * u)
             // La motrice a un nez rond.
-            drawRoundRect(train, Offset(run * size.width + 12 * u, y - 11 * u), androidx.compose.ui.geometry.Size(43 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(11 * u))
-            for (i in 0..2) drawRoundRect(train, Offset(run * size.width - i * 45 * u, y - 11 * u), androidx.compose.ui.geometry.Size(41 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(6 * u))
+            val run = lane.value; if (run > -.9f && run < 1.49f) { drawRoundRect(train, Offset(run * size.width + 12 * u, y - 11 * u), androidx.compose.ui.geometry.Size(43 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(11 * u))
+            for (i in 0..2) drawRoundRect(train, Offset(run * size.width - i * 45 * u, y - 11 * u), androidx.compose.ui.geometry.Size(41 * u, 22 * u), androidx.compose.ui.geometry.CornerRadius(6 * u)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
@@ -609,13 +611,17 @@ class MainActivity : ComponentActivity() {
                 @Composable fun buzz() { Onoff(Sign.BUZZ, "Vibrations", haptics, 67) { haptics = !haptics; store.haptics = haptics }; Text("Vibrations", fontSize = 19.sp, color = Cream) }
                 @Composable fun pen() { Onoff(Sign.PEN, "S Pen seul", penOnly, 69) { penOnly = !penOnly; store.penOnly = penOnly }; Text("S Pen seul", fontSize = 19.sp, color = Cream, maxLines = 1) }
                 // Telephone couche : les deux tiennent sur un rang.
-                if (wide) Row(line, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { buzz(); Spacer(Modifier.width(6.dp)); pen() }
+                if (wide) Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { buzz(); Spacer(Modifier.width(2.dp)); pen() }
                 else { Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { buzz() }; Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { pen() } }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Onoff(Sign.EYE, "Teintes contrastées", apart, 71) { store.apart = !apart; paint(!apart); apart = !apart }; Text("Teintes contrastées", fontSize = 19.sp, color = Cream) }
+                // La derniere ville jouee, derriere les icones du telephone.
+                @Composable fun paper() { Stop(Sign.WALL, "Fond d'écran", dot, bg, Cream, Cream, 72) { if (!Wall.offer(this@MainActivity)) synth.play(Timbre.BOIS, 50f, .3f) }; Text("Fond d'écran", fontSize = 19.sp, color = Cream, maxLines = 1) }
+                if (!wide) Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { paper() }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                     UpdateButton(true, dot)
                     val u by updater.state.collectAsState()
-                    Text((u as? Update.Failed)?.why ?: BuildConfig.VERSION_NAME, fontSize = 19.sp, color = Cream)
+                    Text((u as? Update.Failed)?.why ?: BuildConfig.VERSION_NAME, if (wide) Modifier.weight(1f, false) else Modifier, fontSize = 19.sp, color = Cream, maxLines = 2)
+                    if (wide) paper()
                 }
             }
         }

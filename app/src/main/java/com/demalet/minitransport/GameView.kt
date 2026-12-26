@@ -191,7 +191,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
         finder.tick(s)
-        if (demo) { canvas = c; poster?.let { film(c, s, it, dt); return }; showcase(s, dt); return }
+        if (demo) { canvas = c; poster?.let { film(c, s, it, dt); return }; wall?.let { it(s); settle(s); drawWorld(c, s); return }; showcase(s, dt); return }
         for (e in s.events) react(e)
         s.events.clear()
         conductor.tick(dt, if (s.state.road) s.state.shops.size else s.state.network.size, !covered, if (s.state.phase == Phase.PLAY && speed > 0) s.danger() else 0f)
@@ -266,14 +266,25 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Marge d'un quart d'image : la cadence reste reguliere quel que soit l'ecran.
         if (ns - frameAt >= 1_000_000_000L / max(1, rate) - 4_000_000L) { frameAt = ns; invalidate() } else Choreographer.getInstance().postFrameCallback(this) } }
 
+    /** Fond d'ecran : ce qui cale la ville et la camera avant chaque image. */
+    internal var wall: ((Sim) -> Unit)? = null
+    /** Un salut, sans rien changer : la station ou la maison sous le doigt rebondit. */
+    internal fun greet(s: Sim, p: V2) {
+        val r = 46f; val x = s.state.stations.minByOrNull { it.pos.dist(p) }?.takeIf { it.pos.dist(p) < r }; val h = s.state.houses.minByOrNull { it.pos.dist(p) }?.takeIf { it.pos.dist(p) < r }; val b = s.state.shops.minByOrNull { it.body.dist(p) }?.takeIf { it.body.dist(p) < r }
+        val (id, at) = x?.let { it.id to it.pos } ?: b?.let { it.id to it.body } ?: h?.let { it.id to it.pos } ?: return
+        hit(id, clock, .3f); rings += Ring(at, clock, 0, 60f)
+    }
     /** Personne n'attend trop longtemps et la ville ne grandit plus. */
-    internal fun showcase(s: Sim, dt: Float) {
+    internal fun settled(s: Sim) {
         s.events.clear()
         s.state.run {
             for (x in stations) { while (x.waiting.size > 4) x.waiting.removeAt(0); x.overload = 0f }
             for (x in shops) { x.pins = min(x.pins, 5); x.overload = 0f }; for (x in houses) { x.pins = min(x.pins, 5); x.overload = 0f }
             time = Sim.DAY * 2.2f; nextStation = 99f; nextHouse = 99f
         }
+    }
+    internal fun showcase(s: Sim, dt: Float) {
+        settled(s)
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
         val at = s.state.stations.map { it.pos } + s.state.houses.map { it.pos } + s.state.shops.map { it.body }
         val lo = V2(at.minOf { it.x }, at.minOf { it.y }); val hi = V2(at.maxOf { it.x }, at.maxOf { it.y })

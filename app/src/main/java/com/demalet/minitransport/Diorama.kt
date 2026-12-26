@@ -134,7 +134,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun ways(s: Sim): FloatArray {
         val out = FloatArray(MW * MH) { 99f }; val r = (66f / CELL).toInt()
         fun mark(p: V2, half: Float) { val i = ((p.x - X0) / CELL).toInt(); val j = ((p.y - Z0) / CELL).toInt()
-            for (b in max(0, j - r)..min(MH - 1, j + r)) for (a in max(0, i - r)..min(MW - 1, i + r)) { val k = b * MW + a; out[k] = min(out[k], hypot(X0 + (a + .5f) * CELL - p.x, Z0 + (b + .5f) * CELL - p.y) - half) } }
+            for (b in max(0, j - r)..min(MH - 1, j + r)) { val y = Z0 + (b + .5f) * CELL - p.y; for (a in max(0, i - r)..min(MW - 1, i + r)) { val x = X0 + (a + .5f) * CELL - p.x; val k = b * MW + a; val v = sqrt(x * x + y * y) - half; if (v < out[k]) out[k] = v } } }
         fun run(a: V2, b: V2, half: Float) { val n = ceil(a.dist(b) / 7f).toInt(); for (q in 0..n) mark(a + (b - a) * (q / n.toFloat()), half) }
         for (l in s.state.network) if (laid(l.id)) for (t in l.tracks) { val half = if (hauls(l.id)) 14f else 9f; if (drifts(l.id) || l.id == KITE) continue; var q = 0f; while (q < t.length + 7f) { val p = t.at(min(q, t.length)); if (lofty(l.id) || !s.land.hill(p, -1f)) mark(p, half); q += 7f } }
         for (k in s.state.roads) { val (i, j) = Cell.ends(k); if (k in s.net.dug && s.land.hill(Cell.pos(i), -1f) && s.land.hill(Cell.pos(j), -1f)) continue; run(Cell.pos(i), Cell.pos(j), if (s.state.canal) 30f else 17f) }
