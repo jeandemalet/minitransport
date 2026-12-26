@@ -44,6 +44,36 @@ class PerfTest {
             ui { v.visibility = android.view.View.GONE }
         }
     }
+    /** Memoire et temps de chaque fonction de dessin, prise a part : toutes celles qui recoivent (Canvas, Sim) ou (Sim, Float). Argument « sonde ». */
+    @Test fun probe() {
+        val i = InstrumentationRegistry.getInstrumentation(); val spec = InstrumentationRegistry.getArguments().getString("sonde") ?: return
+        ActivityScenario.launch(MainActivity::class.java).use {
+            Thread.sleep(2500)
+            var a: MainActivity? = null
+            i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
+            val act = a!!; val v = act.game
+            fun <T> ui(f: () -> T): T { val t = java.util.concurrent.FutureTask { f() }; act.runOnUiThread(t); return t.get() }
+            for (one in spec.split("_")) for (solid in listOf(false, true)) {
+                val s = Json { ignoreUnknownKeys = true }.decodeFromString<GameState>(File(act.filesDir, "perf/$one.json").readText())
+                ui { MainActivity::class.java.getDeclaredMethod("play", GameState::class.java).apply { isAccessible = true }.invoke(act, s); v.covered = false; v.solid(solid) }
+                val t0 = System.currentTimeMillis(); while (v.depth != (if (solid) 1f else 0f) && System.currentTimeMillis() - t0 < 70000) Thread.sleep(100)
+                Thread.sleep(2500)
+                fun field(o: Any, n: String) = o.javaClass.declaredFields.firstOrNull { it.name == n }?.apply { isAccessible = true }?.get(o)
+                val all = listOf<Any>(v) + listOf("canals", "habits", "blush", "beacon", "atelier", "queues", "diorama").mapNotNull { field(v, it) }
+                val out = ArrayList<Triple<String, Float, Float>>()
+                for (o in all) for (m in o.javaClass.declaredMethods) {
+                    val q = m.parameterTypes.toList(); val c = android.graphics.Canvas::class.java; val z = com.demalet.minitransport.core.Sim::class.java; val f = Float::class.javaPrimitiveType!!
+                    if (q !in listOf(listOf(c, z), listOf(c, z, f), listOf(z, f), listOf(z)) || java.lang.reflect.Modifier.isStatic(m.modifiers) || m.name.substringBefore('$') in setOf("start", "swap", "play", "showcase", "film", "scene", "finish", "react", "prepare")) continue
+                    m.isAccessible = true
+                    ui { val pic = android.graphics.Picture(); val k = pic.beginRecording(v.width, v.height); val sim = v.sim!!; val arg: Array<Any?> = q.map { t -> when (t) { c -> k; z -> sim; else -> .016f } }.toTypedArray()
+                        runCatching { repeat(20) { m.invoke(o, *arg) }; val m0 = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong(); val w0 = System.nanoTime(); repeat(60) { m.invoke(o, *arg) }
+                            out += Triple("${o.javaClass.simpleName}.${m.name.substringBefore('$')}", (Debug.getRuntimeStat("art.gc.bytes-allocated").toLong() - m0) / 60f / 1024, (System.nanoTime() - w0) / 60e6f) }; pic.endRecording() }
+                }
+                android.util.Log.i("MiniPerf", "$one ${if (solid) "3D" else "plan"} : " + out.filter { it.second > 1.5f || it.third > .4f }.sortedByDescending { it.second }.take(34).joinToString { "${it.first} ${"%.1f".format(it.second)} Ko ${"%.2f".format(it.third)} ms" })
+            }
+            ui { v.visibility = android.view.View.GONE }
+        }
+    }
     /** Temps processeur du fil principal, en nanosecondes : il y a en tete de fichier ce que le systeme a compte. */
     private fun cpu() = File("/proc/self/task/${android.os.Process.myPid()}/schedstat").readText().substringBefore(' ').toLong()
 }

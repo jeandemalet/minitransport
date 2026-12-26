@@ -88,7 +88,7 @@ class Mesh {
         while (left.size > 3 && guard++ < 2000) {
             val k = left.indices.firstOrNull { i ->
                 val a = p[left[(i + left.size - 1) % left.size]]; val b = p[left[i]]; val c = p[left[(i + 1) % left.size]]
-                cross(a, b, c) > 1e-7f && left.none { o -> val q = p[o]; q !== a && q !== b && q !== c && cross(a, b, q) >= 0 && cross(b, c, q) >= 0 && cross(c, a, q) >= 0 }
+                cross(a, b, c) > 1e-7f && left.none { o -> val q = p[o]; q != a && q != b && q != c && cross(a, b, q) >= 0 && cross(b, c, q) >= 0 && cross(c, a, q) >= 0 }
             } ?: break
             tri(first + left[(k + left.size - 1) % left.size], first + left[k], first + left[(k + 1) % left.size]); left.removeAt(k)
         }

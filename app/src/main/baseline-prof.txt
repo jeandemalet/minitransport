@@ -1,0 +1,8 @@
+Lcom/demalet/minitransport/**;
+HSPLcom/demalet/minitransport/**->**(**)**
+Lcom/google/android/filament/**;
+HSPLcom/google/android/filament/**->**(**)**
+Lkotlin/**;
+HSPLkotlin/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**

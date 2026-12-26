@@ -18,7 +18,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 @Serializable
-data class Manifest(val version: String, val versionCode: Int, val file: String, val sha256: String, val size: Long, val notes: String? = null)
+data class Manifest(val version: String, val versionCode: Int, val file: String, val sha256: String, val size: Long, val notes: String? = null,
+    /** Ce qu'Android compile des l'installation (fichier .dm en base 64) : sans lui, chaque mise a jour repart au ralenti pour un jour ou deux. */ val profile: String? = null)
 
 sealed interface Update {
     data object Idle : Update
@@ -85,7 +86,7 @@ class Updater(private val context: Context) {
                 return@launch
             }
             state.value = Update.Installing; current = m to f
-            try { commit(f) } catch (e: Exception) { android.util.Log.w("MiniMaj", "installation", e); refused("Installation refusée") ; return@launch }
+            try { commit(f, m.profile) } catch (e: Exception) { android.util.Log.w("MiniMaj", "installation", e); refused("Installation refusée") ; return@launch }
             // Android ne repond pas toujours : au bout d'une minute, on propose son installateur.
             delay(60_000)
             if (state.value == Update.Installing && asked == null) refused("Android ne répond pas")
@@ -107,6 +108,8 @@ class Updater(private val context: Context) {
             PackageInstaller.STATUS_FAILURE_ABORTED -> if (message?.contains("rejected", true) == true) state.value = current?.let { Update.Available(it.first) } ?: Update.Idle
                 else refused("Bloquée par Android")
             PackageInstaller.STATUS_FAILURE_BLOCKED -> refused("Bloquée par le téléphone")
+            // Un profil refuse ne doit pas bloquer la mise a jour : le meme APK repart seul.
+            PackageInstaller.STATUS_FAILURE_INVALID -> { val f = current?.second; if (f != null && tuned) try { commit(f) } catch (e: Exception) { refused("Installation refusée") } else refused("Installation refusée") }
             PackageInstaller.STATUS_FAILURE_STORAGE -> refused("Plus assez de place")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> refused("Version incompatible")
             else -> refused("Installation refusée")
@@ -127,19 +130,23 @@ class Updater(private val context: Context) {
         return c
     }
 
-    internal fun commit(f: File) {
+    /** Installation demandee avec un profil. */
+    private var tuned = false
+    internal fun commit(f: File, profile: String? = null) {
+        val hints = profile?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }?.takeIf { it.size in 1..4_000_000 }; tuned = hints != null
         val pi = context.packageManager.packageInstaller
         // Un essai interrompu laisse sa session ouverte et peut gener le suivant.
         pi.mySessions.forEach { try { pi.abandonSession(it.sessionId) } catch (_: Exception) {} }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            setSize(f.length())
+            setSize(f.length() + (hints?.size ?: 0))
             setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = pi.createSession(params)
         pi.openSession(id).use { s ->
-            s.openWrite("apk", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            s.openWrite("base.apk", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            if (hints != null) s.openWrite("base.dm", 0, hints.size.toLong()).use { out -> out.write(hints); s.fsync(out) }
             val intent = Intent(context, InstallReceiver::class.java)
             s.commit(PendingIntent.getBroadcast(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
         }

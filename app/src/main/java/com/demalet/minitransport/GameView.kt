@@ -150,7 +150,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; speed = 1; acc = 0f; drag = null
         picked = -1
         fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); lost.clear(); wayAt.clear(); sweeps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
-        beacon.reset(); births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
+        beacon.reset(); queues.reset(); births.clear(); spawns.clear(); cars.clear(); grips.clear(); sketched = emptyList(); sketchOf = null
         retracts.clear(); flies.clear(); glides.clear(); poses.clear(); raws.clear(); hubAt.clear(); glow.clear(); bays.clear(); turns.clear(); facing.clear(); liveKey.fill(null)
         owned.fill(0f); used.fill(0f); chosen.fill(0f); swell.fill(0f); stock.fill(-1); velX = 0f; velY = 0f
         // Partie d'avant les exploits, deja hors des clous : on n'annonce pas un exploit perdu d'avance.
@@ -197,7 +197,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         conductor.tick(dt, if (s.state.road) s.state.shops.size else s.state.network.size, !covered, if (s.state.phase == Phase.PLAY && speed > 0) s.danger() else 0f)
         if (s.state.phase != lastPhase) { lastPhase = s.state.phase; onPhase(lastPhase) }
         // Un menu installe cache tout : le jeu ne dessine plus rien.
-        if (!hidden) hiddenAt = clock else if (clock - hiddenAt > 1f) { postInvalidateDelayed(40); return }
+        if (!hidden) hiddenAt = clock else if (clock - hiddenAt > 1f) { removeCallbacks(lull); postDelayed(lull, 40); return }
         checkHold()
         // La carte lancee continue sur son elan.
         val px = panX; val py = panY
@@ -240,6 +240,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Un menu opaque couvre le jeu. */
     var hidden = false; set(v) { if (field != v) { field = v; hiddenAt = clock; invalidate() } }
     private var hiddenAt = 0f
+    /** Sous un menu installe, seule la mesure de la musique avance : aucune image n'est redessinee. */
+    private val lull = object : Runnable { override fun run() {
+        if (!hidden) { invalidate(); return }; if (windowVisibility != VISIBLE) return
+        val now = System.nanoTime(); val dt = ((now - lastNs) / 1e9f).coerceIn(0f, .05f); lastNs = now; clock += dt; frame = dt
+        sim?.let { conductor.tick(dt, if (it.state.road) it.state.shops.size else it.state.network.size, !covered, 0f) }; postDelayed(this, 40) } }
+    override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); if (v == VISIBLE) invalidate() }
     /** Dernier geste. */
     private var stirred = 0f
     /** Le telephone chauffe : 0 non, 1 un peu, 2 beaucoup. */
@@ -253,8 +259,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val deep = depth > 0f && diorama?.stage?.ready == true; val calm = (speed == 0 || covered) && clock - stirred > 1.2f && s.state.phase != Phase.OVER && (depth == 0f || depth == 1f)
         val want = if (deep) (if (calm || heat > 1) 30 else 60) else if (calm || heat > 1) 60 else 0
         if (want != rate) { rate = want; diorama?.stage?.rate = if (want == 0) 60 else want; onPace(if (want == 0) 0 else 60) }
-        if (want == 0) postInvalidateOnAnimation() else { val c = Choreographer.getInstance(); c.removeFrameCallback(wake); c.postFrameCallback(wake) }
+        if (want == 0) postInvalidateOnAnimation() else later()
     }
+    private fun later() { val c = Choreographer.getInstance(); c.removeFrameCallback(wake); c.postFrameCallback(wake) }
     private val wake = object : Choreographer.FrameCallback { override fun doFrame(ns: Long) {
         // Marge d'un quart d'image : la cadence reste reguliere quel que soit l'ecran.
         if (ns - frameAt >= 1_000_000_000L / max(1, rate) - 4_000_000L) { frameAt = ns; invalidate() } else Choreographer.getInstance().postFrameCallback(this) } }
@@ -280,8 +287,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (!upright) cam.cx -= cam.w * (if (under > beside) .19f else .035f) / cam.scale
         cam.oy = -cam.h * (if (upright) .155f else if (under > beside) .125f else .15f)
         settle(s); drawWorld(canvas ?: return, s)
-        // Vitrine figee pendant les tests : une vue animee n'est jamais au repos.
-        if (still) postInvalidateDelayed(500) else postInvalidateOnAnimation()
+        // Vitrine figee pendant les tests : une vue animee n'est jamais au repos. Sinon, soixante images par seconde lui suffisent.
+        if (still) postInvalidateDelayed(500) else { rate = 60; later() }
     }
     internal var canvas: Canvas? = null
     /** Dessin et gestes du jeu de l'eau et de l'electricite, puis des villes d'eau. */
@@ -291,6 +298,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val atelier = Atelier(this)
     internal val finder = Finder(this)
     internal val beacon = Beacon(this)
+    internal val queues = Queues(this)
     /** La partie jouee, meme quand l'appareil photo en montre une copie. */
     val played get() = finder.real ?: sim
     /** Change de partie sans rien reposer : la meme ville continue sous les yeux. */
@@ -477,10 +485,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** La vibration tombe avec le son et l'animation. */
     internal fun buzzAt(t: Float, k: Int) { if (!demo) postDelayed({ haptics.play(k) }, ((t - clock) * 1000).toLong().coerceIn(0, 1500)) }
 
+    private var widening = 0f
     internal fun camera(s: Sim, dt: Float) {
-        shownReveal += (s.scope() - shownReveal) * min(1f, dt * .8f)
+        // La vue s'elargit par petits glissements, puis se pose : entre deux, le fond ne change pas d'un pixel et ne coute rien.
+        val scope = s.scope(); if (abs(scope - shownReveal) > .012f) widening = min(1f, scope + .01f)
+        if (widening > 0f) { shownReveal += (widening - shownReveal) * min(1f, dt * 1.1f); if (abs(widening - shownReveal) < .0004f) { shownReveal = widening; widening = 0f } }
         val goalDock = (if (!upright) 58 else if (s.state.road) (if (twoRows) 126 else 76) else if (twoRows) 158 else 108) * dp
-        dock = if (dt == 0f || abs(goalDock - dock) > 60 * dp) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
+        dock = if (dt == 0f || abs(goalDock - dock).let { it > 60 * dp || it < .4f }) goalDock else lerp(dock, goalDock, min(1f, dt * 5f))
         val held = cam.angle
         cam.w = width.toFloat(); cam.h = height.toFloat(); cam.upright = upright
         cam.oy = (top - dock) / 2; cam.reach = finder.reach
@@ -540,8 +551,23 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (closed) path.close()
         return path
     }
+    /**
+     * Traces qui durent (rives, fleuves, collines, voies posees) : un seul objet par liste, en unites de monde. La carte graphique garde
+     * alors ce qu'elle en a calcule d'une image a l'autre, au lieu de tout refaire soixante ou cent vingt fois par seconde.
+     */
+    internal class Kept(val open: Path, val shut: Path) { var at = 0 }
+    private val kept = java.util.IdentityHashMap<List<V2>, Kept>()
+    internal fun keep(pts: List<V2>) = kept.getOrPut(pts) {
+        if (kept.size > 400) kept.values.removeAll { drawn - it.at > 240 }
+        fun go(shut: Boolean) = Path().apply { for (i in pts.indices) { val p = pts[i]; if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; if (shut) close() }
+        Kept(go(false), go(true)) }.also { it.at = drawn }
+    private val flat get() = cam.tilt == 0f && cam.yaw == 0f
+    /** Surface qui dure. */
+    internal fun area(c: Canvas, pts: List<V2>, p: Paint) { if (mute) return; if (flat) { val k = keep(pts).shut; world(c) { c.drawPath(k, p) } } else { val w = p.strokeWidth; p.strokeWidth = w * cam.scale; c.drawPath(trace(pts, true), p); p.strokeWidth = w } }
     /** Trait dont la largeur est donnee en unites de monde. */
-    internal fun band(c: Canvas, pts: List<V2>, w: Float) { if (mute) return; stroke.strokeWidth = w * cam.scale; c.drawPath(trace(pts, false), stroke) }
+    internal fun band(c: Canvas, pts: List<V2>, w: Float) { if (mute) return
+        val k = if (flat) kept[pts] else null
+        if (k == null) { stroke.strokeWidth = w * cam.scale; c.drawPath(trace(pts, false), stroke) } else { k.at = drawn; stroke.strokeWidth = w; world(c) { c.drawPath(k.open, stroke) } } }
     // ================================================================ ville
     /** Maquette en volume, sous cette vue ; creee au premier passage en 3D. */
     var models: () -> com.demalet.minitransport.stage.Stage? = { null }
@@ -603,21 +629,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val goal = if (dark && !finder.free) 1f else if (solid && depth > .3f && sim === s) nightAt(finder.hour(s)) else 0f
         night = if (clock - opened < .1f) goal else night + (goal - night) * min(1f, frame * 7f)
         val m = s.city.colors
-        ground = mix(m.groundDay, m.groundNight, night)
+        ground = mix(m.groundDay, m.groundNight, night); if (!s.state.road) queues.tick(s)
         val water = mix(m.waterDay, m.waterNight, night)
         waterNow = water
         c.drawColor(ground)
         if (mute && s.state.road) { quiet(s); return }
         if (canal) { canals.world(c, s); return }
-        for (l in s.land.open) { fill.color = water; c.drawPath(trace(l, true), fill) }
-        for (r in s.land.rivers) { stroke.color = water; band(c, r.open, r.width) }
+        for (l in s.land.open) { fill.color = water; area(c, l, fill) }
+        for (r in s.land.rivers) { stroke.color = water; keep(r.open); band(c, r.open, r.width) }
         if (s.state.road) { drawTown(c, s); return }
         // Ponts : l'eau s'ecarte de part et d'autre de la voie.
         stroke.strokeCap = Paint.Cap.BUTT
         stroke.color = ground
         drawWater(c, s)
         drawCruise(c, s); stroke.strokeCap = Paint.Cap.BUTT; stroke.color = ground
-        for (l in s.state.network) for (w in l.wet) band(c, w, LINE_W + 10f)
+        for (l in s.state.network) for (w in l.wet) { keep(w); band(c, w, LINE_W + 10f) }
         stroke.strokeCap = Paint.Cap.ROUND
         if (mute) { walks.removeAll { clock >= it.t1 }; drawLines(c, s, false); drawHills(c, s); drawLines(c, s, true); drawHandles(c, s); return }
         drawRunways(c, s)
@@ -628,9 +654,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         drawRings(c)
         for (st in s.state.stations) drawStation(c, st)
         // Sous une colline, la rame disparait : le relief decoupe son dessin.
-        c.save(); for (h in s.land.hills) c.clipOutPath(trace(h, true))
-        for (t in s.state.fleet) if (laid(t.line) && !lofty(t.line)) for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
-        c.restore()
+        for (t in s.state.fleet) if (laid(t.line) && !lofty(t.line)) {
+            val near = s.line(t.line)?.dug?.any { it.isNotEmpty() } == true && (0 until t.cars).any { s.land.hill(carAt(s, t, it).first, 34f) }
+            if (near) { c.save(); for (h in s.land.hills) c.clipOutPath(trace(h, true)) }
+            for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
+            if (near) c.restore()
+        }
         for (t in s.state.fleet) if (t.line == MONO) for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
         for (t in s.state.fleet) if (t.line == SEA) drawBoat(c, s, t)
         for (t in s.state.fleet) if (t.line == BLIMP) drawBlimp(c, s, t) else if (t.line == BALLOON) drawBalloon(c, s, t) else if (hangs(t.line) || t.line == KITE) carAt(s, t, 0).let { (p, d) -> drawCar(c, t, 0, p, d) }
@@ -760,7 +789,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     internal fun shown(k: Skin, i: Int): List<V2> {
         val a = k.from[i]; val x = (clock - k.t0) / .34f
-        if (a == null || x >= 1f) return k.src[i].pts
+        if (a == null || x >= 1f) return k.src[i].pts.also { keep(it) }
         val b = k.to[i]!!; val e = spring(x)
         return List(a.size) { V2(lerp(a[it].x, b[it].x, e), lerp(a[it].y, b[it].y, e)) }
     }
@@ -884,14 +913,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .09f); c.drawCircle(a - z * .16f, b - z * .18f, z * .7f, fill) }
     }
 
+    /** Courbes de niveau de chaque colline. */
+    private var mounds = emptyList<List<List<V2>>>(); private var moundsOf: Terrain? = null
     /** Collines : la chaussee passe dessous, entre deux voutes. */
     internal fun drawHills(c: Canvas, s: Sim) {
         if (s.land.hills.isEmpty()) return
         val body = mix(ground, MOSS, .5f)
-        for (h in s.land.hills) {
-            val m = V2(h.map { it.x }.average().toFloat(), h.map { it.y }.average().toFloat())
-            c.save(); c.translate(5f * cam.scale, 7f * cam.scale); fill.color = alpha(INK, .14f); c.drawPath(trace(h, true), fill); c.restore()
-            for (i in 0..2) { val k = 1f - .27f * i; fill.color = mix(body, PAPER, lerp(.16f, .06f, night) * i); c.drawPath(trace(h.map { m + (it - m) * k }, true), fill) }
+        if (moundsOf !== s.land) { moundsOf = s.land; mounds = s.land.hills.map { h -> val m = V2(h.map { it.x }.average().toFloat(), h.map { it.y }.average().toFloat()); (0..2).map { i -> val k = 1f - .27f * i; h.map { m + (it - m) * k } } } }
+        for (h in mounds) {
+            c.save(); c.translate(5f * cam.scale, 7f * cam.scale); fill.color = alpha(INK, .14f); area(c, h[0], fill); c.restore()
+            for (i in 0..2) { fill.color = mix(body, PAPER, lerp(.16f, .06f, night) * i); area(c, h[i], fill) }
         }
         // Voies ferrees : le trace enfoui en pointilles de sa couleur, une bouche a chaque bout.
         for (l in s.state.network) for ((i, runs) in l.dug.withIndex()) { val t = l.tracks.getOrNull(i) ?: continue
@@ -949,17 +980,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Toit d'une maison ; over : ce qui se pose sur le faitage. */
     internal fun roof(c: Canvas, px: Float, py: Float, a: Float, z: Float, col: Int, over: (() -> Unit)? = null) {
-        fun face(vararg q: Float, n: Float) {
-            path.rewind(); for (k in q.indices step 2) if (k == 0) path.moveTo(q[0] * z, q[1] * z) else path.lineTo(q[k] * z, q[k + 1] * z); path.close()
-            val lit = cos(Math.toRadians((a + n + 125f).toDouble())).toFloat()
-            fill.color = if (lit > 0) mix(col, PAPER, .26f * lit) else mix(col, INK, -.3f * lit); c.drawPath(path, fill)
-        }
         fun slab(m: Float, color: Int) { fill.color = color; c.drawRoundRect((-12f - m) * z, (-15f - m) * z, (12f + m) * z, (15f + m) * z, (1.5f + m) * z, (1.5f + m) * z, fill) }
         c.save(); c.translate(px + 4f * z, py + 5f * z); c.rotate(a); slab(0f, alpha(INK, .2f)); c.restore()
         c.save(); c.translate(px, py); c.rotate(a)
-        slab(2.2f, ground)
-        face(12f, -15f, 12f, 15f, 0f, 5f, 0f, -5f, n = 0f); face(-12f, 15f, -12f, -15f, 0f, -5f, 0f, 5f, n = 180f)
-        face(12f, 15f, -12f, 15f, 0f, 5f, n = 90f); face(-12f, -15f, 12f, -15f, 0f, -5f, n = -90f)
+        slab(2.2f, ground); c.save(); c.scale(z, z)
+        for (i in 0..3) { val lit = cos(Math.toRadians((a + 90f * i + 125f).toDouble())).toFloat(); fill.color = if (lit > 0) mix(col, PAPER, .26f * lit) else mix(col, INK, -.3f * lit); c.drawPath(ROOF[i], fill) }
+        c.restore()
         // Garage de taxis : une bande de damier.
         over?.invoke()
         c.restore()
@@ -1471,25 +1497,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val w = (if (st.hub) spring((clock - hubAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .45f) else 0f)
         val r = (22f + 3f * w) * (1f + .16f * (glow[st.id] ?: 0f)) * k * u
         val px = x(st.pos); val py = y(st.pos)
-        shape(st.kind, px, py, r)
+        fun line(color: Int, w: Float) { stroke.color = color; figure(c, st.kind, px, py, r, stroke, w) }
         val halo = max(w, halos.getOrDefault(st.id, 0f).let { it + ((if (hover == st.id) 1f else 0f) - it) * min(1f, frame * 18f) }.also { halos[st.id] = it })
         if (halo > .02f) {
             // L'anneau sort de la forme.
-            stroke.color = ground; stroke.strokeWidth = max(9f, 24f * halo) * u; c.drawPath(path, stroke)
-            stroke.color = ink; stroke.strokeWidth = 18f * halo * u; c.drawPath(path, stroke)
-            stroke.color = ground; stroke.strokeWidth = (9f + 2f * halo) * u; c.drawPath(path, stroke)
-        } else { stroke.color = ground; stroke.strokeWidth = 9f * u; c.drawPath(path, stroke) }
+            line(ground, max(9f, 24f * halo) * u); line(ink, 18f * halo * u); line(ground, (9f + 2f * halo) * u)
+        } else line(ground, 9f * u)
         // Angles a peine adoucis, comme le reste du plan.
-        stroke.color = ink; stroke.strokeWidth = 3f * u; c.drawPath(path, stroke)
-        fill.color = ink; c.drawPath(path, fill)
+        line(ink, 3f * u); glyph(c, st.kind, px, py, r, ink)
         if (st.overload > 0f) {
             // Trop de monde : la forme se remplit de rouge, de bas en haut.
             val e = r * 1.35f
             c.save()
             c.clipRect(px - e, py + e - 2 * e * st.overload.coerceIn(0f, 1f), px + e, py + e)
             val red = mix(ALERT, 0xFFD9604C.toInt(), .5f + .5f * conductor.beat() - .5f)
-            stroke.color = red; c.drawPath(path, stroke)
-            fill.color = red; c.drawPath(path, fill)
+            line(red, 3f * u); glyph(c, st.kind, px, py, r, red)
             c.restore()
         }
     }
@@ -1596,22 +1618,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         Glyphs.of(k).forEachIndexed { i, v -> if (i == 0) path.moveTo(px + v.x * r, py + v.y * r) else path.lineTo(px + v.x * r, py + v.y * r) }
         path.close()
     }
-    internal fun glyph(c: Canvas, k: Place, px: Float, py: Float, r: Float, color: Int) {
-        shape(k, px, py, r)
-        fill.color = color
-        c.drawPath(path, fill)
+    /** Dessine la forme avec ce pinceau ; w : epaisseur du trait, en pixels. */
+    internal fun figure(c: Canvas, k: Place, px: Float, py: Float, r: Float, p: Paint, w: Float = 0f) {
+        if (r <= 0f) return
+        p.strokeWidth = w / r; c.save(); c.translate(px, py); c.scale(r, r); c.drawPath(FIGURES[k.ordinal], p); c.restore()
     }
+    internal fun glyph(c: Canvas, k: Place, px: Float, py: Float, r: Float, color: Int) { fill.color = color; figure(c, k, px, py, r, fill) }
 
-    /** Place i d'une file de n voyageurs : a droite de la station, dessous quand le telephone est debout. */
-    internal fun slot(st: Station, i: Int, n: Int): V2 {
-        val u = cam.scale
-        val cols = if (n > 8) 6 else 4
-        val gap = 19.5f * u
-        val far = if (st.hub) 42f else 31f
-        val left = x(st.pos) + if (cam.upright) -min(n, cols) * gap / 2 else far * u
-        val up = y(st.pos) + if (cam.upright) far * u else -21f * u
-        return V2(left + (i % cols + .5f) * gap, up + (i / cols + .5f) * gap)
-    }
+    /** Place i d'une file de n voyageurs, a l'ecran. */
+    internal fun slot(st: Station, i: Int, n: Int): V2 { val p = queues.at(st, i, n, if (st.hub) 42f else 31f); return V2(x(st.pos) + p.x * cam.scale, y(st.pos) + p.y * cam.scale) }
 
     internal fun drawQueue(c: Canvas, st: Station) {
         val size = st.waiting.size
@@ -1630,9 +1645,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         fun r(i: Int) = 7.4f * u * (if (i >= size - landing) 0f else if (i == size - 1 && pop < 1f) (if (pop < 0f) 0f else spring(pop)) else 1f)
         // Un lisere de la couleur du fond detache chaque forme des voies qui passent dessous.
         for (i in 0 until n) if (r(i) > 0f) {
-            shape(st.waiting[i], at[i].x, at[i].y, r(i))
-            stroke.color = ground; stroke.strokeWidth = 5f * u
-            c.drawPath(path, stroke)
+            stroke.color = ground; figure(c, st.waiting[i], at[i].x, at[i].y, r(i), stroke, 5f * u)
         }
         for (i in 0 until n) if (r(i) > 0f) glyph(c, st.waiting[i], at[i].x, at[i].y, r(i), ink)
     }
@@ -2803,6 +2816,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private fun settleNorth(g: Gesture) { if (g.turning && abs(yaw) < .11f && abs(pitch - Camera.TILT) < .06f) homing = true }
 
     companion object {
+        /** Formes de rayon 1, et les quatre pans d'un toit : un seul trace chacun, mis a l'echelle au moment de dessiner. */
+        private fun shut(q: List<V2>) = Path().apply { for ((i, v) in q.withIndex()) if (i == 0) moveTo(v.x, v.y) else lineTo(v.x, v.y); close() }
+        internal val FIGURES = Array(Place.entries.size) { shut(Glyphs.of(Place.entries[it])) }
+        internal val ROOF = listOf(listOf(V2(12f, -15f), V2(12f, 15f), V2(0f, 5f), V2(0f, -5f)), listOf(V2(12f, 15f), V2(-12f, 15f), V2(0f, 5f)),
+            listOf(V2(-12f, 15f), V2(-12f, -15f), V2(0f, -5f), V2(0f, 5f)), listOf(V2(-12f, -15f), V2(12f, -15f), V2(0f, -5f))).map(::shut)
         /** Une bretelle quitte la chaussee a cette distance du carrefour. */
         const val SEAM = Flyover.SEAM
         const val STEP = 1 / 60f

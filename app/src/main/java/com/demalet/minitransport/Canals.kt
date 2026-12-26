@@ -37,7 +37,12 @@ internal class Canals(private val g: GameView) {
     private fun rect(c: Canvas, l: Float, t: Float, r: Float, b: Float, k: Float, col: Int) { fill.color = col; if (k > 0f) c.drawRoundRect(l, t, r, b, k, k, fill) else c.drawRect(l, t, r, b, fill) }
     private fun disc(c: Canvas, x: Float, y: Float, r: Float, col: Int) { fill.color = col; c.drawCircle(x, y, r, fill) }
     private fun lit(col: Int, a: Float): Int { val k = cos(Math.toRadians((a + 125f).toDouble())).toFloat(); return if (k > 0) g.mix(col, PAPER, .26f * k) else g.mix(col, INK, -.3f * k) }
-    private fun face(c: Canvas, col: Int, vararg q: Float) { val p = g.path; p.rewind(); for (k in q.indices step 2) if (k == 0) p.moveTo(q[0], q[1]) else p.lineTo(q[k], q[k + 1]); p.close(); fill.color = col; c.drawPath(p, fill) }
+    /** Pans de toit : chaque forme n'est tracee qu'une fois, puis reprise telle quelle. */
+    private val faces = HashMap<Int, Pair<FloatArray, Path>>()
+    private fun face(c: Canvas, col: Int, vararg q: Float) {
+        val h = q.contentHashCode(); var e = faces[h]
+        if (e == null || !e.first.contentEquals(q)) { if (faces.size > 800) faces.clear(); val p = Path(); for (k in q.indices step 2) if (k == 0) p.moveTo(q[0], q[1]) else p.lineTo(q[k], q[k + 1]); p.close(); e = q to p; faces[h] = e }
+        fill.color = col; c.drawPath(e.second, fill) }
     /** Toit a quatre pans, le faitage dans le sens de la longueur ; gable : deux pans seulement. */
     private fun roof(c: Canvas, l: Float, t: Float, r: Float, b: Float, col: Int, a: Float, gable: Boolean = false) {
         val w = r - l; val h = b - t; val k = if (gable) 0f else min(w, h) / 2
@@ -79,9 +84,9 @@ internal class Canals(private val g: GameView) {
     /** Les bras d'eau et la mer, bordes d'un quai de pierre. */
     private fun waters(c: Canvas, s: Sim, rim: Boolean) {
         stroke.strokeCap = Paint.Cap.ROUND
-        if (rim) { stroke.color = stone; for (r in s.land.rivers) g.band(c, r.open, r.width + 7f); stroke.strokeWidth = 7f * g.cam.scale; for (l in s.land.open) c.drawPath(g.trace(l, true), stroke) }
+        if (rim) { stroke.color = stone; for (r in s.land.rivers) { g.keep(r.open); g.band(c, r.open, r.width + 7f) }; stroke.strokeWidth = 7f; for (l in s.land.open) g.area(c, l, stroke) }
         val col = sea; stroke.color = col; for (r in s.land.rivers) g.band(c, r.open, r.width)
-        fill.color = col; for (l in s.land.open) c.drawPath(g.trace(l, true), fill)
+        fill.color = col; for (l in s.land.open) g.area(c, l, fill)
     }
     /** Rides : de courts traits qui respirent, au large des rives ; portes par le vent ou par le fleuve, ils filent dans son sens. */
     private var ripples = emptyList<V2>(); private var rippleOf: Sim? = null
@@ -139,13 +144,14 @@ internal class Canals(private val g: GameView) {
         tracks = l.map { w -> val p = w.map(Cell::pos); val o = arrayListOf(p[0]); for (i in 1 until p.size - 1) { val a = (p[i - 1] + p[i]) * .5f; val b = (p[i] + p[i + 1]) * .5f; for (t in 0..4) { val u = t / 4f; o += a * ((1 - u) * (1 - u)) + p[i] * (2 * u * (1 - u)) + b * (u * u) } }; o += p.last(); Track(o) }
         return tracks
     }
-    private val arrows = Path()
-    /** Chevrons au fil de l'eau : on lit le sens du courant d'un coup d'oeil. */
+    private var arrows = FloatArray(0)
+    /** Chevrons au fil de l'eau : on lit le sens du courant d'un coup d'oeil. Des segments simples, que la carte graphique trace d'un coup. */
     private fun stream(c: Canvas, s: Sim) {
-        val l = tracks(s); if (l.isEmpty()) return; arrows.rewind(); val go = (g.clock * 34f) % 30f
-        for (t in l) { var m = go; while (m < t.length - 3f) { if (m > 3f) { val p = t.at(m); val d = t.dir(m); val n = d.perp() * 4.6f; val a = p + d * 3.4f; val b = p - d * 1.6f
-            arrows.moveTo(b.x + n.x, b.y + n.y); arrows.lineTo(a.x, a.y); arrows.lineTo(b.x - n.x, b.y - n.y) }; m += 30f } }
-        stroke.strokeCap = Paint.Cap.ROUND; stroke.color = g.alpha(PAPER, .84f - .24f * g.night); stroke.strokeWidth = 2.4f; g.world(c) { c.drawPath(arrows, stroke) }
+        val l = tracks(s); if (l.isEmpty()) return; val go = (g.clock * 34f) % 30f; var n = 0
+        val most = l.sumOf { (it.length / 30f).toInt() + 2 } * 8; if (arrows.size < most) arrows = FloatArray(most)
+        fun line(x: Float, y: Float, u: Float, v: Float) { arrows[n++] = x; arrows[n++] = y; arrows[n++] = u; arrows[n++] = v }
+        for (t in l) { var m = go; while (m < t.length - 3f) { if (m > 3f) { val p = t.at(m); val d = t.dir(m); val w = d.perp() * 4.6f; val a = p + d * 3.4f; val b = p - d * 1.6f; line(b.x + w.x, b.y + w.y, a.x, a.y); line(b.x - w.x, b.y - w.y, a.x, a.y) }; m += 30f } }
+        stroke.strokeCap = Paint.Cap.ROUND; stroke.color = g.mix(sea, PAPER, .84f - .24f * g.night); stroke.strokeWidth = 2.4f; g.world(c) { c.drawLines(arrows, 0, n, stroke) }
     }
     /** Avance du gel ou des nenuphars en chaque carreau, et de la vase partout a la fois. */
     val ice = FloatArray(4096); var mud = 0f; private set

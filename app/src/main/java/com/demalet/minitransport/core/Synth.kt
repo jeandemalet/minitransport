@@ -5,12 +5,21 @@ import kotlin.math.*
 
 enum class Timbre { BOIS, VERRE, CORDE, FEUTRE, SOUFFLE, NAPPE, CLIC }
 
-/** Synthetiseur temps reel : tout le son du jeu est calcule ici, aucun enregistrement. */
+/**
+ * Synthetiseur temps reel : tout le son du jeu est calcule ici, aucun enregistrement.
+ * Il tourne sans arret pendant une partie : une table remplace les sinus, un produit remplace les exponentielles, et chaque voix
+ * remplit son bloc d'un trait. Le telephone n'a presque rien a faire, et ne chauffe pas pour lui.
+ */
 class Synth(private val rate: Int = 48000) {
     private class Voice(val t: Timbre, val f: Float, val vel: Float, val pan: Float, var wait: Int, val dur: Float) {
         var n = 0
-        var ph = 0.0
-        var ph2 = 0.0
+        /** Phases, en tours. */
+        var ph = 0f
+        var ph2 = 0f
+        /** Enveloppes qui s'eteignent. */
+        var e1 = 1f
+        var e2 = 1f
+        var e3 = 1f
         var lp = 0f
         var string: FloatArray? = null
         var li = 0
@@ -29,58 +38,66 @@ class Synth(private val rate: Int = 48000) {
     @Volatile var latency = 0f
     private var fl = 0f
     private var fr = 0f
-    private val combs = intArrayOf(1687, 1931, 2053, 2251, 2399, 2647).map { FloatArray(it * rate / 48000) }
+    private val combs = intArrayOf(1687, 1931, 2053, 2251, 2399, 2647).map { FloatArray(it * rate / 48000) }.toTypedArray()
     private val ci = IntArray(6)
     private val damp = FloatArray(6)
     /** Diffusion : la salle devient un souffle, sans echo distinct. */
-    private val smear = intArrayOf(556, 441, 341, 579, 464, 364).map { FloatArray(it * rate / 48000) }
+    private val smear = intArrayOf(556, 441, 341, 579, 464, 364).map { FloatArray(it * rate / 48000) }.toTypedArray()
     private val si = IntArray(6)
     private fun diffuse(x: Float, from: Int): Float { var a = x
-        for (k in from until from + 3) { val b = smear[k]; val o = b[si[k]]; val u = a + .5f * o; b[si[k]] = u; si[k] = (si[k] + 1) % b.size; a = o - .5f * u }
+        for (k in from until from + 3) { val b = smear[k]; val i = si[k]; val o = b[i]; val u = a + .5f * o; b[i] = u; si[k] = if (i + 1 == b.size) 0 else i + 1; a = o - .5f * u }
         return a }
     /** Niveau moyen : quand tout joue a la fois, l'ensemble baisse au lieu de saturer. */
     private var level = 0f
-    private val noise = java.util.Random(5)
+    /** Secondes de silence : la salle s'est tue, plus rien a calculer. */
+    private var quiet = 0
+    private var left = FloatArray(0)
+    private var right = FloatArray(0)
+    private var seed = 5
+    private fun noise(): Float { seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5); return seed * 4.656613e-10f }
 
     fun play(t: Timbre, midi: Float, vel: Float, pan: Float = 0f, delay: Float = 0f, dur: Float = 1f) {
         pending += Voice(t, 440f * 2f.pow((midi - 69) / 12), vel, pan.coerceIn(-1f, 1f), (delay * rate).toInt(), dur)
     }
 
-    private fun sample(v: Voice): Float {
-        val x = v.n / rate.toFloat()
-        val w = 2 * PI * v.f / rate
-        v.ph += w
+    /** Sinus d'un angle en tours, positif. */
+    private fun wave(turn: Float): Float { val q = (turn - turn.toInt()) * TABLE; val i = q.toInt(); val a = SINE[i]; return a + (SINE[i + 1] - a) * (q - i) }
+    /** Ce qui reste d'une enveloppe d'un echantillon a l'autre. */
+    private fun fade(k: Float) = exp(-k / rate)
+    private fun pluck(v: Voice): FloatArray { val d = rate / v.f - .5f; var n = d.toInt(); var q = d - n; if (q < .2f) { n--; q += 1f }
+        v.fine = (1 - q) / (1 + q)
+        return FloatArray(max(8, n)).also { a -> var p = 0f; repeat(2) { for (i in a.indices) { p += .26f * (noise() - p); a[i] = p } }; val m = a.average().toFloat(); for (i in a.indices) a[i] -= m; v.string = a } }
+
+    /** Ajoute une voix au bloc, de l'echantillon from au dernier. */
+    private fun sound(v: Voice, from: Int, size: Int) {
+        val gl = v.vel * (1 - max(0f, v.pan) * .7f); val gr = v.vel * (1 + min(0f, v.pan) * .7f)
+        val inv = 1f / rate; val step = v.f / rate; var n = v.n; var p = v.ph; var e1 = v.e1; var e2 = v.e2; var e3 = v.e3; val l = left; val r = right
         // Des partiels entiers, une attaque ronde : rien ne frotte, rien ne claque.
-        return when (v.t) {
-            Timbre.BOIS -> min(1f, x / .007f) * (sin(v.ph).toFloat() * exp(-x * 5f) + .13f * sin(v.ph * 4).toFloat() * exp(-x * 26f))
-            Timbre.VERRE -> min(1f, x / .01f) * .8f * (sin(v.ph).toFloat() * exp(-x * 2f) + .16f * sin(v.ph * 2).toFloat() * exp(-x * 5f) + .06f * sin(v.ph * 3).toFloat() * exp(-x * 9f))
-            Timbre.FEUTRE -> min(1f, x / .022f) * exp(-x * 2.6f) * sin(v.ph + .55 * exp(-x * 6f) * sin(v.ph)).toFloat()
-            Timbre.CORDE -> {
-                val l = v.string ?: (rate / v.f - .5f).let { d ->
-                    var n = d.toInt(); var q = d - n; if (q < .2f) { n--; q += 1f }
-                    v.fine = (1 - q) / (1 + q)
-                    FloatArray(max(8, n)).also { a -> var p = 0f; repeat(2) { for (i in a.indices) { p += .26f * ((noise.nextFloat() * 2 - 1) - p); a[i] = p } }; val m = a.average().toFloat(); for (i in a.indices) a[i] -= m; v.string = a }
-                }
-                val a = l[v.li]; val j = (v.li + 1) % l.size
-                val u = (a + v.lp) * .4982f; v.lp = a
-                v.y1 = v.fine * u + v.x1 - v.fine * v.y1; v.x1 = u
-                l[v.li] = v.y1; v.li = j
-                min(1f, x / .006f) * a * 1.9f
-            }
-            Timbre.SOUFFLE -> {
-                v.lp += .08f * ((noise.nextFloat() * 2 - 1) - v.lp)
-                min(1f, x / .16f) * exp(-max(0f, x - .3f) * 3f) * (.75f * sin(v.ph + .06 * sin(2 * PI * 4 * x)).toFloat() + .08f * v.lp)
-            }
-            Timbre.NAPPE -> {
-                v.ph2 += w * 1.0022
-                val e = min(1f, x / 2.8f) * ((v.dur - x) / 3.4f).coerceIn(0f, 1f)
-                e * e * (3 - 2 * e) * .5f * (sin(v.ph) + sin(v.ph2) + .3 * sin(v.ph * 2) + .16 * sin(v.ph2 * 3) + .07 * sin(v.ph * 4)).toFloat()
-            }
-            Timbre.CLIC -> {
-                v.lp += .35f * ((noise.nextFloat() * 2 - 1) - v.lp)
-                min(1f, x / .002f) * exp(-x * 60f) * (v.lp * .3f + .7f * sin(v.ph).toFloat())
-            }
+        when (v.t) {
+            Timbre.BOIS -> { val d1 = fade(5f); val d2 = fade(26f)
+                for (i in from until size) { p += step; if (p >= 1f) p -= 1f; val s = min(1f, n * inv / .007f) * (wave(p) * e1 + .13f * wave(p * 4) * e2); e1 *= d1; e2 *= d2; n++; l[i] += s * gl; r[i] += s * gr } }
+            Timbre.VERRE -> { val d1 = fade(2f); val d2 = fade(5f); val d3 = fade(9f)
+                for (i in from until size) { p += step; if (p >= 1f) p -= 1f; val s = min(1f, n * inv / .01f) * .8f * (wave(p) * e1 + .16f * wave(p * 2) * e2 + .06f * wave(p * 3) * e3); e1 *= d1; e2 *= d2; e3 *= d3; n++; l[i] += s * gl; r[i] += s * gr } }
+            Timbre.FEUTRE -> { val d1 = fade(2.6f); val d2 = fade(6f); val bend = .55f / TURN
+                for (i in from until size) { p += step; if (p >= 1f) p -= 1f; val s = min(1f, n * inv / .022f) * e1 * wave(p + 1f + bend * e2 * wave(p)); e1 *= d1; e2 *= d2; n++; l[i] += s * gl; r[i] += s * gr } }
+            Timbre.CORDE -> { val b = v.string ?: pluck(v); var k = v.li; val m = b.size; val fine = v.fine; var lp = v.lp; var x1 = v.x1; var y1 = v.y1
+                for (i in from until size) { val a = b[k]; val u = (a + lp) * .4982f; lp = a; y1 = fine * u + x1 - fine * y1; x1 = u; b[k] = y1; if (++k == m) k = 0
+                    val s = min(1f, n * inv / .006f) * a * 1.9f; n++; l[i] += s * gl; r[i] += s * gr }
+                v.li = k; v.lp = lp; v.x1 = x1; v.y1 = y1 }
+            Timbre.SOUFFLE -> { var lp = v.lp; val d1 = fade(3f); val sway = .06f / TURN
+                for (i in from until size) { val x = n * inv; p += step; if (p >= 1f) p -= 1f; lp += .08f * (noise() - lp); if (x > .3f) e1 *= d1
+                    val s = min(1f, x / .16f) * e1 * (.75f * wave(p + 1f + sway * wave(4 * x)) + .08f * lp); n++; l[i] += s * gl; r[i] += s * gr }
+                v.lp = lp }
+            Timbre.NAPPE -> { var q = v.ph2; val near = step * 1.0022f
+                for (i in from until size) { val x = n * inv; p += step; if (p >= 1f) p -= 1f; q += near; if (q >= 1f) q -= 1f
+                    val e = min(1f, x / 2.8f) * ((v.dur - x) / 3.4f).coerceIn(0f, 1f)
+                    val s = e * e * (3 - 2 * e) * .5f * (wave(p) + wave(q) + .3f * wave(p * 2) + .16f * wave(q * 3) + .07f * wave(p * 4)); n++; l[i] += s * gl; r[i] += s * gr }
+                v.ph2 = q }
+            Timbre.CLIC -> { var lp = v.lp; val d1 = fade(60f)
+                for (i in from until size) { p += step; if (p >= 1f) p -= 1f; lp += .35f * (noise() - lp); val s = min(1f, n * inv / .002f) * e1 * (lp * .3f + .7f * wave(p)); e1 *= d1; n++; l[i] += s * gl; r[i] += s * gr }
+                v.lp = lp }
         }
+        v.n = n; v.ph = p; v.e1 = e1; v.e2 = e2; v.e3 = e3
     }
 
     private fun life(v: Voice) = when (v.t) {
@@ -88,44 +105,40 @@ class Synth(private val rate: Int = 48000) {
         Timbre.SOUFFLE -> 1.8f; Timbre.NAPPE -> v.dur; Timbre.CLIC -> .12f
     }
 
+    /** Tangente hyperbolique, a un dix-millieme pres : la saturation douce de la sortie. */
+    private fun soft(x: Float): Float { if (x > 4.9f) return 1f; if (x < -4.9f) return -1f; val s = x * x
+        return (x * (135135f + s * (17325f + s * (378f + s))) / (135135f + s * (62370f + s * (3150f + s * 28f)))).coerceIn(-1f, 1f) }
+
     /** Remplit out (stereo entrelacee, de -1 a 1). */
     fun render(out: FloatArray) {
         while (true) { val v = pending.poll() ?: break; if (voices.size < 28) voices += v }
-        val cut = .42f - .2f * night
-        var i = 0
-        while (i < out.size) {
-            var l = 0f
-            var r = 0f
-            for (k in voices.indices) {
-                val v = voices[k]
-                if (v.wait > 0) { v.wait--; continue }
-                val s = sample(v) * v.vel
-                v.n++
-                l += s * (1 - max(0f, v.pan) * .7f)
-                r += s * (1 + min(0f, v.pan) * .7f)
-            }
-            fl += cut * (l - fl)
-            fr += cut * (r - fr)
-            val send = (fl + fr) * .5f
+        val size = out.size / 2
+        if (voices.isNotEmpty()) quiet = 0 else if (quiet > rate * 4) { out.fill(0f); return }
+        if (left.size != size) { left = FloatArray(size); right = FloatArray(size) } else { left.fill(0f); right.fill(0f) }
+        for (k in voices.indices) { val v = voices[k]; if (v.wait >= size) { v.wait -= size; continue }; val from = v.wait; v.wait = 0; sound(v, from, size) }
+        val cut = .42f - .2f * night; val vol = volume; var fl = fl; var fr = fr; var level = level
+        for (i in 0 until size) {
+            fl += cut * (left[i] - fl)
+            fr += cut * (right[i] - fr)
+            val send = (fl + fr) * .1f
             var wl = 0f
             var wr = 0f
-            for (c in combs.indices) {
-                val b = combs[c]
-                val o = b[ci[c]]
-                damp[c] += .3f * (o - damp[c])
-                b[ci[c]] = send * .2f + damp[c] * .87f
-                ci[c] = (ci[c] + 1) % b.size
-                if (c % 2 == 0) wl += o else wr += o
+            for (c in 0..5) {
+                val b = combs[c]; val j = ci[c]; val o = b[j]; val d = damp[c] + .3f * (o - damp[c])
+                damp[c] = d; b[j] = send + d * .87f; ci[c] = if (j + 1 == b.size) 0 else j + 1
+                if (c and 1 == 0) wl += o else wr += o
             }
             val a = fl * .85f + diffuse(wl, 0) * .5f; val b = fr * .85f + diffuse(wr, 3) * .5f; val m = max(abs(a), abs(b))
             level += (if (m > level) .004f else .00003f) * (m - level)
-            val g = volume * if (level > .2f) sqrt(.2f / level) else 1f
-            out[i] = tanh(a * g * 1.3f)
-            out[i + 1] = tanh(b * g * 1.3f)
-            i += 2
+            val g = vol * 1.3f * if (level > .2f) sqrt(.2f / level) else 1f
+            out[2 * i] = soft(a * g)
+            out[2 * i + 1] = soft(b * g)
+            if (m < 1e-5f) quiet++ else quiet = 0
         }
+        this.fl = fl; this.fr = fr; this.level = level
         voices.removeAll { it.wait <= 0 && it.n > life(it) * rate }
     }
+    private companion object { const val TABLE = 4096; const val TURN = 6.2831855f; val SINE = FloatArray(TABLE + 2) { sin(2 * PI * it / TABLE).toFloat() } }
 }
 
 /**

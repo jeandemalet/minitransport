@@ -152,7 +152,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (d.len < 40f + m) return false
             if (x.air) s.field(x).let { f -> if (distToSegment(p, f.mid - f.axis * 88f, f.mid + f.axis * 88f) < 20f + m || distToSegment(p, f.hall - f.axis * 26f, f.hall + f.axis * 26f) < 14f + m) return false }
             // La file des voyageurs garde sa place.
-            if (if (g.cam.upright) d.x in -m..(104f + m) && abs(d.y) < 60f + m else d.x in -m..(145f + m) && abs(d.y) < 42f + m) return false
+            if (g.queues.near(x, d, m)) return false
         }
         return s.state.houses.none { it.pos.dist(p) < 24f + m } && s.state.shops.none { it.body.dist(p) < (if (s.state.canal) 66f else 52f) + m || it.pos.dist(p) < 38f + m }
     }
@@ -184,7 +184,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // La ville grandit avec les voyageurs transportes.
         val top = if (s.state.free) 900 else goals(s.state.game, s.state.city, s.state.twist).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
-        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
+        val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.piers.sumOf { it.cell * 31 + 1 }, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size)
         if (key != plantKey || done.isNotEmpty()) {
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
@@ -445,11 +445,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
     }
     /** Place dans la file, sur la carte : meme rangement que le plan. */
-    private fun slot(x: Station, i: Int, n: Int): V2 {
-        val cols = if (n > 8) 6 else 4; val far = if (x.hub) 44f else 34f; val up = g.cam.upright
-        val a = (if (up) -min(n, cols) * 9.75f else far) + (i % cols + .5f) * 19.5f; val b = (if (up) far else -21f) + (i / cols + .5f) * 19.5f
-        return x.pos + if (up) V2(b, -a) else V2(a, b)
-    }
+    private fun slot(x: Station, i: Int, n: Int) = x.pos + g.queues.world(g.queues.at(x, i, n, if (x.hub) 44f else 34f))
     private fun token(k: Place, p: V2, h: Float, r: Float, tint: Int = g.ink, tall: Float = min(r, 7f) * .8f) {
         if (r > 0f) stage.put(Kit.tokenKey[k.ordinal], p.x, p.y, h, g.cam.angle, r, tint, rough = .36f, ky = tall, make = Kit.token[k.ordinal])
     }

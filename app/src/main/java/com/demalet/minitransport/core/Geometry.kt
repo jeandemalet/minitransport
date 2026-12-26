@@ -2,15 +2,22 @@ package com.demalet.minitransport.core
 
 import kotlin.math.*
 
-data class V2(val x: Float, val y: Float) {
+/** Point ou vecteur du plan, range dans un seul nombre : des dizaines de milliers se calculent par image, sans rien laisser a ramasser. */
+@JvmInline value class V2(private val both: Long) {
+    constructor(x: Float, y: Float) : this((x.toRawBits().toLong() shl 32) or (y.toRawBits().toLong() and 0xFFFFFFFFL))
+    val x get() = Float.fromBits((both shr 32).toInt())
+    val y get() = Float.fromBits(both.toInt())
+    operator fun component1() = x
+    operator fun component2() = y
     operator fun plus(o: V2) = V2(x + o.x, y + o.y)
     operator fun minus(o: V2) = V2(x - o.x, y - o.y)
     operator fun times(k: Float) = V2(x * k, y * k)
-    val len get() = hypot(x, y)
-    fun dist(o: V2) = hypot(x - o.x, y - o.y)
+    val len get() = sqrt(x * x + y * y)
+    fun dist(o: V2): Float { val a = x - o.x; val b = y - o.y; return sqrt(a * a + b * b) }
     fun unit(): V2 { val l = len; return if (l < 1e-5f) V2(1f, 0f) else V2(x / l, y / l) }
     fun perp() = V2(-y, x)
-    fun rot(a: Float) = V2(x * cos(a) - y * sin(a), x * sin(a) + y * cos(a))
+    fun rot(a: Float): V2 { val c = cos(a); val s = sin(a); return V2(x * c - y * s, x * s + y * c) }
+    override fun toString() = "($x, $y)"
 }
 
 fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

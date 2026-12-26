@@ -42,7 +42,7 @@ class Lagoon(private val s: Sim, private val basins: Basins, val currents: Curre
     /** Cote de la rive ou le ponton s'amarre. */
     fun bank(c: Int): V2? {
         if (moored != s.net.version) { moored = s.net.version; banks.clear() }
-        return banks.getOrPut(c) { basins.bank(c) { n -> s.net.has(c, n) && !s.net.open(n) } ?: basins.bank(c) ?: NOWHERE }.takeIf { it !== NOWHERE }
+        return banks.getOrPut(c) { basins.bank(c) { n -> s.net.has(c, n) && !s.net.open(n) } ?: basins.bank(c) ?: NOWHERE }.takeIf { it != NOWHERE }
     }
     /** Rives deja cherchees : l'image les redemande pour chaque passant. */
     private val banks = HashMap<Int, V2>(); private var moored = -1

@@ -76,6 +76,7 @@ Jeu Android de réseau de transport, en trois jeux séparés : les **rails** (tr
 - Défi du jour (`core/Daily.kt`) : la date donne le jeu, la ville, la carte et une règle parmi douze (`Twist`), les mêmes pour tout le monde. Cinq semaines se rejouent, une partie et un meilleur score par jour (`Store.challenge`). `CoreTest.dailies` mesure la durée de chaque règle.
 - Sons : `SON=1` et `CoreTest.listen` enregistrent chaque jeu et chaque signal en WAV. Un téléphone ne rend rien sous 250 Hz : tout son utile a des harmoniques au-dessus.
 - Téléphone couché ou debout, thème clair, sombre ou celui du téléphone. Deux doigts : zoom. S Pen : survol, paume ignorée, bouton pour retirer un arrêt.
+- Repères de bord (`Beacon.kt`) : une station, un immeuble ou une maison qui déborde hors de l'écran s'annonce au bord, avec son anneau d'alarme ; un toucher y mène la carte. Carte agrandie, un tracé ou un objet tenu au bord la fait défiler.
 
 ## Maquette 3D
 

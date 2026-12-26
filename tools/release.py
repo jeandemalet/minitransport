@@ -12,7 +12,7 @@
 Le jeton GitHub vient de Git (gestionnaire d'identifiants), il n'est jamais affiche.
 Les acces FTPS viennent de l'outil du site (Desktop/New Website/tools/publier.py).
 """
-import argparse, ftplib, hashlib, importlib.util, io, json, os, re, subprocess, urllib.error, urllib.request, uuid
+import argparse, base64, ftplib, hashlib, importlib.util, io, json, os, re, subprocess, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,11 +81,17 @@ def ensure_repo():
         raise SystemExit('ARRET : le depot devrait etre public, le jeu y prend ses mises a jour')
 
 
+def profile():
+    """Profil de compilation (.dm) pose a cote de l'APK a l'installation : Android compile le jeu tout de suite, sans attendre une nuit."""
+    d = APK.parent / 'baselineProfiles/0/app-release.dm'
+    return base64.b64encode(d.read_bytes()).decode()
+
+
 def publish(name, code, notes):
     data = APK.read_bytes()
     # Meme nom que sur le site : le jeu lit le manifeste du site et prend ce fichier ici.
     apk = f'MiniTransport-{name}-{hashlib.sha256(data).hexdigest()[:12]}.apk'
-    manifest = dict(version=name, versionCode=code, file=apk, sha256=hashlib.sha256(data).hexdigest(), size=len(data), notes=notes or None)
+    manifest = dict(version=name, versionCode=code, file=apk, sha256=hashlib.sha256(data).hexdigest(), size=len(data), notes=notes or None, profile=profile())
     # Brouillon tant que les deux fichiers ne sont pas en place : le jeu ne voit jamais une version incomplete.
     rel = api('POST', f'https://api.github.com/repos/{REPO}/releases', {'tag_name': 'v' + name, 'name': f'Mini Transport {name}', 'body': notes or name, 'draft': True})
     up = rel['upload_url'].split('{')[0] + '?name='
@@ -105,7 +111,7 @@ def publish_site(name, code, notes):
     data = APK.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     apk = f'MiniTransport-{name}-{digest[:12]}.apk'
-    manifest = dict(version=name, versionCode=code, file=apk, sha256=digest, size=len(data), notes=notes or None)
+    manifest = dict(version=name, versionCode=code, file=apk, sha256=digest, size=len(data), notes=notes or None, profile=profile())
     spec = importlib.util.spec_from_file_location('publier', SITE_TOOL)
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
