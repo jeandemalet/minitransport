@@ -34,7 +34,7 @@ class Strain(private val g: Sim) {
     private fun seg(l: Int, a: Int, b: Int) = l * 1_000_000_000_000L + min(a, b) * 1_000_000L + max(a, b)
 
     /** Rues chargees : troncon et intensite, de 0 a 1. */
-    fun streets(): Map<Int, Float> = heat.entries.mapNotNull { (k, v) -> val x = level((v - .3f) / 1.5f); if (x > 0f && Cell.ends(k.toInt()).let { (a, b) -> g.net.has(a, b) }) k.toInt() to x else null }.toMap()
+    fun streets(): Map<Int, Float> = heat.entries.mapNotNull { (k, v) -> val x = level((v - .2f) / 1.1f); if (x > 0f && Cell.ends(k.toInt()).let { (a, b) -> g.net.has(a, b) }) k.toInt() to x else null }.toMap()
     /** Troncon i de la ligne : intensite, de 0 a 1. */
     fun rail(l: Line, i: Int): Float = level(((heat[seg(l.id, l.stops[i], l.stops[(i + 1) % l.stops.size])] ?: 0f) - .2f) / .6f)
     private fun level(x: Float) = x.coerceIn(0f, 1f)

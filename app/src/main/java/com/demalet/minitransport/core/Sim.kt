@@ -646,7 +646,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Case de stationnement devant le batiment. */
     private fun bay(s: Shop, c: Car): V2 { if (c.bike) { val n = state.cars.filter { it.bike && it.stopped && it.to == s.id }.indexOf(c).coerceAtLeast(0); return s.pos + s.way.perp() * (if (n % 2 == 0) 27.5f else -27.5f) + s.way * (6f + n / 2 * 7f) }
-        if (c.slot < 0) { var used = 0; for (o in state.cars) if (o !== c && !o.bike && o.stopped && o.to == s.id && o.slot >= 0) used = used or (1 shl o.slot); c.slot = (0..29).first { used and (1 shl it) == 0 } }
+        if (c.slot < 0) { var used = 0; for (o in state.cars) if (o !== c && !o.bike && o.stopped && o.to == s.id && o.slot >= 0) used = used or (1 shl o.slot); c.slot = (0..29).firstOrNull { used and (1 shl it) == 0 } ?: 0 }
         val n = c.slot; return s.pos + s.way * 14f + s.way.perp() * ((n % 4 - 1.5f) * 12.4f) }
     fun atHome(c: Car) = c.stopped && c.to < 0
     /** Devant de la maison : la ou sa porte d'eau s'ouvre ; sans canal, vers l'eau la plus proche. */
@@ -1630,7 +1630,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         /** Villes dont le caractere pese plus, ou moins, que leur rang : mesure de meme. */
         private val EASE = mapOf("budapest" to .93f, "lasvegas" to .85f, "jaipur" to .88f, "osaka" to .88f, "istanbul" to .77f, "tokyo" to .84f, "petersbourg" to .9f)
         private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f,
-            "v_venise" to .93f, "v_amsterdam" to .9f, "v_copenhague" to 1.05f, "v_sete" to 1.1f, "v_lauderdale" to .96f, "v_annecy" to .94f, "v_alappuzha" to .93f, "v_chioggia" to .92f)
+            "v_venise" to .93f, "v_amsterdam" to .9f, "v_copenhague" to 1.05f, "v_sete" to 1.05f, "v_lauderdale" to .96f, "v_annecy" to .94f, "v_alappuzha" to .93f, "v_chioggia" to .92f)
         /** Villes d'eau : marge au bord des rives, pression au premier matin. */
         const val BANK = 14f
         const val CANAL_EASY = .35f
