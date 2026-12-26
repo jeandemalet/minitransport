@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
 import com.demalet.minitransport.core.*
+import com.demalet.minitransport.stage.Clime
 import com.demalet.minitransport.core.Camera
 import kotlin.math.*
 
@@ -320,9 +321,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Mois du calendrier : la partie s'ouvre a sa saison. Fixe pour les essais. */
     internal var month = java.time.LocalDate.now().monthValue
     /** Part d'annee d'une ville, et sa saison selon son pays. La ou la neige bloque les rues, l'hiver ne finit pas. */
-    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(month, s.state.time)
-    internal fun season(s: Sim): Season { val e = Year.at(finder.phase(phase(s)))
-        return when (com.demalet.minitransport.stage.Clime.of(s.state.city)) { com.demalet.minitransport.stage.Clime.DESERT, com.demalet.minitransport.stage.Clime.TROPIQUE -> Season.NONE; com.demalet.minitransport.stage.Clime.SUD -> e.scaled(0f, .6f, .8f); com.demalet.minitransport.stage.Clime.VIGNES -> e.scaled(.75f, 1f, .8f); else -> e } }
+    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(month, if (demo) 0f else s.state.time)
+    private var seasonNow = Season.NONE; private var seasonKey = ""; private var seasonAt = -1f
+    internal fun season(s: Sim): Season {
+        val p = finder.phase(phase(s)); if (abs(p - seasonAt) < .002f && seasonKey == s.state.city) return seasonNow
+        seasonAt = p; seasonKey = s.state.city; val e = Year.at(p)
+        seasonNow = when (Clime.of(s.state.city)) { Clime.DESERT, Clime.TROPIQUE -> Season.NONE; Clime.SUD -> e.scaled(0f, .6f, .8f); Clime.VIGNES -> e.scaled(.75f, 1f, .8f); else -> e }
+        return seasonNow
+    }
     internal val ride = Ride(this)
     internal val beacon = Beacon(this)
     internal val queues = Queues(this)
@@ -773,7 +779,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         blush.sky(c)
         for (k in s.state.cars) if (up(k)) drawAuto(c, s, k)
         habits.crowds(c, s); drawRings(c)
-        drawPins(c, s); habits.sky(c, s)
+        drawPins(c, s); habits.sky(c, s); habits.drift(c, s)
     }
 
     /** Taille d'une station : naissance, rebonds sur les notes, battement d'alerte. */
@@ -937,7 +943,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             for ((i, t) in grove.withIndex()) { val p = t.first
                 rooted[i] = !s.land.water(p, 16f) && !s.land.hill(p, 14f) && s.net.nodes.none { Cell.pos(it).dist(p) < 36f } && s.state.houses.none { it.pos.dist(p) < 34f } && s.state.shops.none { it.body.dist(p) < 66f || it.pos.dist(p) < 50f } }
         }
-        val leaf = mix(ground, LEAF, .42f); val u = cam.scale; val film = poster
+        val u = cam.scale; val film = poster; val e = season(s); val green = mix(ground, LEAF, .42f)
         for ((i, t) in grove.withIndex()) { val (p, r) = t; val a = x(p); val b = y(p); val m = r * u
             // Rien ne pousse sous le nom, le compte et les boutons.
             val bare = if (film != null) film.bare(b, m) else if (demo) if (upright) b > cam.h * .53f else a < cam.w * .42f
@@ -946,7 +952,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             leafy[i] = if (fresh) goal else leafy[i] + (goal - leafy[i]) * min(1f, frame * 7f)
             if (leafy[i] < .02f) continue
             val z = m * leafy[i] * (1f + .03f * sin(clock * 1.3f + p.x))
-            fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .09f); c.drawCircle(a - z * .16f, b - z * .18f, z * .7f, fill) }
+            // Les arbres du plan suivent aussi la saison, chacun a son heure.
+            var leaf = green
+            if (e.bloom > 0f && i % 3 == 0) leaf = mix(leaf, mix(ground, 0xFFDC93A2.toInt(), .5f), e.bloom)
+            if (e.gold > 0f) leaf = mix(leaf, mix(ground, FALL[i % 3], .5f), (e.gold * 1.5f - i % 7 / 14f).coerceIn(0f, 1f))
+            if (e.snow > 0f) leaf = mix(leaf, mix(ground, 0xFF9FB4C0.toInt(), .3f), e.snow)
+            fill.color = alpha(INK, .1f); c.drawCircle(a + 3f * u, b + 4f * u, z, fill); fill.color = leaf; c.drawCircle(a, b, z, fill); fill.color = mix(leaf, PAPER, .09f + .5f * e.snow); c.drawCircle(a - z * .16f, b - z * .18f, z * .7f, fill) }
     }
 
     /** Courbes de niveau de chaque colline. */
@@ -2897,6 +2908,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Trame des carreaux. */
         private val DOTS = (1 until (WORLD_W / Cell.SIZE).toInt()).flatMap { i -> (1 until (WORLD_H / Cell.SIZE).toInt()).flatMap { j -> listOf(i * Cell.SIZE, j * Cell.SIZE) } }.toFloatArray()
         const val LINE_W = 11f
+        /** Feuilles d'automne, sur le plan et dans l'air. */
+        internal val FALL = intArrayOf(0xFFD9A048.toInt(), 0xFFC8743C.toInt(), 0xFFA64E38.toInt())
         /** Hauteur de la boussole, et rang du bouton 3D. */
         const val NORTH = 86f
         const val SOLID = 3

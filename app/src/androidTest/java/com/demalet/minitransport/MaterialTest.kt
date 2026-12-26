@@ -31,7 +31,12 @@ class MaterialTest {
                 vec4 y = materialParams.year;
                 if (y.x + y.y + y.z > 0.004) {
                     highp vec3 p = getUserWorldPosition();
-                    if (materialParams.leafy > 0.0) {
+                    float grass = 1.0;
+                    if (materialParams.leafy < 0.0) {
+                        // Le gazon d'une maison : lui seul prend la saison, le toit garde la couleur du jeu.
+                        grass = v.a > 0.75 ? smoothstep(0.0, 0.02, min(c.g - c.r, c.g - c.b)) : 0.0;
+                        c *= mix(vec3(1.0), vec3(1.12, 0.93, 0.68), 0.7 * y.y * grass) * mix(vec3(1.0), vec3(0.95, 1.05, 0.82), 0.8 * y.z * grass);
+                    } else if (materialParams.leafy > 0.0) {
                         float leaf = v.a < 0.25 ? 1.0 : v.a > 0.75 ? smoothstep(0.0, 0.05, min(c.g - c.r, c.g - c.b)) : 0.0;
                         // Les cerisiers, roses, rougissent aussi ; chaque arbre tourne a son heure.
                         float pink = v.a > 0.75 ? smoothstep(0.12, 0.2, c.r - c.g) * step(c.g, c.b) : 0.0;
@@ -44,7 +49,7 @@ class MaterialTest {
                         c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))) * vec3(1.06, 0.98, 0.9), 0.6 * y.x * materialParams.leafy * max(leaf, pink));
                     }
                     float top = smoothstep(0.28, 0.72, getWorldGeometricNormalVector().y + 0.3 * (noise(p.xz * 13.0 + p.y * 9.0) - 0.5));
-                    c = mix(c, white(y.w), 0.95 * top * smoothstep(0.0, 0.7, y.x) * (1.0 - lamp));
+                    c = mix(c, white(y.w), 0.95 * top * smoothstep(0.0, 0.7, y.x) * (1.0 - lamp) * grass);
                 }
                 material.baseColor = vec4(c * shade(getUserWorldPosition().xz), 1.0);
                 material.roughness = mix(materialParams.rough, 0.2, lamp); material.metallic = 0.0; material.reflectance = 0.42;

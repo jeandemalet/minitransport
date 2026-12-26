@@ -198,7 +198,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         val leaf = dusky(e.clime.leaf, n); val dark = dusky(e.clime.dark, n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
         val late = n > .5f
-        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), wild = true, make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
+        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), leafy = 0f, make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
         for (q0 in groves) {
             val kind = q0.kind; val some = q0.some; val name = q0.name; names += name
             if (q0.late != (kind > 1 && late)) { q0.late = kind > 1 && late; q0.key = Any() }
@@ -633,7 +633,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         for (e in g.lost) { val z = e.left(g.clock); if (z > .02f) fix("lost${e.key}", listOf((z * 40).toInt(), e.t.pts, e.tier, v), LINE_COLORS[2], .6f, make = highway(s, e.t, z, e.tier)) }
         for (c in q.rounds) Cell.pos(c).let { val z = g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f); val h = slopes(it)
-            stage.put("rim", it.x, it.y, h, 0f, z, edge, rough = .85f, make = Kit.rim); stage.put("ring", it.x, it.y, h, 0f, z, asphalt, rough = .9f, make = Kit.ring); stage.put("island", it.x, it.y, .4f + h, 0f, z, 0xFF7FA06B.toInt(), make = Kit.island) }
+            stage.put("rim", it.x, it.y, h, 0f, z, edge, rough = .85f, make = Kit.rim); stage.put("ring", it.x, it.y, h, 0f, z, asphalt, rough = .9f, make = Kit.ring); stage.put("island", it.x, it.y, .4f + h, 0f, z, dusky(0x7FA06B, n), leafy = 1f, make = Kit.island) }
         for (c in q.lights) {
             val p = Cell.pos(c); val z = g.spring((g.clock - (g.roundAt[-c] ?: -9f)) / .4f)
             for (m in s.net.around(c)) {
@@ -641,7 +641,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 stage.put("bulb", o.x, o.y, slopes(p), 0f, z, if (s.net.green(c, m)) 0xFF5FC48C.toInt() else 0xFFE2503E.toInt(), 1.8f, make = Kit.bulb)
             }
         }
-        for (h in q.houses) (h.id % 3).let { val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val y = perch(h.pos); val z = pop(h.id, .5f) * .92f; stage.put("house$it", h.pos.x, h.pos.y, y, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, make = Kit.house(it)); if (h.color == CAB) stage.put("depot$it", h.pos.x, h.pos.y, y, a, z, glow = .3f + n * 1.6f, make = Folk.depot(it)) }
+        for (h in q.houses) (h.id % 3).let { val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val y = perch(h.pos); val z = pop(h.id, .5f) * .92f; stage.put("house$it", h.pos.x, h.pos.y, y, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, leafy = -1f, make = Kit.house(it)); if (h.color == CAB) stage.put("depot$it", h.pos.x, h.pos.y, y, a, z, glow = .3f + n * 1.6f, make = Folk.depot(it)) }
         for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
         for (k in q.cars) {
             if (s.atHome(k)) continue
@@ -692,7 +692,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             stage.put("vault", a.x, a.y, 0f, d.yaw(), min(1f, z * 3f), make = Venice.mouth); if (z > .9f) stage.put("vault", b.x, b.y, 0f, (d * -1f).yaw(), g.spring((z - .9f) * 10f), make = Venice.mouth)
             var x = 46f; while (x < l * z - 40f) { val p = a + d * x; if ((shape?.coast?.dug(p) ?: 99f) > 9f && q.houses.none { it.pos.dist(p) < 30f } && q.shops.none { it.body.dist(p) < 62f }) stage.put("well", p.x, p.y, 0f, 0f, 1f, make = Venice.well); x += 40f }
         }
-        for (c in q.rounds) Cell.pos(c).let { stage.put("islet", it.x, it.y, 0f, 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), make = Kit.islet) }
+        for (c in q.rounds) Cell.pos(c).let { stage.put("islet", it.x, it.y, 0f, 0f, g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f), leafy = 1f, make = Kit.islet) }
         for ((c, d) in lagoon.spans()) Cell.pos(c).let { stage.put("span", it.x, it.y, 0f, d.yaw(), 1f, make = Venice.span) }
         water(s, n)
         for (h in q.houses) { val z = pop(h.id, .5f); val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val d = V2(cos(a), sin(a))

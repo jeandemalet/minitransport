@@ -23,7 +23,7 @@ class Stage(context: Context) : SurfaceView(context) {
     class Model(val vb: VertexBuffer, val ib: IndexBuffer, val size: Int, val box: Box)
     private class Node(val entity: Int, val paint: MaterialInstance) { var model: Model? = null; var shown = false; var tint = 0; var glow = -1f; var rough = -1f; var fade = -1f
         /** Saison posee sur la piece, et la part de feuilles qui tombent. */
-        val year = FloatArray(4) { -1f }; var leafy = -1f
+        val year = FloatArray(4) { -1f }; var leafy = Float.NaN
         /** Derniere pose : une piece immobile n'est pas replacee. */
         private val pose = FloatArray(9) { Float.NaN }
         fun moved(x: Float, z: Float, h: Float, a: Float, k: Float, ky: Float, kx: Float, pitch: Float, roll: Float): Boolean {
@@ -195,13 +195,13 @@ class Stage(context: Context) : SurfaceView(context) {
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
-    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, wild: Boolean = false, make: Mesh.() -> Unit) {
+    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, leafy: Float = Float.NaN, make: Mesh.() -> Unit) {
         if (k <= .001f) return
         val x0 = models.getOrPut(key) { upload(Mesh().apply(make)) }
         val pool = pools.getOrPut(key) { Pool() }
         if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, true)
         val n = pool.nodes[pool.used++]
-        val y = h + (lift?.invoke(x, z) ?: 0f); if (wild) turn(n, 0f, true)
+        val y = h + (lift?.invoke(x, z) ?: 0f); if (!leafy.isNaN()) turn(n, leafy, true)
         if (!n.moved(x, z, y, a, k, ky, kx, pitch, roll)) { dress(n, tint, glow, rough); return }
         val c = cos(a); val s = sin(a); val cp = cos(pitch); val sp = sin(pitch)
         // Cap autour de y, puis assiette : le nez se leve.
@@ -215,7 +215,7 @@ class Stage(context: Context) : SurfaceView(context) {
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)
     }
-    /** Saison du pays : neige, automne, printemps, et la nuit qui l'assombrit. Le materiel et les rues n'en portent rien. */
+    /** Saison du pays : neige, automne, printemps, et la nuit qui l'assombrit. Le materiel et les rues n'en portent rien. leafy negatif : seule l'herbe de la piece la suit. */
     val year = FloatArray(4)
     private fun turn(n: Node, leafy: Float, solid: Boolean) {
         val y = n.year; if (y[0] != year[0] || y[1] != year[1] || y[2] != year[2] || y[3] != year[3]) { year.copyInto(y); n.paint.setParameter("year", y[0], y[1], y[2], y[3]) }

@@ -243,6 +243,19 @@ internal class Habits(private val g: GameView) {
             for (i in 0 until 70) { val far = hash(i, 12.9f); val y = (hash(i, 78.2f) + g.clock * (1.1f + .5f * far)).mod(1.1f) * h - 30f * dp; val x = (hash(i, 37.7f) * w - y * .16f).mod(w); val l = (12f + 12f * far) * dp; stroke.color = g.alpha(tint, (.3f + .35f * far) * z); c.drawLine(x, y, x - l * .16f, y + l, stroke) }
         }
     }
+    /** Ce que la saison laisse tomber sur la maquette, par bouffees : flocons, petales ou feuilles. */
+    fun drift(c: Canvas, s: Sim) {
+        val z = ((sin(g.clock * .15f) + .15f) * 2f).coerceIn(0f, 1f) * ((g.depth - .5f) * 2f).coerceIn(0f, 1f); if (z < .02f || (kind(s)?.q?.fall ?: 0f) > .02f) return
+        val e = g.season(s); val w = g.width.toFloat(); val h = g.height.toFloat(); val dp = g.dp
+        if (e.snow > .3f) for (i in 0 until 44) {
+            val far = hash(i, 12.9f); val y = (hash(i, 78.2f) + g.clock * (.045f + .05f * far)).mod(1.06f) * h - 10f * dp; val x = (hash(i, 37.7f) * w + 14f * dp * sin(g.clock * (.6f + far) + i) + g.clock * 6f * dp).mod(w)
+            fill.color = g.alpha(snow, (.5f + .4f * far) * z * e.snow); c.drawCircle(x, y, (1.1f + 1.7f * far) * dp, fill) }
+        val gold = e.gold > .3f; val k = if (gold) e.gold else e.bloom
+        if (k > .3f) for (i in 0 until if (gold) 20 else 26) {
+            val far = hash(i, 12.9f); val t = g.clock * (.05f + .04f * far); val y = (hash(i, 78.2f) + t).mod(1.08f) * h - 14f * dp; val x = (hash(i, 37.7f) * w + 26f * dp * sin(g.clock * (.5f + .5f * far) + i) + g.clock * 13f * dp).mod(w)
+            val r = (if (gold) 3.1f else 2.1f) * (.7f + .6f * far) * dp; val turn = sin(g.clock * (1.3f + far) + i * 2f)
+            c.save(); c.rotate(40f * turn + i * 47f, x, y); fill.color = g.alpha(if (gold) GameView.FALL[i % 3] else if (i % 3 == 0) 0xFFF7E3E3.toInt() else 0xFFEDB6C2.toInt(), .85f * z * k); c.drawOval(x - r, y - r * (.3f + .3f * abs(turn)), x + r, y + r * (.3f + .3f * abs(turn)), fill); c.restore() }
+    }
     /** Le caractere de la ville sous le compteur : vif quand il agit. */
     fun mark(c: Canvas, s: Sim) {
         val m = kind(s) ?: return; val q = m.q; val x = g.side + 18 * g.dp; val y = 78 * g.dp; val peak = m.kind == Trait.POINTE
