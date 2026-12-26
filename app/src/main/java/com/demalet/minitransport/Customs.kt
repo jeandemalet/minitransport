@@ -26,7 +26,8 @@ internal class Customs(private val g: GameView, private val stage: Stage, privat
     fun show(s: Sim, n: Float) {
         val m = s.manners?.takeIf { it.awake }; val q = m?.q; val dt = if (of === s && at >= 0f) (g.clock - at).coerceIn(0f, .2f) else 9f; at = g.clock; of = s
         val white = if (m?.kind == Trait.NEIGE) max(q!!.fall, if (q.cover.isEmpty()) 0f else min(1f, 2f * q.cover.values.sum() / max(1, s.state.roads.size))) else 0f
-        frost += (white - frost) * min(1f, dt * .35f); gloom += ((if (m?.kind == Trait.MOUSSON) q!!.fall else 0f) - gloom) * min(1f, dt)
+        frost += (white - frost) * min(1f, dt * .35f)
+        gloom += ((if (m?.kind == Trait.MOUSSON) q!!.fall else 0f) - gloom) * min(1f, dt)
         if (m == null || q == null) return
         when (m.kind) {
             Trait.LEVIS -> harbour(s, m, n)

@@ -317,6 +317,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val coach = Coach(this)
     internal val atelier = Atelier(this)
     internal val finder = Finder(this)
+    /** Mois du calendrier : la partie s'ouvre a sa saison. Fixe pour les essais. */
+    internal var month = java.time.LocalDate.now().monthValue
+    /** Part d'annee d'une ville, et sa saison selon son pays. La ou la neige bloque les rues, l'hiver ne finit pas. */
+    internal fun phase(s: Sim) = if (s.state.road && !s.state.canal && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(month, s.state.time)
+    internal fun season(s: Sim): Season { val e = Year.at(finder.phase(phase(s)))
+        return when (com.demalet.minitransport.stage.Clime.of(s.state.city)) { com.demalet.minitransport.stage.Clime.DESERT, com.demalet.minitransport.stage.Clime.TROPIQUE -> Season.NONE; com.demalet.minitransport.stage.Clime.SUD -> e.scaled(0f, .6f, .8f); com.demalet.minitransport.stage.Clime.VIGNES -> e.scaled(.75f, 1f, .8f); else -> e } }
     internal val ride = Ride(this)
     internal val beacon = Beacon(this)
     internal val queues = Queues(this)

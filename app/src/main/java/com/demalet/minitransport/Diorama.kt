@@ -37,6 +37,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s); terraces(s)
         shape = if (s.state.canal) g.canals.shore.of(s, true) else null
+        stage.year.let { y -> val e = g.season(s); y[0] = max(e.snow, if (s.state.road) customs.frost * .9f else 0f); y[1] = e.gold; y[2] = e.bloom; y[3] = n }
         sky(s, n); country(n); scatter(s, n)
         if (s.state.canal) canals(s, n) else if (s.state.road) town(s, n) else { rails(s, n); cruise(s, n) }
         glows(s, n); balloons(s, n); air(s, n)
@@ -75,7 +76,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     // ================================================================ pays
     private fun country(n: Float) {
         val e = here ?: return; val gatesNow = cutsNow
-        val c = e.clime; val soil = g.mix(g.mix(g.ground, c.soil or (255 shl 24), if (c == Clime.DESERT) .8f else .5f), 0xFF5C6A68.toInt(), n).let { g.mix(it, g.mix(-1, 0xFF8E9BB2.toInt(), n), .7f * customs.frost) }.let { g.mix(it, 0xFF4F6660.toInt(), .28f * customs.gloom) }
+        val c = e.clime; val soil = g.mix(g.mix(g.ground, c.soil or (255 shl 24), if (c == Clime.DESERT) .8f else .5f), 0xFF5C6A68.toInt(), n).let { g.mix(it, 0xFF4F6660.toInt(), .28f * customs.gloom) }
         stage.arid = if (c == Clime.DESERT) 1f else 0f
         for (i in e.patches.indices) { names += "ground$i"; names += "water$i"
             val cut = if (i == 0) gatesNow else emptyList()
@@ -83,10 +84,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             if (dig != null) stage.later("ground0", made to dig, soil, .92f, kind = 1, make = e.patches[0].dig(dig.coast)) else { val up = if (i == 0) ramps else emptyList(); val plain = cut.isEmpty() && up.isEmpty(); stage.later("ground$i", if (plain) made else made to (cut to up), soil, .92f, kind = 1, cast = i < 2, make = if (plain) e.patches[i].land else { { e.relief.centre(cut, up).land(this) } }) }
             stage.later("water$i", made, sea, kind = 2, cast = false, make = e.patches[i].water) }
         names += "huts"; names += "woods"; names += "towns"; names += "fields"
-        stage.later("huts", made, g.mix(when (c) { Clime.NORD -> 0xFF7D848D; Clime.JAPON -> 0xFF6E747C; Clime.DESERT -> 0xFFD6BC90; Clime.TROPIQUE -> 0xFFBE9C60; else -> 0xFFC4775A }.toInt(), 0xFF6B5D62.toInt(), n), .85f, n * 1.6f, 3, false, e.huts)
-        stage.later("woods", made, dusky(g.mix(c.leaf, c.dark, .5f), n), .95f, 0f, 3, false, e.woods)
-        (n > .5f).let { late -> stage.later("fields", made to late, -1, .95f, 0f, 3, false) { e.fields(this, if (late) floraLate else flora) } }
-        stage.later("towns", made, g.mix(0xFFFFFFFF.toInt(), 0xFF9A9CA8.toInt(), n), .85f, n * 1.6f, 3, false, e.towns)
+        stage.later("huts", made, g.mix(when (c) { Clime.NORD -> 0xFF7D848D; Clime.JAPON -> 0xFF6E747C; Clime.DESERT -> 0xFFD6BC90; Clime.TROPIQUE -> 0xFFBE9C60; else -> 0xFFC4775A }.toInt(), 0xFF6B5D62.toInt(), n), .85f, n * 1.6f, 3, false, make = e.huts)
+        stage.later("woods", made, dusky(g.mix(c.leaf, c.dark, .5f), n), .95f, 0f, 3, false, .7f, e.woods)
+        (n > .5f).let { late -> stage.later("fields", made to late, -1, .95f, 0f, 3, false, 1f) { e.fields(this, if (late) floraLate else flora) } }
+        stage.later("towns", made, g.mix(0xFFFFFFFF.toInt(), 0xFF9A9CA8.toInt(), n), .85f, n * 1.6f, 3, false, make = e.towns)
         for ((i, p) in e.mills.withIndex()) {
             val y = e.relief.height(p) - lift(p.x, p.y); val a = .5f + i; stage.put("mill", p.x, p.y, y, a, 1.25f, g.mix(-1, 0xFF9A9CA8.toInt(), n), n * 1.5f, make = Kit.mill)
             stage.put("sails", p.x - sin(a) * 10f, p.y + cos(a) * 10f, y + 32.5f, a, 1.25f, pitch = g.clock * .5f + i, make = Kit.sails)
@@ -195,13 +196,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             groves = all.filter { it !in rising }.groupBy { (((it.p.y - Z0) / 340f).toInt() * 8 + ((it.p.x - X0) / 340f).toInt()) * 4 + (if (it.kind >= CITY) 3 else if (it.kind in DARK) 1 else if (it.kind in LEAF) 0 else 2) }
                 .map { (k, l) -> val ids = l.map { it.id }; old["scene${k / 4}.${k % 4}"]?.takeIf { it.ids == ids } ?: Grove("scene${k / 4}.${k % 4}", k % 4, l, ids) }
         }
-        val snow = g.mix(0xFFF2F6FA.toInt(), 0xFF8E9BB2.toInt(), n); val leaf = g.mix(dusky(e.clime.leaf, n), snow, .5f * customs.frost); val dark = g.mix(dusky(e.clime.dark, n), snow, .38f * customs.frost); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
+        val leaf = dusky(e.clime.leaf, n); val dark = dusky(e.clime.dark, n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
         val late = n > .5f
-        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
+        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), wild = true, make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
         for (q0 in groves) {
             val kind = q0.kind; val some = q0.some; val name = q0.name; names += name
             if (q0.late != (kind > 1 && late)) { q0.late = kind > 1 && late; q0.key = Any() }
-            stage.later(name, q0.key, if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f) {
+            stage.later(name, q0.key, if (kind == 0) leaf else if (kind == 1) dark else wall, if (kind == 3) .85f else .95f, if (kind == 3) n * 1.5f else 0f, leafy = if (kind == 0 || kind == 2) 1f else 0f) {
                 for (q in some) when (q.kind) { 0 -> stamp(tree, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 1 -> stamp(pine, q.p.x, q.y - .5f, q.p.y, q.k, q.a); 2 -> stamp(rock, q.p.x, q.y, q.p.y, q.k, q.a); in 3..6 -> stamp(shades[q.kind - 3], q.p.x, q.y, q.p.y, 1f, q.a); 7 -> stamp(palm, q.p.x, q.y, q.p.y, q.k, q.a); in 8 until CITY -> stamp((if (late) floraLate else flora)[q.kind]!!, q.p.x, q.y, q.p.y, q.k, q.a)
                     else -> { if (q.paved) stamp(plate, q.p.x, q.y, q.p.y, 1f, q.a); stamp((if (late) dusk else day)[q.kind - CITY], q.p.x, q.y, q.p.y, q.k, q.a) } }
             }

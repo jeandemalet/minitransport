@@ -22,7 +22,7 @@ import kotlin.random.Random
  * faire le point. Tout se passe dans une copie de la partie : la vraie attend, intacte, et reprend quand on range l'appareil.
  */
 internal class Finder(private val g: GameView) {
-    private enum class Dial(val sign: Sign, val stops: List<String>? = null) { HEURE(Sign.SUN), FLOU(Sign.IRIS), FOCALE(Sign.LENS), POSE(Sign.TIMER, listOf("Instantané", "1 s", "2 s", "4 s", "8 s")), RENDU(Sign.TINT, Look.entries.map { it.title }) }
+    private enum class Dial(val sign: Sign, val stops: List<String>? = null) { HEURE(Sign.SUN), FLOU(Sign.IRIS), FOCALE(Sign.LENS), POSE(Sign.TIMER, listOf("Instantané", "1 s", "2 s", "4 s", "8 s")), RENDU(Sign.TINT, Look.entries.map { it.title }), SAISON(Sign.SPROUT, listOf("Hiver", "Printemps", "Été", "Automne")) }
 
     /** La vraie partie, tant que l'appareil est sorti. */
     var real: Sim? = null; private set
@@ -38,6 +38,8 @@ internal class Finder(private val g: GameView) {
     // ---------------------------------------------------------------- reglages
     /** Heure de la maquette, en part de journee. */
     fun hour(s: Sim) = if (k <= 0f) s.dayPart else lerp(s.dayPart, at[0] * .999f, k)
+    /** Saison de la maquette, en part d'annee. */
+    fun phase(p: Float) = if (k <= 0f) p else lerp(p, notch(Dial.SAISON) + .5f, k)
     /** Le theme sombre fige la nuit ; l'appareil, lui, choisit son heure. */
     val free get() = k > 0f
     /** Recul de la camera, en hauteurs d'ecran : plus il est grand, plus la focale est longue. */
@@ -63,7 +65,7 @@ internal class Finder(private val g: GameView) {
         if (on) return
         val copy = s.twin(); copy.state.craft = true
         real = s; was = g.speed; opened = g.clock; aim = null; saved = null; thumb = null; run = null; bath = 0
-        at[0] = if (g.dark) .86f else s.dayPart; at[1] = .72f; at[2] = ln(Camera.REACH / WIDE) / ln(LONG / WIDE); at[3] = 0f; at[4] = 0f; dial = Dial.FLOU
+        at[0] = if (g.dark) .86f else s.dayPart; at[1] = .72f; at[2] = ln(Camera.REACH / WIDE) / ln(LONG / WIDE); at[3] = 0f; at[4] = 0f; at[5] = g.phase(s).toInt() / 3f; dial = Dial.FLOU
         // La journee s'arrete sur cet instant ; la ville, elle, peut continuer de rouler.
         stopped = min(copy.state.time, (copy.state.day + 1) * Sim.DAY - 1f); g.swap(copy)
         g.synthClick(0)
@@ -81,7 +83,7 @@ internal class Finder(private val g: GameView) {
     private val plateW get() = min(330 * dp, g.width - 32 * dp)
     private val rx get() = g.width / 2f
     private val ry get() = g.height - (if (tall) 190 else 84) * dp + (1f - k) * 220 * dp
-    private fun dialSpot(i: Int) = rx + (i - 2) * 56 * dp to ry + 42 * dp
+    private fun dialSpot(i: Int) = rx + (i - 2.5f) * 50 * dp to ry + 42 * dp
     private val shutter get() = if (tall) rx to g.height - 58 * dp + (1f - k) * 220 * dp else g.width - 58 * dp + (1f - k) * 120 * dp to g.height / 2f
     private val pocket get() = if (tall) g.width * .5f - 112 * dp to shutter.second else shutter.first to g.height - 58 * dp
     private val exit get() = if (tall) g.width * .5f + 112 * dp to shutter.second else shutter.first to 58 * dp
@@ -192,7 +194,7 @@ internal class Finder(private val g: GameView) {
         (g.clock - firedAt).let { if (r == null && it in 0f..CURTAIN) { fill.color = g.alpha(0xFF000000.toInt(), 1f - it / CURTAIN); c.drawRect(0f, 0f, g.width.toFloat(), g.height.toFloat(), fill) } }
         // Point fait ici : l'anneau se resserre sur le sujet.
         (g.clock - aimAt).let { t -> val p = aim; if (p != null && t < 1.4f) { val z = 1f - g.ease(0f, .22f, t); stroke.color = g.alpha(LINE_COLORS[2], 1f - g.ease(1f, 1.4f, t)); stroke.strokeWidth = 2.6f * dp; c.drawCircle(g.x(p), g.y(p), (26 + 22 * z) * dp, stroke); fill.color = stroke.color; c.drawCircle(g.x(p), g.y(p), 3 * dp, fill) } }
-        // Plaque : la molette, puis les cinq reglages.
+        // Plaque : la molette, puis les six reglages.
         val w = plateW / 2; fill.color = INK; c.drawRoundRect(rx - w, ry - 46 * dp, rx + w, ry + 66 * dp, 30 * dp, 30 * dp, fill)
         c.save(); c.clipRect(rx - w, ry - 46 * dp, rx + w, ry + 20 * dp)
         val v = at[dial.ordinal]; val n = dial.stops?.size; val each = if (n != null) TICKS / (n - 1) else 5

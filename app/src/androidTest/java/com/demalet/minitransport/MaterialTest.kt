@@ -22,12 +22,30 @@ class MaterialTest {
         MaterialBuilder.init()
         // Alpha du sommet : 1 couleur propre, 0 multiple de la teinte, entre les deux une fenetre qui s'allume.
         make("solid") {
-            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow"); specularAntiAliasing(true)
-            material(NOISE + """void material(inout MaterialInputs material) {
+            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow"); uniformParameter(UniformType.FLOAT4, "year"); uniformParameter(UniformType.FLOAT, "leafy"); specularAntiAliasing(true)
+            material(NOISE + SEASONS + """void material(inout MaterialInputs material) {
                 prepareMaterial(material);
                 vec4 v = getColor(); vec3 own = pow(v.rgb, vec3(2.2));
                 float lamp = step(0.25, v.a) * step(v.a, 0.75);
                 vec3 c = v.a < 0.25 || (lamp > 0.0 && v.r > 0.999 && v.b > 0.999) ? own * materialParams.tint.rgb : own;
+                vec4 y = materialParams.year;
+                if (y.x + y.y + y.z > 0.004) {
+                    highp vec3 p = getUserWorldPosition();
+                    if (materialParams.leafy > 0.0) {
+                        float leaf = v.a < 0.25 ? 1.0 : v.a > 0.75 ? smoothstep(0.0, 0.05, min(c.g - c.r, c.g - c.b)) : 0.0;
+                        // Les cerisiers, roses, rougissent aussi ; chaque arbre tourne a son heure.
+                        float pink = v.a > 0.75 ? smoothstep(0.12, 0.2, c.r - c.g) * step(c.g, c.b) : 0.0;
+                        float one = noise(p.xz * 3.3 + 17.0); float two = noise(p.xz * 3.3 + 61.0);
+                        float turned = materialParams.leafy * smoothstep(two * 0.7, two * 0.7 + 0.3, y.y);
+                        c = mix(c, autumn(one, y.w) * (v.a < 0.25 ? v.g : 1.0), turned * max(leaf, pink));
+                        float bud = materialParams.leafy * leaf * smoothstep(0.52, 0.6, one) * smoothstep(two * 0.5, two * 0.5 + 0.5, y.z) * step(v.a, 0.25);
+                        c = mix(c * mix(vec3(1.0), vec3(1.08, 1.12, 0.8), y.z * leaf), mix(vec3(0.86, 0.5, 0.58), vec3(0.9, 0.82, 0.8), smoothstep(0.66, 0.74, one)) * mix(vec3(1.0), vec3(0.3, 0.34, 0.46), y.w), bud);
+                        // L'hiver, le bois nu grise sous la neige.
+                        c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))) * vec3(1.06, 0.98, 0.9), 0.6 * y.x * materialParams.leafy * max(leaf, pink));
+                    }
+                    float top = smoothstep(0.28, 0.72, getWorldGeometricNormalVector().y + 0.3 * (noise(p.xz * 13.0 + p.y * 9.0) - 0.5));
+                    c = mix(c, white(y.w), 0.95 * top * smoothstep(0.0, 0.7, y.x) * (1.0 - lamp));
+                }
                 material.baseColor = vec4(c * shade(getUserWorldPosition().xz), 1.0);
                 material.roughness = mix(materialParams.rough, 0.2, lamp); material.metallic = 0.0; material.reflectance = 0.42;
                 material.emissive = vec4(c * lamp * materialParams.glow, 0.0);
@@ -35,8 +53,8 @@ class MaterialTest {
         }
         // Terrain : la couleur vient de la hauteur, de la pente et de la place sur la carte. Sommet : r nuance, g colline boisee, b plage.
         make("land") {
-            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow")
-            material(NOISE + """void material(inout MaterialInputs material) {
+            shading(Shading.LIT); require(VertexAttribute.COLOR); uniformParameter(UniformType.FLOAT4, "tint"); uniformParameter(UniformType.FLOAT, "rough"); uniformParameter(UniformType.FLOAT, "glow"); uniformParameter(UniformType.FLOAT4, "year")
+            material(NOISE + SEASONS + """void material(inout MaterialInputs material) {
                 prepareMaterial(material);
                 vec4 v = getColor(); highp vec3 p = getUserWorldPosition(); vec3 t = materialParams.tint.rgb; float arid = 1.0 - materialParams.tint.a;
                 float wide = noise(p.xz * 0.55); float fine = noise(p.xz * 6.0);
@@ -51,7 +69,7 @@ class MaterialTest {
                 float tuft = noise(q1 * 17.0) * 0.55 + noise(q1 * 34.0 + 5.0) * 0.45; float blade = near2 > 0.0 ? noise(q1 * vec2(120.0, 46.0)) * 0.5 + noise(q1.yx * vec2(120.0, 46.0) + 3.0) * 0.5 : 0.5;
                 c *= 1.0 + near1 * 0.34 * (tuft - 0.5) + near2 * 0.3 * (blade - 0.5);
                 highp vec2 fl = p.xz * 15.0; float bud = 1.0 - smoothstep(0.1, 0.17, length(fract(fl) - 0.5 + 0.5 * (vec2(hash(floor(fl)), hash(floor(fl) + 7.0)) - 0.5)));
-                c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, (1.0 - arid) * bud * near1 * step(0.86, hash(floor(fl) + 4.0)) * smoothstep(0.5, 0.7, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
+                c = mix(c, hash(floor(fl) + 2.0) > 0.5 ? vec3(1.5, 1.35, 0.55) * t : vec3(1.7) * t, (1.0 - arid) * bud * near1 * step(0.86 - 0.3 * materialParams.year.z, hash(floor(fl) + 4.0)) * (1.0 - materialParams.year.y) * smoothstep(0.5 - 0.3 * materialParams.year.z, 0.7 - 0.25 * materialParams.year.z, noise(p.xz * 0.9 + 11.0)) * (1.0 - v.b) * smoothstep(0.75, 0.9, getWorldGeometricNormalVector().y) * 0.8);
                 }
                 // Au loin, des champs : parcelles de travers, une teinte chacune, une haie entre deux.
                 highp vec2 e = max(abs(p.xz - vec2(8.0, 4.5)) - vec2(8.6, 5.4), 0.0);
@@ -66,6 +84,16 @@ class MaterialTest {
                 float steep = 1.0 - getWorldGeometricNormalVector().y;
                 highp float q8 = p.y / 0.085; float w8 = fwidth(q8); float line = (1.0 - smoothstep(0.03 + w8 * 0.5, 0.03 + w8 * 1.6, abs(fract(q8) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, w8));
                 c *= 1.0 - 0.13 * line * (1.0 - smoothstep(0.7, 1.2, p.y)) * (1.0 - smoothstep(0.18, 0.34, steep));
+                // Saisons : l'herbe se dore, reverdit, puis la neige vient par plaques et finit par tout couvrir. Les parois restent nues.
+                vec4 y = materialParams.year;
+                if (y.x + y.y + y.z > 0.004) {
+                    c *= mix(vec3(1.0), vec3(1.12, 0.93, 0.68), 0.7 * y.y) * mix(vec3(1.0), vec3(0.95, 1.05, 0.82), 0.8 * y.z);
+                    float leaves = smoothstep(0.6, 0.74, noise(p.xz * 2.4 + 31.0) * 0.6 + noise(p.xz * 8.0) * 0.4) * y.y; c = mix(c, autumn(noise(p.xz * 9.0), y.w) * 0.9, 0.4 * leaves);
+                    c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))) * vec3(1.04, 0.98, 0.88), 0.5 * smoothstep(0.0, 0.5, y.x));
+                    float n8 = noise(p.xz * 1.9 + 23.0) * 0.6 + noise(p.xz * 6.5) * 0.4;
+                    float cover = smoothstep(n8 - 0.14, n8 + 0.14, y.x * 1.32 - 0.14) * (1.0 - smoothstep(0.22, 0.42, steep));
+                    c = mix(c, white(y.w) * (0.93 + 0.07 * wide) * (0.97 + 0.05 * fine) * (1.0 - 0.1 * line * (1.0 - smoothstep(0.7, 1.2, p.y))) * mix(1.0, 0.94, hedge * out_), 0.96 * cover);
+                }
                 // Plage, roche des pentes, neige des sommets.
                 float lum = dot(t, vec3(0.333));
                 c = mix(c, vec3(1.72, 1.45, 1.05) * lum * (0.94 + 0.1 * fine) * mix(0.72, 1.0, smoothstep(-0.062, -0.045, p.y)), smoothstep(0.35, 0.65, v.b + 0.12 * (fine - 0.5)) * 0.95);
@@ -120,6 +148,11 @@ class MaterialTest {
         }
     }
     private companion object {
+        /** Couleurs des feuilles d'automne et de la neige ; la nuit les assombrit. */
+        const val SEASONS = """
+            vec3 autumn(float one, float night) { vec3 c = mix(vec3(0.7, 0.42, 0.08), vec3(0.64, 0.23, 0.05), smoothstep(0.36, 0.48, one)); c = mix(c, vec3(0.44, 0.1, 0.06), smoothstep(0.58, 0.7, one)); return c * mix(vec3(1.0), vec3(0.3, 0.36, 0.5), night); }
+            vec3 white(float night) { return mix(vec3(0.76, 0.81, 0.88), vec3(0.22, 0.28, 0.4), night); }
+        """
         /** Bruit doux et ombre des nuages qui passent. Calculs en pleine precision : la demi precision des telephones se voit sur les grandes cartes. */
         const val NOISE = """
             highp float hash(highp vec2 p) { highp vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }

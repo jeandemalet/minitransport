@@ -22,6 +22,8 @@ class Stage(context: Context) : SurfaceView(context) {
     /** Modele charge sur la carte graphique. */
     class Model(val vb: VertexBuffer, val ib: IndexBuffer, val size: Int, val box: Box)
     private class Node(val entity: Int, val paint: MaterialInstance) { var model: Model? = null; var shown = false; var tint = 0; var glow = -1f; var rough = -1f; var fade = -1f
+        /** Saison posee sur la piece, et la part de feuilles qui tombent. */
+        val year = FloatArray(4) { -1f }; var leafy = -1f
         /** Derniere pose : une piece immobile n'est pas replacee. */
         private val pose = FloatArray(9) { Float.NaN }
         fun moved(x: Float, z: Float, h: Float, a: Float, k: Float, ky: Float, kx: Float, pitch: Float, roll: Float): Boolean {
@@ -175,10 +177,10 @@ class Stage(context: Context) : SurfaceView(context) {
     private val wanted = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val works = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "maquette").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     fun aside(work: () -> Unit) { works.execute(work) }
-    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, make: Mesh.() -> Unit) {
-        // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur.
+    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, leafy: Float = 0f, make: Mesh.() -> Unit) {
+        // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur. leafy : part de feuillage caduc.
         if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
-        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f) }
+        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else { dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f); turn(it.first, leafy, kind != 1) } }
     }
     fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
@@ -193,13 +195,13 @@ class Stage(context: Context) : SurfaceView(context) {
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
-    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, make: Mesh.() -> Unit) {
+    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, wild: Boolean = false, make: Mesh.() -> Unit) {
         if (k <= .001f) return
         val x0 = models.getOrPut(key) { upload(Mesh().apply(make)) }
         val pool = pools.getOrPut(key) { Pool() }
         if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, true)
         val n = pool.nodes[pool.used++]
-        val y = h + (lift?.invoke(x, z) ?: 0f)
+        val y = h + (lift?.invoke(x, z) ?: 0f); if (wild) turn(n, 0f, true)
         if (!n.moved(x, z, y, a, k, ky, kx, pitch, roll)) { dress(n, tint, glow, rough); return }
         val c = cos(a); val s = sin(a); val cp = cos(pitch); val sp = sin(pitch)
         // Cap autour de y, puis assiette : le nez se leve.
@@ -212,6 +214,12 @@ class Stage(context: Context) : SurfaceView(context) {
         m[12] = x * U; m[13] = y * U; m[14] = z * U; m[15] = 1f
         engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
         dress(n, tint, glow, rough)
+    }
+    /** Saison du pays : neige, automne, printemps, et la nuit qui l'assombrit. Le materiel et les rues n'en portent rien. */
+    val year = FloatArray(4)
+    private fun turn(n: Node, leafy: Float, solid: Boolean) {
+        val y = n.year; if (y[0] != year[0] || y[1] != year[1] || y[2] != year[2] || y[3] != year[3]) { year.copyInto(y); n.paint.setParameter("year", y[0], y[1], y[2], y[3]) }
+        if (solid && n.leafy != leafy) { n.leafy = leafy; n.paint.setParameter("leafy", leafy) }
     }
     /** Pays aride, de 0 a 1 : la terre y perd son herbe, ses champs et sa neige. */
     var arid = 0f

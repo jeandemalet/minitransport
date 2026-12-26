@@ -46,7 +46,7 @@ class PhotoTest {
                 val turn = kotlin.math.atan2(f.y, f.x) + Math.PI.toFloat() / 2 + if (g.cam.upright) Math.PI.toFloat() / 2 else 0f; listOf(.95f, turn, near, e.x + f.x * 30f - s.land.center.x, e.y + f.y * 30f - s.land.center.y, .45f, 0f, .7f, 0f, 0f) } } }
                 else arg.getString("vues")!!.split(";").map { view -> view.trim().split(",").map { it.toFloat() } }
             for ((n, v) in views.withIndex()) {
-                ui { g -> g.pitch = v[0]; g.yaw = v[1]; g.zoom = v[2]; g.panX = v[3]; g.panY = v[4]; val f = at.get(g.finder) as FloatArray; for (k in 0..4) f[k] = v[5 + k] }
+                ui { g -> g.pitch = v[0]; g.yaw = v[1]; g.zoom = v[2]; g.panX = v[3]; g.panY = v[4]; val f = at.get(g.finder) as FloatArray; for (k in 0..4) f[k] = v[5 + k]; if (v.size > 10) f[5] = v[10] }
                 Thread.sleep(3000); val had = last(); val t0 = System.currentTimeMillis(); ui { shoot.invoke(it.finder, it.sim) }
                 for (k in 0..480) { Thread.sleep(500); if (last() != had) break; if (k % 20 == 19) Finder::class.java.getDeclaredField("run").apply { isAccessible = true }.get(act.game.finder)?.let { r -> android.util.Log.i("PHOTO", listOf("n", "asked", "got").joinToString { q -> r.javaClass.getDeclaredField(q).apply { isAccessible = true }.get(r).toString() }) } }
                 val id = last(); assertTrue("photo $tag $n", id != had); android.util.Log.i("PHOTO", "$tag $n en ${System.currentTimeMillis() - t0} ms")
