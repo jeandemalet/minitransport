@@ -211,6 +211,8 @@ class Stage(context: Context) : SurfaceView(context) {
     /** L'image a blanc est partie : rien d'autre a envoyer tant qu'elle n'est pas sortie. */
     val warming get() = fence != null
     /** Une image complete est sortie de la carte graphique. */
+    /** Autre ville : l'image d'avant ne doit plus paraitre, on attend la premiere de celle-ci. */
+    fun cool() { warm = false; fence?.let(engine::destroyFence); fence = null }
     fun warm(): Boolean {
         val f = fence ?: return warm
         if (f.wait(Fence.Mode.FLUSH, 0) == Fence.FenceStatus.CONDITION_SATISFIED) { engine.destroyFence(f); fence = null; warm = true }

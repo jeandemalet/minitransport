@@ -355,7 +355,7 @@ class Conductor(private val synth: Synth) {
                 repeat(2) { synth.play(Timbre.FEUTRE, tone(4 - 2 * it), .12f, delay = d + it * GRID * 2) }
                 return d
             }
-            Event.DayEnd -> { val d = max(0f, feast - clock); for (i in 0..3) synth.play(Timbre.VERRE, tone(2 * i + 1), .075f, delay = d + i * GRID * 2) }
+            Event.DayEnd -> { val d = max(0f, feast - clock); for (i in 0..3) synth.play(Timbre.VERRE, tone(2 * i + 1), .075f, delay = d + (if (i < 2) i else i + 1) * GRID * 2) }
             Event.GiftTaken -> {
                 synth.play(Timbre.CORDE, tone(3), .14f)
                 synth.play(Timbre.CORDE, tone(5), .14f, delay = GRID / 2)

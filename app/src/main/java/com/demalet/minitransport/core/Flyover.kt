@@ -17,6 +17,7 @@ class Flyover(private val near: (Int) -> List<Int>?) {
     val homes = BooleanArray(64 * 64); var bodies: List<V2> = emptyList()
     private class Memo(val from: List<V2>, val to: List<V2>, val track: Track, val harm: Float)
     private val memos = HashMap<Int, Memo>()
+    var bends: MutableMap<Int, List<Float>> = HashMap()
 
     /** a et b : carreaux des deux bouts (-1 : bout encore libre). key : autoroute posee, dont le trace d'avant est garde tant qu'il convient. */
     fun trace(p: V2, a: Int, from: List<V2>, q: V2, b: Int, to: List<V2>, others: List<Track>, key: Int = -1): Track {
@@ -51,8 +52,11 @@ class Flyover(private val near: (Int) -> List<Int>?) {
         val new = Track(ample(best))
         // Une rue effacee a son pied ne la pousse jamais sur une maison : elle garde alors sa courbe.
         if (key >= 0) memos[key]?.let { m -> if (m.from.containsAll(from) && m.to.containsAll(to) && m.track.pts.first().dist(p) < 1f && m.track.pts.last().dist(q) < 1f && hits(new, a, b) && !hits(m.track, a, b)) {
+            store(key, m.track)
             memos[key] = Memo(from, to, m.track, harm(m.track.pts, a, b, others, 1e9f)); return m.track } }
-        return new.also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
+        // Partie reprise : la courbe gardee vient de la sauvegarde.
+        if (key >= 0 && key !in memos && hits(new, a, b)) bends[key]?.let { l -> val t = Track(l.chunked(2) { V2(it[0], it[1]) }); if (t.pts.first().dist(p) < 1f && t.pts.last().dist(q) < 1f && !hits(t, a, b)) { memos[key] = Memo(from, to, t, harm(t.pts, a, b, others, 1e9f)); return t } }
+        return new.also { if (key >= 0 && harm > 0f) store(key, it); if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
     }
     /** Un virage plus serre que le tablier n'est large le replierait sur lui-meme : il s'ouvre jusqu'a tenir. Les bouts, dans l'axe des rues, ne bougent pas. */
     private fun ample(l: List<V2>): List<V2> {
@@ -74,7 +78,8 @@ class Flyover(private val near: (Int) -> List<Int>?) {
     /** Le trace passe sur une maison ou un batiment. */
     fun hits(t: Track, a: Int, b: Int): Boolean = t.samples(6f).any { p -> bodies.any { max(abs(it.x - p.x), abs(it.y - p.y)) < 45f } ||
         Cell.of(p).let { c -> (-1..1).any { dy -> (-1..1).any { dx -> val n = c + dy * 64 + dx; n in homes.indices && homes[n] && n != a && n != b && Cell.pos(n).dist(p) < 25f } } } }
-    fun keep(keys: Collection<Int>) { memos.keys.retainAll(keys.toSet()) }
+    private fun store(key: Int, t: Track) { if (homes.any { it } && !(key in bends && t === memos[key]?.track)) bends[key] = t.pts.flatMap { listOf(it.x, it.y) } }
+    fun keep(keys: Collection<Int>) { val s = keys.toSet(); memos.keys.retainAll(s); if (bends.isNotEmpty()) bends.keys.retainAll(s) }
 
     /** Sorties possibles, la plus naturelle d'abord : entre le prolongement d'une rue et le cap de l'autre bout, jamais sur une rue. */
     private fun exits(u: V2, spokes: List<V2>): List<Pair<V2, Float>> {

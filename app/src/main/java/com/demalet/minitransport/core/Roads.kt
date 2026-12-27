@@ -82,6 +82,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     var nodes: Set<Int> = emptySet(); private set
     private var linked = IntArray(0)
     private val flyover = Flyover { near.getOrNull(it) }
+    /** Courbes d'autoroute a garder d'une partie a sa reprise. */
+    var bends: MutableMap<Int, List<Float>> by flyover::bends
     /** Maisons : leur allee est etroite, les voitures s'y serrent au milieu. */
     var homes: Set<Int> = emptySet(); set(v) { if (field.isEmpty()) flights.clear(); field = v; flyover.homes.fill(false); for (c in v) if (c in flyover.homes.indices) flyover.homes[c] = true; if (bores >= 0) refresh() }
     /** Milieux des batiments : aucune autoroute ne passe dessus. */

@@ -21,7 +21,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     var speed = 1; set(v) { if (v != field) stir(); field = v }
     /** Un menu couvre la ville : le temps s'arrete. */
     /** Un panneau couvre la carte : le geste en cours se range, comme si le doigt se levait. */
-    var covered = false; set(v) { if (v && !field) { giveBack(); cancel(); gesture = null; coveredAt = clock }; field = v }
+    var covered = false; set(v) { if (v && !field) { giveBack(); cancel(); gesture = null; coveredAt = clock } else if (!v && field) { wakes = clock + if (still || demo) 0f else .42f; if (clock - opened < .3f) unveil = wakes }; field = v }
+    /** Le panneau met un instant a decouvrir la ville : le temps, les naissances et le recul de la camera l'attendent. */
+    private var wakes = -9f; private var unveil = -9f; private val dawn = ArrayList<Event>()
     private var coveredAt = 0f; private var skips = false
     /** Theme sombre : la ville reste de nuit. */
     var dark = false; set(v) { if (v != field) stir(); field = v }
@@ -127,7 +129,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal var gifted = -9f
     internal val lit = FloatArray(3)
     internal val used = FloatArray(LINE_COLORS.size)
-    internal var focus = 0f
+    internal var focus = 0f; private var fallAt = -9f
 
     /** Rebond amorti : monte en 40 ms, depasse, se pose. */
     internal fun bounce(x: Float) = if (x < 0f || x > .8f) 0f else min(1f, x / .04f) * exp(-x * 8f) * cos(x * 15f)
@@ -157,10 +159,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Partie d'avant les exploits, deja hors des clous : on n'annonce pas un exploit perdu d'avance.
         if (s.state.blot == 0f && s.state.time > 5f && s.feat?.broken(s) == true) s.state.blot = Feat.GRACE
         if (s.feat != null && !demo) { s.honored = store.badge(s.state.game, s.state.city); if (store.dared(s.state.game, s.state.city)) s.featOpen = true; pinned = if (s.featOpen) -9f else 1e9f }; honor = -9f; flunk = -9f
-        opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; shownScore = s.state.delivered; scored = -9f
+        opened = clock; entry = clock; stay = if (s.state.time > 0f) 1.4f else 2.7f; focus = 0f; fallAt = -9f; shownScore = s.state.delivered; scored = -9f
         // Nouvelle partie : les premieres stations se posent une a une.
         habits.start()
-        if (s.state.time == 0f) for (st in s.state.stations) s.events += Event.NewStation(st.id)
+        unveil = clock; dawn.clear()
+        if (s.state.time == 0f) { if (demo) for (st in s.state.stations) s.events += Event.NewStation(st.id) else {
+            for (st in s.state.stations) dawn += Event.NewStation(st.id); for (b in s.state.shops) dawn += Event.NewShop(b.id, b.body.x); for (h in s.state.houses) dawn += Event.NewHouse(h.id, h.pos.x)
+            for (id in s.state.stations.map { it.id } + s.state.shops.map { it.id } + s.state.houses.map { it.id }) births[id] = 1e9f } }
         shownReveal = s.reveal()
         lastPhase = Phase.PLAY
         invalidate()
@@ -173,7 +178,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (ow == 0 || oh == 0 || demo) return
         giveBack(); cancel(); gesture = null; velX = 0f; velY = 0f; hover = -1; idleAt = clock
         flies.clear(); retracts.clear(); itemX.clear(); dock = -999f; denied = null
-        if ((w > h) != (ow > oh)) { ride.turned(); zoom = 1f; panX = 0f; panY = 0f; if (sim != null && depth < .01f) opened = min(opened, clock - 2f) }
+        if ((w > h) != (ow > oh)) { ride.turned(); zoom = 1f; panX = 0f; panY = 0f; if (sim != null && depth < .01f) { opened = min(opened, clock - 2f); unveil = min(unveil, clock - 2f) } }
         lastNs = 0L; invalidate()
     }
     override fun onDraw(c: Canvas) {
@@ -190,7 +195,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         settleStars(s)
         if (drag != null || gesture != null || homing || finder.k > 0f || ride.live) stirred = clock
         val led = s.ahead
-        if (!covered && speed > 0) {
+        if (!covered && clock >= wakes && dawn.isNotEmpty()) { s.events += dawn; dawn.clear() }
+        if (!covered && speed > 0 && clock >= wakes) {
             // En rapide, le temps reprend son pas normal tant qu'on trace ou qu'on tient une piece.
             val busy = moved && drag.let { it != null && it !is Drag.Hud && it !is Drag.Pan && it !is Drag.Hold && it !is Drag.Tool }
             gait += ((if (speed == 2 && !busy) 2.2f else 1f) - gait) * min(1f, dt * 9f); acc += dt * gait
@@ -526,13 +532,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 val bit = if (s.state.road) 16384 else 8192; if (store.tips and bit == 0) { if (green(s)) haltAt = clock + 1.1f else store.tips = store.tips or bit }
             }
             is Event.Dire -> { buzz(HapticFeedbackConstants.LONG_PRESS); hit(e.station, now, .3f); ring(e.station, now, ALERT, 110f) }
-            Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); burst(width / 2f, height * .3f, 70) }
-            Event.GiftTaken -> { gifted = now; buzz(HapticFeedbackConstants.CONFIRM) }
-            Event.Over -> { buzz(Haptics.FALL); if (s.state.road) s.fatalPos()?.let { trails.show(s, s.state.fatal) }; for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }
+            Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); if (s.state.free) burst(width / 2f, height * .3f, 70) }
+            Event.GiftTaken -> { buzz(HapticFeedbackConstants.CONFIRM) }
+            Event.Over -> { fallAt = now; buzz(Haptics.FALL); if (s.state.road) s.fatalPos()?.let { trails.show(s, s.state.fatal) }; for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }
             Event.Unlinked, is Event.Tap, is Event.Grab, Event.Back -> buzz(HapticFeedbackConstants.CLOCK_TICK)
             is Event.Placed -> buzz(HapticFeedbackConstants.CONFIRM)
         }
     }
+    /** Le cadeau choisi descend se ranger dans la barre, et sa pastille rebondit quand il y arrive. */
+    fun hail(k: Gift) { if (still) return; hailed = k.ordinal; hailAt = clock + .66f; flies += Fly(k, width / 2f, height * .5f, ink, clock + .34f) }
+    private var hailed = -1; private var hailAt = -9f
     private val haptics = Haptics(context, store)
     internal fun buzz(k: Int) { if (!demo) haptics.play(k) }
     /** La vibration tombe avec le son et l'animation. */
@@ -557,7 +566,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val r = shownReveal
         val base = if (cam.upright) min(cam.w / (840f * r + 70f), (cam.h - top - dock) / (1600f * r + 120f))
             else min(cam.w / (1600f * r + 120f), (cam.h - dock) / (840f * r + 70f))
-        val intro = ((clock - opened) / 1.1f).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) * (1f - it) }
+        val intro = ((clock - unveil) / 1.1f).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) * (1f - it) }
         // La camera ne se penche qu'une fois le decor construit.
         val set = solid && diorama?.let { it.stage.ready && it.prepare(s) } == true
         depth = (depth + dt * (if (set) 1.25f else -1.6f)).coerceIn(0f, 1f)
@@ -577,7 +586,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         cam.cx = s.land.center.x + panX
         cam.cy = s.land.center.y + panY
         val end = s.state.phase == Phase.OVER
-        focus += ((if (end) 1f else 0f) - focus) * min(1f, dt * 2.2f)
+        // La ville se fige, puis la camera part doucement vers le lieu perdu.
+        if (end && fallAt > 0f) focus = max(focus, ease(.15f, 1.35f, clock - fallAt)) else focus += ((if (end) 1f else 0f) - focus) * min(1f, dt * 2.2f)
         if (end) s.fatalPos()?.let {
             cam.cx = lerp(cam.cx, it.x, focus); cam.cy = lerp(cam.cy, it.y, focus); cam.scale = lerp(cam.scale, base * 2.4f, focus)
         }
@@ -1027,8 +1037,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var strays = emptyList<House>(); private var straysOf = -1L; private var idle = emptyList<Shop>(); private var idleOf = -1L
     private fun drawStrays(c: Canvas, s: Sim) {
         if (demo) return; val g = s.state; val key = s.net.version * 65536L + g.houses.size * 64 + g.shops.size
-        if (key != straysOf) { straysOf = key; strays = g.houses.filter { h -> g.shops.any { it.color == h.color || h.color == CAB } && g.shops.none { (it.color == h.color || h.color == CAB) && s.net.length(h.cell, it.cell) < 1e8f } } }
-        if (idleOf != key) { idleOf = key; idle = g.shops.filter { b -> g.houses.any { it.color == b.color } && g.houses.none { (it.color == b.color || it.color == CAB) && s.net.length(it.cell, b.cell) < 1e8f } } }
+        if (key != straysOf) { straysOf = key; val was = strays; strays = g.houses.filter { h -> g.shops.any { it.color == h.color || h.color == CAB } && g.shops.none { (it.color == h.color || h.color == CAB) && s.net.length(h.cell, it.cell) < 1e8f } }
+            // Reliee : l'anneau rouge s'ouvre en une onde a sa couleur.
+            for (h in was) if (g.time - h.born > 12f && h !in strays) rings += Ring(h.pos, clock, townColor(h.color), 60f) }
+        if (idleOf != key) { idleOf = key; val was = idle; idle = g.shops.filter { b -> g.houses.any { it.color == b.color } && g.houses.none { (it.color == b.color || it.color == CAB) && s.net.length(it.cell, b.cell) < 1e8f } }
+            for (b in was) if (g.time - b.born > 12f && b !in idle) rings += Ring(b.body, clock, townColor(b.color), 90f) }
         for (b in idle) { val a = g.time - b.born - 12f; if (a <= 0f || b.overload > 0f) continue; val q = .5f + .5f * sin(clock * 3.2f + b.id)
             stroke.color = alpha(ALERT, min(1f, a) * (.35f + .4f * q)); stroke.strokeWidth = 2.2f * dp; c.drawCircle(x(b.body), y(b.body), (50f + 2.5f * q) * cam.scale, stroke) }
         for (h in strays) { val a = g.time - h.born - 12f; if (a <= 0f) continue; val q = .5f + .5f * sin(clock * 3.2f + h.id)
@@ -1083,7 +1096,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
             if (b.overload > 0f) {
                 val o = 47f * u * (1f + .05f * conductor.beat()); val px = x(b.body); val py = y(b.body)
-                stroke.strokeWidth = 7f * u; stroke.color = alpha(ALERT, .22f); c.drawCircle(px, py, o, stroke)
+                stroke.strokeWidth = 7f * u; stroke.color = alpha(ALERT, .22f * ease(0f, .012f, b.overload)); c.drawCircle(px, py, o, stroke)
                 stroke.color = ALERT; c.drawArc(px - o, py - o, px + o, py + o, -90f, 360f * b.overload.coerceIn(0f, 1f), false, stroke)
             }
         }
@@ -1558,7 +1571,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
     }
 
-    private fun alert(c: Canvas, px: Float, py: Float, r: Float, k: Float) { val o = r * (1f + .05f * conductor.beat()); stroke.strokeWidth = 5.5f * cam.scale; stroke.color = alpha(ALERT, .22f); c.drawCircle(px, py, o, stroke); stroke.color = ALERT; c.drawArc(px - o, py - o, px + o, py + o, -90f, 360f * k.coerceIn(0f, 1f), false, stroke) }
+    private fun alert(c: Canvas, px: Float, py: Float, r: Float, k: Float) { val o = r * (1f + .05f * conductor.beat()); stroke.strokeWidth = 5.5f * cam.scale; stroke.color = alpha(ALERT, .22f * ease(0f, .012f, k)); c.drawCircle(px, py, o, stroke); stroke.color = ALERT; c.drawArc(px - o, py - o, px + o, py + o, -90f, 360f * k.coerceIn(0f, 1f), false, stroke) }
     /** La station est sa forme, en aplat, detachee des voies par un lisere. */
     internal val halos = HashMap<Int, Float>()
     internal fun drawStation(c: Canvas, st: Station) {
@@ -1708,13 +1721,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val n = min(size, 24)
         val landing = walks.count { it.way == 0 && it.station == st.id }
         val gone = slides.filter { it.station == st.id && clock - it.t0 < .22f }
+        val pop = spawns[st.id]?.let { (clock - it) / .3f } ?: 1f
         val at = Array(n) { i ->
             var p = slot(st, i, size)
             // Un depart : ceux de derriere avancent d'une place.
-            for (g in gone) if (i >= g.slot) { val e = (1f - (clock - g.t0) / .22f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }; p += (slot(st, i + 1, size + 1) - slot(st, i, size)) * e }
+            for (g in gone) { val e = (1f - (clock - g.t0) / .22f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }; p += (slot(st, if (i >= g.slot) i + 1 else i, size + 1) - slot(st, i, size)) * e }
+            // Une arrivee : les autres lui font place pendant qu'il grandit.
+            if (pop < 1f && i < size - 1) p += (slot(st, i, size - 1) - slot(st, i, size)) * (1f - ease(0f, 1f, pop))
             p
         }
-        val pop = spawns[st.id]?.let { (clock - it) / .3f } ?: 1f
         fun r(i: Int) = 7.4f * u * (if (i >= size - landing) 0f else if (i == size - 1 && pop < 1f) (if (pop < 0f) 0f else spring(pop)) else 1f)
         // Ceux qui debordent, et remplissent l'anneau, prennent sa teinte.
         val ample = sim?.ample(st) ?: size
@@ -1915,7 +1930,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Les heures de pointe s'y lisent plus epaisses.
         if (!s.on(Twist.AFFLUENCE)) { stroke.strokeWidth = 5.5f * dp; stroke.strokeCap = Paint.Cap.BUTT; stroke.color = mix(ground, ink, .3f); for (h in Sim.RUSH) c.drawArc(cx - r, cy - r, cx + r, cy + r, 360 * h.start - 90f, 360 * (h.endInclusive - h.start), false, stroke) }
         stroke.color = ink; stroke.strokeWidth = 3 * dp; stroke.strokeCap = Paint.Cap.ROUND
-        c.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360 * s.dayPart, false, stroke)
+        c.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360 * if (g.phase == Phase.CHOICE) 1f else s.dayPart, false, stroke)
         // Le numero du jour, dans son cadran.
         text.textAlign = Paint.Align.CENTER; text.textSize = 14 * dp
         c.drawText("${g.day + 1}", cx, cy + 5 * dp, text)
@@ -2136,7 +2151,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 // Pastille pleine : ligne en service. Anneau : couleur libre.
                 used[it.line] += ((if (s.line(it.line) != null) 1f else 0f) - used[it.line]) * min(1f, frame * 12f)
                 // Couleur nouvelle : le point grandit et prend sa teinte.
-                owned[it.line] += (1f - owned[it.line]) * min(1f, frame * 7f)
+                if (clock >= wakes) owned[it.line] += (1f - owned[it.line]) * min(1f, frame * 7f)
                 val o = owned[it.line]
                 val h0 = holdPart(it.line)
                 val z = slim * dp * lerp(0f, 14.5f, o) * (1f + .2f * bounce(clock - lineTap[it.line])) * (1f - .18f * h0)
@@ -2158,7 +2173,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             } else {
                 val n = left(s, it.kind) - if (g.free) 0 else if (it.kind == Gift.PONT) due.first else if (it.kind == Gift.TUNNEL) due.second else 0
                 val b = it.kind.ordinal
-                if (stock[b] != n) { if (stock[b] >= 0) stockAt[b] = clock; stock[b] = n }
+                if (stock[b] != n) { if (stock[b] >= 0) stockAt[b] = if (b == hailed && clock < hailAt) hailAt else clock; stock[b] = n }
                 val z = 1f + .16f * bounce(clock - gifted) + .14f * bounce(clock - stockAt[b])
                 val on = it.kind == Gift.ROUTE && tool in 1..2 || it.kind == Gift.AUTOROUTE && tool == 3
                 if (on) { fill.color = if (tool != 2) LINE_COLORS[1] else ALERT; c.drawCircle(it.x - 5 * dp, it.y, 21 * dp * z, fill) }

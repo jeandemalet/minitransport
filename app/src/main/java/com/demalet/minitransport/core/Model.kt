@@ -178,7 +178,7 @@ class GameState(
     /** Quartiers : maisons et batiments de meme couleur, et delai avant le prochain. */
     val houses: MutableList<House> = mutableListOf(), val shops: MutableList<Shop> = mutableListOf(), var nextHouse: Float = 0f,
     /** Autoroutes (couples de carreaux) et ronds-points (carreaux), embarcaderes. */
-    val highways: MutableList<Int> = mutableListOf(), var highwayStock: Int = 0,
+    val highways: MutableList<Int> = mutableListOf(), var highwayStock: Int = 0, /** Courbes gardees pour contourner une maison, par autoroute : x et y a la suite. */ val skirts: MutableMap<Int, List<Float>> = mutableMapOf(),
     val rounds: MutableList<Int> = mutableListOf(), var roundStock: Int = 0, var ports: Int = 0,
     /** Jeu de routes : maisons, voitures et ouvrages, sans aucun rail. */
     val road: Boolean = false,

@@ -253,6 +253,15 @@ open class CoreTest {
         println("OUVRAGES $works entiers sur $many, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 0 && refused > 5 && nights > 2)
     }
 
+    /** Une partie reprise garde ses autoroutes ou elles etaient : jamais sur une maison qu'elles contournaient. */
+    @Test fun highwaysSurviveReload() { var cut = 0; val bad = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val all = (1L..10L).flatMap { k -> listOf("paris", "londres", "berlin", "rome", "tokyo").map { it to k } }
+        all.parallelStream().forEach { (c, k) -> val s = play(c, k, true, 7, road = true)
+            for (h in s.state.highways.toList()) { val (a, b) = Cell.ends(h); if (s.net.walled(a, b, s.net.fly(a, b))) continue
+                for (e in s.state.roads.filter { x -> Cell.ends(x).let { it.first == a || it.second == a || it.first == b || it.second == b } }) { val w = s.mapped(); Cell.ends(e).let { (x, y) -> s.dropRoad(x, y) }
+                    if (h in s.state.highways) { synchronized(bad) { cut++ }; val r = Sim(Json.decodeFromString<GameState>(Json.encodeToString(s.state))); val t = r.net.fly(a, b); if (!s.net.walled(a, b, s.net.fly(a, b)) && r.net.walled(a, b, t)) bad += "$c $k $h" }
+                    s.repave(w) } } }
+        println("REPRISE $cut coupes, ${bad.size} sur une maison"); assertTrue(bad.take(5).toString(), bad.isEmpty()) }
     /** Sortie fermee : rien ne s'entasse pour surgir a la reouverture. Coupe ou silencieux, le son se repose. */
     @Test fun soundRests() { val y = Synth(); val b = FloatArray(960); fun loud(n: Int): Float { var p = 0f; repeat(n) { y.render(b); p = max(p, b.maxOf { abs(it) }) }; return p }
         y.live = false; repeat(50) { y.play(Timbre.CORDE, 60f, .2f) }; assertEquals(0f, loud(20), 0f)

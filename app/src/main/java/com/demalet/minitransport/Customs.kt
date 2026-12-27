@@ -100,7 +100,7 @@ internal class Customs(private val g: GameView, private val stage: Stage, privat
             else { val u = 1.35f * z * (1f - low); stage.put("cat", p.x, p.y, y + .3f * abs(sin(w)), d.yaw(), u, coat, n * .05f, .95f, make = Folk.cat); for (f in intArrayOf(-1, 1)) for (e in intArrayOf(-1, 1)) leg(p, d, f * 4.4f * u, e * 1.5f * u, y + 4.4f * u, 4.4f * u, .75f * u, .5f * swing(w * 1.4f, f, e), coat) }
         }
     }
-    private companion object {
+    internal companion object {
         val WAKE: Mesh.() -> Unit = { pill(-9f, 9f, -1.3f, 1.3f, 1.3f, 0f, 1f, .4f, Kit.PAPER) }
         val PUFF: Mesh.() -> Unit = { ball(0f, 0f, 0f, 1f, Kit.tone(1f), .9f, 10) }
     }

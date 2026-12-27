@@ -35,7 +35,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         }
     }
     // Avant init : la reprise d'une partie s'en sert deja.
-    val net = Roads(state.roads, land, state.highways, state.rounds, state.lights)
+    val net = Roads(state.roads, land, state.highways, state.rounds, state.lights).also { it.bends = state.skirts }
     // Avant init : le reseau se reconstruit des la reprise.
     private var blocked: Set<Int> = emptySet()
     /** Ce que les rues de cette ville ont de particulier. */
