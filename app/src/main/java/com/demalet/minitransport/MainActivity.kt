@@ -142,13 +142,14 @@ class MainActivity : ComponentActivity() {
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
         getSystemService(android.os.PowerManager::class.java)?.let { pm -> thermal = android.os.PowerManager.OnThermalStatusChangedListener { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }.also { pm.addThermalStatusListener(mainExecutor, it) } }
         game.onMenu = { show(Panel.PAUSE) }
+        game.onSkip = { if (panel == Panel.ENDING) show(Panel.OVER) }
         game.onPhase = {
             when (it) {
                 Phase.CHOICE -> show(Panel.GIFT)
                 Phase.OVER -> { game.sim!!.sign(); store.record(game.sim!!.state); store.keep(game.sim!!.state); store.save(game.sim!!.state)
                     // La camera s'arrete d'abord sur la station qui a deborde.
                     show(Panel.ENDING)
-                    game.postDelayed({ if (panel == Panel.ENDING) show(Panel.OVER) }, 2600)
+                    game.postDelayed({ if (panel == Panel.ENDING) show(Panel.OVER) }, if (game.sim!!.state.free) 2600 else 4600)
                 }
                 Phase.PLAY -> Unit
             }
@@ -419,13 +420,14 @@ class MainActivity : ComponentActivity() {
             Text(if (upright || maxWidth < 560.dp) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
-                if (!upright) { UpdateButton(); Plan() }
+                val novice = store.novice
+                if (!upright) { UpdateButton(); if (!novice) Plan() }
                 // Jaune tant que le defi du jour attend.
                 val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
-                Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
+                if (!novice) Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
-            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); Plan() }
+            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); if (!store.novice) Plan() }
             // Un echec de mise a jour s'explique sous son bouton.
             (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
                 Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
@@ -515,7 +517,7 @@ class MainActivity : ComponentActivity() {
             if (!open) Stop(Sign.LOCK, "Ville fermée", big * .8f, plain, Ink, Ink, 50, port = false) {}
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
-                Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
+                if (store.novice && !store.hasFree(c.id, game)) Spacer(Modifier.width(small)) else Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
                 Box(Modifier.onGloballyPositioned { if (live) stand = it.boundsInWindow().let { b -> android.graphics.RectF(b.left, b.top, b.right, b.bottom) } to col.toArgb() }) {
                     Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) } }
                 if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) } else Spacer(Modifier.width(small))
@@ -524,7 +526,7 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp)) {
             @Composable fun to(k: Int, at: Alignment) = Box(Modifier.align(at)) { Stop(face(Game.entries[k]), names[k], swap, Ink, Paper, note = 57 + 6 * k, port = false) { flip(k) } }
             if (game != Game.RAIL) to(game.ordinal - 1, Alignment.TopCenter)
-            if (game != Game.entries.last()) to(game.ordinal + 1, Alignment.BottomCenter)
+            if (game != Game.entries.last() && !store.novice) to(game.ordinal + 1, Alignment.BottomCenter)
         }
     }
     /** Ce qui n'appartient qu'a cette ville dans ce jeu. */
@@ -889,7 +891,7 @@ class MainActivity : ComponentActivity() {
             val past = remember { store.past(s.state) }
             val keepable = remember { !s.state.free && s.state.daily == 0 && !store.hasFree(s.state.city, s.state.game) }
             @Composable fun chance() { if (past != null) {
-                Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
+                Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else if (s.state.delivered < goals(s.state.game, s.state.city, s.state.twist)[0]) 92.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
                 Column(Modifier.padding(start = 5.dp)) { Text("Reprendre au jour ${past + 1}", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = Cream); Text("Une seule fois par partie", fontSize = 15.sp, color = Cream.copy(alpha = .75f)) } } }
             if (!wide && past != null) Row(Modifier.enter(entrance(1.35f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { chance() }
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
@@ -907,10 +909,10 @@ class MainActivity : ComponentActivity() {
                 if (s.state.daily > 0) {
                     Stop(Sign.DAILY, "Défis", tint = hue(0), note = 57) { show(Panel.DAILY) }
                     Stop(Sign.AGAIN, "Rejouer le défi", 124.dp, tint = hue(0), note = 69) { play(Daily.of(s.state.daily).start().state) }
-                    Stop(Sign.HOME, "Villes", tint = hue(0), note = 62) { gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
+                    Stop(Sign.HOME, "Villes", tint = hue(0), note = 62) { if (fresh != null) store.game = fresh; gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
                     return@Rail
                 }
-                Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
+                Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { if (fresh != null) store.game = fresh; gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
                 Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, hard = s.state.hard).state) }
                 Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.layout, s.state.layout, hard = s.state.hard).state) }
             }

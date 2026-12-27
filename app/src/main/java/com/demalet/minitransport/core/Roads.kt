@@ -158,10 +158,20 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     private fun way(from: Int, to: Int): Int { val d = lead(from, to); return ((atan2(d.y, d.x) / (PI.toFloat() / 4)).roundToInt() + 8) % 8 }
     /** Le feu ouvre tour a tour l'axe principal du carrefour, puis les autres branches ; un court rouge general entre les deux. */
     fun green(node: Int, from: Int): Boolean {
-        val dirs = around(node).map { way(node, it) }
-        val main = (dirs.firstOrNull { (it + 4) % 8 in dirs } ?: dirs.firstOrNull() ?: return true) % 4
-        val t = (clock + node % 7) % (2 * LIGHT)
-        return t % LIGHT < LIGHT - .7f && (way(node, from) % 4 == main) == (t < LIGHT)
+        val l = lamps[node] ?: return true
+        return clock >= l.from && main(node, from) == l.main
+    }
+    /** Feu : l'axe ouvert, et depuis quand (dans un instant, si le rouge general dure encore). */
+    private class Lamp(var main: Boolean = true, var from: Float = -9f)
+    private val lamps = HashMap<Int, Lamp>()
+    private fun main(node: Int, from: Int): Boolean { val dirs = around(node).map { way(node, it) }; val m = (dirs.firstOrNull { (it + 4) % 8 in dirs } ?: dirs.firstOrNull() ?: return true) % 4; return way(node, from) % 4 == m }
+    /** Le feu s'ouvre a qui se presente : il ne change que si l'on attend en face, des que son axe se vide, ou au bout de son temps. */
+    private fun lamps(run: List<Car>) {
+        lamps.keys.retainAll(lights); if (lights.isEmpty()) return
+        for (n in lights) { val l = lamps.getOrPut(n) { Lamp() }; if (clock < l.from) continue
+            var here = false; var there = false
+            for (c in run) if (!c.stopped && c.i + 2 < c.way.size && c.way[c.i + 1] == n) { val r = span(c.way[c.i], n) - c.s; if (main(n, c.way[c.i]) == l.main) { if (r < 46f) here = true } else if (r < LINE + 14f) there = true }
+            if (there && (!here || clock - l.from > LIGHT)) { l.main = !l.main; l.from = clock + .6f } }
     }
 
     /** Change a chaque modification du trace. */
@@ -350,6 +360,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         fun angle(o: V2, p: V2) = atan2(p.y - o.y, p.x - o.x)
         fun join(c: Car, r: Triple<Int, Turn, Float>) { rings[c] = r; val o = Cell.pos(r.first); val t = r.second.track; inside.getOrPut(r.first) { ArrayList() } += Triple(c, angle(o, t.at(r.third)), (t.length - r.third) / RING) }
         if (rounds.isNotEmpty()) for (c in run) if (!c.stopped) ring(c)?.let { join(c, it) }
+        lamps(run)
         val full = 2 * PI.toFloat()
         fun left(c: Car) = span(c.way[c.i], c.way[c.i + 1]) - c.s
         val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)

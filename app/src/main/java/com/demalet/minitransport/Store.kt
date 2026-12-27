@@ -46,6 +46,8 @@ class Store(context: Context) {
     fun total() = Game.entries.sumOf { g -> CITIES.sumOf { best(it.id, g) } } + gone
     private val gone by lazy { p.all.entries.sumOf { (k, v) -> if (k.startsWith("best_grid_") || k.startsWith("best_port_")) v as? Int ?: 0 else 0 } }
     /** Un jeu deja joue reste ouvert, meme si la regle change. */
+    /** Tout premiers pas : l'accueil ne montre que la ville et « Jouer ». */
+    val novice get() = total() < 60 && !opened(Game.ROAD)
     fun opened(g: Game) = total() >= g.need || last(g) != null || CITIES.any { best(it.id, g) > 0 }
     /** Ville arrivee avec une mise a jour, ouverte et jamais jouee : une pastille doree la signale. */
     fun fresh(g: Game, city: String) = city in FRESH && best(city, g) == 0 && !has(g, city) && opened(g) && total() >= CITIES.first { it.id == city }.unlock

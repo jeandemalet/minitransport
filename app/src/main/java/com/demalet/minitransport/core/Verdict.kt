@@ -42,6 +42,7 @@ private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     // Une ligne trop longue pour ses trains : on y attend trop.
     fun long(l: Line) = l.stops.size / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.maxByOrNull(::long)!!; val pull = rails.filter(::takes).maxByOrNull(::long); val hook = rails.filter { l -> takes(l) && state.fleet.any { it.line == l.id && room(it) } }.maxByOrNull(::long)
+    if (live && lineFree() != null && tramsFree() > 0 && rails.size == 1) return say(Gift.LIGNE, "Une ligne et sa locomotive attendent : fais-la passer ici", "")
     if (tramsFree() > 0 && (!live || pull != null)) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), if (live) pull!!.id else -1)
     if (wagonsFree() > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
     if (!live && lineFree() != null) return say(Gift.LIGNE, "", "Une ligne restait à tracer")
@@ -71,6 +72,7 @@ private fun Sim.relieve(): Verdict? {
     fun need(l: Line) = (l.stops.sumOf { station(it).waiting.size } + l.stops.size) / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.filter(::takes).maxByOrNull(::need)
     if (worst != null) { val p = station(worst.stops.maxBy { station(it).waiting.size }).pos
+        if (tramsFree() > 0 && lineFree() != null && rails.size < 3) return Verdict(Gift.LIGNE, "Une ligne et sa locomotive attendent : trace-la depuis cette station", -1, p)
         if (tramsFree() > 0) return Verdict(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", worst.id, p)
         if (wagonsFree() > 0 && state.fleet.any { it.line == worst.id && room(it) }) return Verdict(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", worst.id, p) }
     if (hubsFree() > 0) st.filter { !it.hub }.maxByOrNull { s -> s.waiting.size + 2 * state.network.count { s.id in it.stops } }?.let { return Verdict(Gift.POLE, "Une grande gare attend en réserve : cette station est la plus chargée", -1, it.pos) }
@@ -93,7 +95,7 @@ private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     if (out.size >= 4 && out.count { it.v < 14f } * 2 > out.size) {
         val mixed = out.flatMap { c -> c.way.zipWithNext { x, y -> Cell.key(x, y) } }.toSet().let { mine -> state.cars.any { c -> !c.stopped && !c.bike && c.home !in ids && c.way.zipWithNext { x, y -> Cell.key(x, y) }.any { it in mine } } }
         if (mixed) return say(Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
-        if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : dédouble la rue juste avant ce bâtiment", "Les voitures se gênaient : dédouble la rue juste avant ce bâtiment")
+        if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
         val round = roundsFree() > 0; val what = if (round) "un rond-point" else "un feu"
         return say(if (round) Gift.ROND else Gift.FEU, "Ses voitures attendent aux carrefours : $what y aiderait", "Les voitures attendaient aux carrefours : $what restait en réserve")
     }

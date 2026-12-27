@@ -14,11 +14,13 @@ internal class Coach(private val g: GameView) {
 
     fun draw(c: Canvas, s: Sim) {
         if (of !== s) { of = s; k = 0f; ring = 0f; seen = null; tip = null; next = null }
-        val on = g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock; if (g.speed > 0) seen = null
-        if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = s.advice() }
+        // Partie perdue : la cause s'ecrit la ou c'est arrive, avant l'ecran de fin.
+        val end = s.state.phase == Phase.OVER && !g.demo && !g.hidden
+        val on = end && !s.state.free || g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock; if (g.speed > 0 && !end) seen = null
+        if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = if (end) s.verdict() else s.advice() }
         // Une phrase laisse sa place avant que la suivante n'arrive.
         val same = tip?.text == next?.text && tip?.line == next?.line; if (same && next != null) tip = next
-        val near = on && same && tip != null && g.clock - since > .35f && !g.blush.talking; val go = near && g.drag == null && tip?.text != seen
+        val near = on && same && tip != null && g.clock - since > (if (end) .8f else .35f) && !g.blush.talking && g.wipeSpot() == null && g.backSpot() == null; val go = near && g.drag == null && tip?.text != seen
         ring += ((if (near) 1f else 0f) - ring) * min(1f, g.frame * 9f); if (ring > .02f) tip?.at?.let { halo(c, it, ring) }
         k += ((if (go) 1f else 0f) - k) * min(1f, g.frame * if (go) 9f else 16f)
         if (k < .02f) { k = 0f; if (!same) { tip = next; ring = 0f; tip?.let { lay(s, it) } } else if (go) tip?.let { lay(s, it) }; if (!go) return }
@@ -33,7 +35,7 @@ internal class Coach(private val g: GameView) {
     }
     fun halo(c: Canvas, p: V2, z: Float) { val x = g.x(p); val y = g.y(p)
         for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * g.dp; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * g.dp, g.stroke) } }
-    fun down(x: Float, y: Float): Boolean { val v = tip ?: return false; if (k < .5f || g.speed != 0) return false
+    fun down(x: Float, y: Float): Boolean { val v = tip ?: return false; if (k < .5f || g.wipeSpot() != null || g.backSpot() != null || g.speed != 0) return false
         val y0 = place(tall()); if (abs(x - mid) > wide / 2 + 4 * g.dp || y !in y0 - 4 * g.dp..y0 + tall() + 4 * g.dp) return false
         seen = v.text; v.at?.let { p -> val m = 30 * g.dp; if (g.x(p) !in m..g.width - m || g.y(p) !in g.top + m..g.height - g.dock - m) g.beacon.go(p) }; return true }
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp

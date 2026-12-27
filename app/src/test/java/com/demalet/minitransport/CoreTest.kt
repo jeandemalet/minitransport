@@ -210,6 +210,20 @@ class CoreTest {
         println("VOIES $seen rames, au pire $far"); assertTrue("$seen, $far", seen > 300 && far < 2f)
     }
 
+    /** Un coup de gomme se reprend : toute la ville revient, voies, ronds-points, feux et autoroutes. */
+    @Test fun wipedStreetsComeBack() {
+        var n = 0
+        for (k in 1L..5L) for (c in listOf("paris", "londres", "lyon")) { val s = play(c, k, true, 5, road = true); val w = s.mapped(); val roads = s.state.roads.toSet(); val links = s.state.houses.map { h -> s.state.shops.map { s.net.length(h.cell, it.cell) } }
+            for (e in s.state.highways.toList()) s.dropHighway(e); for (e in roads.shuffled(java.util.Random(k))) Cell.ends(e).let { (a, b) -> s.dropRoad(a, b) }; assertTrue(s.lacks(w)); s.events.clear()
+            assertTrue("$c $k : ${roads.size} rues, ${s.state.roads.size} revenues", s.repave(w)); assertEquals(roads, s.state.roads.toSet()); assertEquals(links, s.state.houses.map { h -> s.state.shops.map { s.net.length(h.cell, it.cell) } }); n += roads.size }
+        // Un pont ou un tunnel efface a moitie, la reserve a zero, dans les deux ordres.
+        var cut = 0
+        for (k in 1L..5L) for (c in listOf("paris", "londres", "lyon", "rio")) { val s = play(c, k, true, 5, road = true); s.state.bridges = s.bridgesUsed(); s.state.tunnels = s.tunnelsUsed(); val all = s.state.roads.toSet()
+            for (e in all.toList()) { val near = all.filter { it != e && Cell.ends(it).let { (a, b) -> Cell.ends(e).let { (x, y) -> a == x || a == y || b == x || b == y } } }.take(1); if (near.isEmpty()) continue
+                for (o in listOf(listOf(e) + near, near + e)) { val w = s.mapped(); for (r in o) Cell.ends(r).let { (a, b) -> s.dropRoad(a, b) }; s.events.clear(); if (!s.lacks(w)) continue; cut++; assertTrue("$c $k $o", s.repave(w)) } } }
+        println("GOMME $n rues revenues, $cut reprises partielles"); assertTrue(n > 200 && cut > 200)
+    }
+
     /** Une ligne supprimee revient entiere ; un voyage annonce mene bien a la forme voulue ; une ville perdue continue en partie libre. */
     @Test fun linesComeBackAndTripsLead() {
         var back = 0; var trips = 0
@@ -1347,6 +1361,24 @@ class CoreTest {
     }
 
     /** Rond-point : jamais sur l'ilot, toujours dans le meme sens, sans se toucher ni se bloquer. */
+    /** Debit d'un carrefour a quatre branches ou l'on se presse : le feu et le rond-point doivent valoir leur place. */
+    @Test fun crossings() {
+        val o = Cell.of(V2(800f, 440f)); val arms = listOf(1, 64, -1, -64); val edges = ArrayList<Int>()
+        for (d in arms) for (i in 0..7) edges += Cell.key(o + d * i, o + d * (i + 1))
+        fun way(a: Int, b: Int) = (8 downTo 0).map { o + arms[a] * it } + (1..8).map { o + arms[b] * it }
+        val got = HashMap<String, Int>()
+        for ((name, every) in listOf("dense" to 20, "moyen" to 70, "axe" to 45)) for (kind in listOf("nu", "feu", "rond")) {
+            val net = Roads(edges.toMutableList().let { ArrayList(it) }, Terrain(V2(800f, 450f), emptyList(), emptyList()), ArrayList(), if (kind == "rond") arrayListOf(o) else ArrayList(), if (kind == "feu") arrayListOf(o) else ArrayList())
+            val cars = ArrayList<Car>(); var done = 0; var id = 0; var wait = 0f; val r = java.util.Random(5)
+            for (step in 0 until 60 * 180) {
+                if (step % every == 0) { val a = if (name == "axe" && r.nextInt(6) > 0) r.nextInt(2) * 2 else r.nextInt(4); val b = (a + if (name == "axe" && r.nextInt(5) > 0) 2 else 1 + r.nextInt(3)) % 4
+                    if (cars.none { !it.stopped && it.i == 0 && it.way[1] == o + arms[a] * 7 && it.s < 24f }) cars += Car(id++, 0, 0, way = way(a, b), stopped = false) }
+                net.flow(cars, 1 / 60f, { done++ }, { error("perdue") }); cars.removeAll { it.stopped }; wait += cars.count { it.v < 4f } / 60f
+            }
+            got["$name $kind"] = done; if (kind == "rond") assertTrue(done >= got.getValue("$name nu") - 3); if (kind == "feu" && name != "dense") assertTrue(done >= got.getValue("$name nu") - 3)
+            println("CARREFOUR $name $kind : $done passages, ${"%.1f".format(wait / id)} s d'attente par voiture")
+        }
+    }
     @Test fun roundabout() {
         val o = Cell.of(V2(800f, 440f)); val arms = listOf(1, 64, -1, -64); val edges = ArrayList<Int>()
         for (d in arms) for (i in 0..5) edges += Cell.key(o + d * i, o + d * (i + 1))

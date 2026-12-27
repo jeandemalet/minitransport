@@ -668,7 +668,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (cold > .3f) { val w = s.wind(); val grey = dusky(0xC2C8D4, n); for (h in q.houses) if (h.id / 3 % 4 == 0 && pop(h.id, .5f) > .99f) { val c = h.pos + V2(-4.3f, 5.7f).rot(yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat())) * .92f; val top = perch(h.pos) + (h.id % 3 * 2f + 24f) * .92f
             for (i in 0..5) { val t = (g.clock * .16f + i / 6f + h.id * .37f).mod(1f); val p = c + w * (t * (1f + 2f * t) * 6f) + V2(sin(t * 7f + h.id) * t * 1.3f, 0f); val r = (1.15f + 1.5f * t) * min(1f, t * 9f) * min(1f, (1f - t) * 3f) * min(1f, cold * 1.4f); stage.put("puff", p.x, p.y, top - 1f + t * 15f, 0f, r, grey, rough = 1f, ky = r * .82f, make = Kit.puff) } } }
         for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
+        // Garees de part et d'autre de la porte.
+        val side = HashMap<Int, Int>()
         for (k in q.cars) {
+            if (!k.bike) { val i = side.merge(k.home, 1, Int::plus)!!; val b = if (i > 2) 0f else g.berth(s, k); if (b > .02f) s.house(k.home)?.let { o -> val a = yaw(Math.toRadians((g.facing[o.id] ?: 0f).toDouble()).toFloat()); val p = o.pos + V2(17f, if (i == 1) -12.6f else 12.6f).rot(a); stage.put("auto", p.x, p.y, perch(o.pos) + .9f, a, .62f * b, g.townColor(o.color), .1f + n * .6f, .28f, make = Kit.auto) } }
             if (s.atHome(k)) continue
             val p = g.poses[k.id] ?: continue; val up = !k.stopped && k.i + 1 < k.way.size && s.net.fast(k.way[k.i], k.way[k.i + 1])
             val long = if (up) s.net.span(k.way[k.i], k.way[k.i + 1]) else 0f; val tier = if (up) s.net.tier(Cell.key(k.way[k.i], k.way[k.i + 1])) else 0

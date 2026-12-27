@@ -39,13 +39,13 @@ class Mason(private val s: Sim) {
         return g.stations.last()
     }
     fun house(color: Int, p: V2): House? {
-        if (g.houses.size >= Sim.MAX_HOUSES) { s.refuse("${Sim.MAX_HOUSES} maisons au plus"); return null }
+        if (g.houses.size >= s.mostHouses) { s.refuse("${s.mostHouses} maisons au plus"); return null }
         val c = yard(p) ?: run { s.refuse(amiss(p)); return null }
         g.craft = true
         return s.dwell(color, c).also { s.net.renew() }
     }
     fun shop(color: Int, p: V2): Shop? {
-        if (g.shops.size >= Sim.MAX_SHOPS) { s.refuse("${Sim.MAX_SHOPS} immeubles au plus"); return null }
+        if (g.shops.size >= s.mostShops) { s.refuse("${s.mostShops} immeubles au plus"); return null }
         val b = lot(color, p) ?: run { s.refuse(amiss(p)); return null }
         g.craft = true
         return s.trader(b).also { s.net.renew() }
