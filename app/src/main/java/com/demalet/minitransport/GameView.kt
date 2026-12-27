@@ -827,9 +827,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Piste sous une station qui a son aeroport, ou a cote d'elle. */
     internal val airAt = HashMap<Int, Float>()
+    /** Apparition d'une grande gare, d'un aeroport : la meme en plan et en maquette, comptee des la premiere image. */
+    internal fun crowned(st: Station) = if (st.hub) spring((clock - hubAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .45f) else 0f
+    internal fun landed(st: Station) = spring((clock - airAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .5f)
     internal fun drawRunways(c: Canvas, s: Sim) {
         for (st in s.state.stations) if (st.air) {
-            val k = spring((clock - airAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .5f)
+            val k = landed(st)
             val f = field(s, st); val d = f.axis; val o = f.mid
             stroke.strokeCap = Paint.Cap.BUTT
             stroke.color = mix(ground, ink, .24f); band(c, listOf(o - d * (84f * k), o + d * (84f * k)), 22f)
@@ -1525,7 +1528,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val k = size(st)
         if (k <= 0f) return
         val u = cam.scale
-        val w = (if (st.hub) spring((clock - hubAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .45f) else 0f)
+        val w = crowned(st)
         val r = (22f + 3f * w) * (1f + .16f * (glow[st.id] ?: 0f)) * k * u
         val px = x(st.pos); val py = y(st.pos)
         fun line(color: Int, w: Float) { stroke.color = color; figure(c, st.kind, px, py, r, stroke, w) }
@@ -1899,12 +1902,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             Picto.draw(c, Sign.CROWN, x0, py, r, alpha(ink, .17f * ease(.75f, .77f, near)))
             if (k > 0f) { c.save(); c.clipRect(x0 - r, py + r * .4f - r * .85f * k, x0 + r, py + r); Picto.draw(c, Sign.CROWN, x0, py, r, if (won) LINE_COLORS[2] else ink); c.restore() } }
         // Trois etoiles a gagner ; la prochaine se remplit.
-        if (!g.free) goals(g.game, g.city, g.twist).forEachIndexed { i, goal ->
-            val (px, py) = starAt(i); val was = if (i == 0) 0 else goals(g.game, g.city, g.twist)[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
+        if (!g.free) goals(g.game, g.city, g.twist).let { all -> all.forEachIndexed { i, goal ->
+            val (px, py) = starAt(i); val was = if (i == 0) 0 else all[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
             val k = if (flying) 0f else ((shownScore - was) / (goal - was).toFloat()).coerceIn(0f, 1f); val r = 17 * dp * (1f + if (rank == i + 1) .5f * bounce(clock - medal - 2.2f) else 0f)
             Picto.draw(c, Sign.STAR, px, py, r, alpha(ink, .17f))
             if (k > 0f) { c.save(); c.clipRect(px - r, py + r * .42f - r * .84f * k, px + r, py + r); Picto.draw(c, Sign.STAR, px, py, r, if (k >= 1f) LINE_COLORS[2] else ink); c.restore() }
-        }
+        } }
 
         // Temps et menu.
         for (i in 0..4) {
@@ -2028,6 +2031,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val SITED = setOf(Gift.POLE, Gift.TERMINAL, Gift.AVION, Gift.FERRY)
 
     /** Ce qui reste d'une piece en reserve. */
+    /** Largeur d'un nombre de la barre, mesuree une fois. */
+    private val wides = HashMap<Int, Float>(); private var widesAt = 0f
+    private fun wideOf(n: Int): Float { if (widesAt != text.textSize) { widesAt = text.textSize; wides.clear() }; return wides.getOrPut(n) { text.measureText(n.toString()) } }
     private fun left(s: Sim, k: Gift) = when (k) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
     private fun drawLegend(c: Canvas, s: Sim) {
         val g = s.state
@@ -2042,7 +2048,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val n0 = rails.size
         // Chaque piece prend la place de son icone et de son nombre : jamais un compte sous l'icone d'a cote.
         text.typeface = heavy; text.textSize = 14 * dp
-        val room = FloatArray(list.size) { i -> val k = list[i].first; if (k == null) 42 * dp else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 57 else 47) * dp + if (g.free) 0f else text.measureText(max(1, left(s, k)).toString()) }
+        val room = FloatArray(list.size) { i -> val k = list[i].first; if (k == null) 42 * dp else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 57 else 47) * dp + if (g.free) 0f else wideOf(max(1, left(s, k))) }
         fun wide(a: Int, b: Int): Float { var w = 0f; for (i in a until b) w += room[i]; return w }
         val span = width - 2 * max(10 * dp, side - 8 * dp); val gear = n0 + rolling.size
         twoRows = upright && works.isNotEmpty() && wide(n0, list.size) > span
@@ -2780,7 +2786,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 Gift.FERRY -> spot(s, p, px, py)?.let { st -> if (s.addPort(st)) { hit(st.id, clock, .25f); rings += Ring(st.pos, clock, LINE_COLORS[SEA], 110f); put(p) } }
                 Gift.ROND -> knot(s, p)?.let { n -> if (s.addRound(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } } ?: if (py < height - dock) s.refuse("Un rond-point se pose sur un carrefour", Gift.ROND) else Unit
                 else -> Unit
-            }.also { if (!placed) { flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
+            }.also { if (!placed) {
+                // Lache hors de sa cible, sans autre refus : ce qui le recoit. Remis dans la barre, ou repris de la carte, rien a dire.
+                if (!g.back && py < height - dock && s.events.none { it is Event.Refused }) when (g.kind) {
+                    Gift.TRAM, Gift.WAGON -> s.refuse(if (g.kind == Gift.TRAM) "Une locomotive se pose sur une ligne" else "Un wagon s'accroche à un train", g.kind)
+                    Gift.POLE, Gift.TERMINAL, Gift.FERRY -> s.refuse("Se pose sur une station", g.kind); Gift.AVION -> s.refuse("Un avion se pose sur une station avec aéroport", g.kind); else -> Unit }
+                flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
             is Drag.Way -> wayEnd(s, cam.world(px, py))?.takeIf { moved && it != g.from }.let { to ->
                 // Reprise par un bout, l'ancienne n'est deja plus la : elle ne se replie pas.
                 if (to == null && moved && py < height - dock && wayEnd(s, cam.world(px, py)) == null) s.refuse("Autoroute : pas de place ici", Gift.AUTOROUTE)
@@ -2799,7 +2810,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 else s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) deny(Gift.TRAM, "Aucune locomotive en réserve") else if (s.addTram(l.id, closest(l)) != null) put(p) }
             is Drag.Tap -> if (!moved && trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK)
             is Drag.New -> if (!moved) { if (trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK) } else s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) deny(when (n) { BULLET -> Gift.SHINKANSEN; BLIMP -> Gift.DIRIGEABLE; BALLOON -> Gift.MONTGOLFIERE; KITE -> Gift.CERFVOLANT; else -> Gift.CABLE }, if (n == BULLET) "Gares trop proches" else if (drifts(n)) "Stations trop proches" else "Stations trop éloignées") }
-            is Drag.End -> s.line(g.line)?.let { l -> if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) { if (l.id == KITE) deny(Gift.CERFVOLANT, "Fil trop long") else deny(Gift.SHINKANSEN, "Gares trop proches") } }
+            is Drag.End -> s.line(g.line)?.let { l -> if (moved && over >= 0 && !l.loop && over in l.stops.drop(1).dropLast(1)) deny(Gift.LIGNE, "Déjà sur cette ligne") else if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) { if (l.id == KITE) deny(Gift.CERFVOLANT, "Fil trop long") else deny(Gift.SHINKANSEN, "Gares trop proches") } }
             is Drag.Plane -> s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->
                 if (!moved) { cheer(t); return@let }
                 if (py > height - dock) { poses[t.id] = cam.world(heldX, heldY); s.recallPlane(t); s.events += Event.Back }

@@ -14,13 +14,13 @@ internal class Queues(private val g: GameView) {
     /** Somme des cotes, pour qui doit refaire son decor quand l'un change. */
     fun key() = sides.entries.sumOf { (it.key * 31 + 7) * (it.value.now + 1) }
 
-    /** Une station relue par image ; toutes la premiere fois. */
+    /** Une station relue toutes les quatre images ; toutes la premiere fois. */
     fun tick(s: Sim) {
         if (stood != g.cam.upright) { stood = g.cam.upright; sides.clear() }
         val all = s.state.stations; if (all.isEmpty()) return
         for (x in all) if (x.id !in sides) sides[x.id] = pick(s, x, -1).let { Side(it, it, -9f) }
-        if (g.drag != null) return
-        val x = all[turn++ % all.size]; val z = sides.getValue(x.id); if (g.clock - z.t0 < 1.5f) return
+        if (g.drag != null || turn++ % 4 != 0) return
+        val x = all[turn / 4 % all.size]; val z = sides.getValue(x.id); if (g.clock - z.t0 < 1.5f) return
         val n = pick(s, x, z.now); if (n != z.now) { z.old = z.now; z.now = n; z.t0 = g.clock }
     }
 

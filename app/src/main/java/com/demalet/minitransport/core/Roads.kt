@@ -314,11 +314,21 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return (0..10).map { val t = it / 10f; val e = (u * (-x * (1 - t)) + v * (y * t)).unit(); o + u * (x * (1 - t) * (1 - t)) + v * (y * t * t) + e.perp() * (LANE * hand) }.filter { it.dist(o) < r }
     }
 
+    /** Demi-tour a la sortie d'un rond-point : elle reste dans l'anneau, comme si elle venait de la branche dont la courbe passe la ou elle est. */
+    private fun spin(c: Car, a: Int, back: List<Int>): Boolean {
+        if (c.i == 0 || a !in rounds || c.s > 40f) return false
+        val p = place(c).first; val old = Triple(c.way, c.i, c.s); var top = 24f; var best: Triple<List<Int>, Int, Float>? = null
+        for (w in around(a)) if (!fast(w, a)) { c.way = listOf(w) + back
+            for (i in 0..1) { c.i = i; val m = span(c.way[i], c.way[i + 1]); var s = 0f; while (s < m) { c.s = s; val d = place(c).first.dist(p); if (d < top) { top = d; best = Triple(c.way, i, s) }; s += 2f } } }
+        (best ?: old).let { (w, i, s) -> c.way = w; c.i = i; c.s = s }; return best != null
+    }
+
     /** Le trajet est coupe plus loin : la voiture change de route sans quitter sa place, quitte a faire demi-tour ; son autoroute a disparu : elle repart du bout le plus proche. */
     private fun detour(c: Car): Boolean {
         val a = c.way[c.i]; val b = c.way[c.i + 1]; val end = c.way.last()
         if (has(a, b)) {
             val on = path(b, end) ?: return false
+            if (on[1] == a && on.size > 2 && spin(c, a, on.drop(1))) return true
             if (on[1] == a) { c.s = max(0f, span(a, b) - c.s); c.way = on; c.i = 0 }
             else if (c.i > 0 && has(c.way[c.i - 1], a)) { c.way = listOf(c.way[c.i - 1], a) + on; c.i = 1 }
             else { c.way = listOf(a) + on; c.i = 0 }
@@ -328,6 +338,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         if (Cell.next(a, b)) {
             val l = span(a, b); val fore = path(b, end)?.takeIf { it.size > 1 }; val back = path(a, end)?.takeIf { it.size > 1 }
             if (fore != null && (back == null || c.s > l * .3f)) { c.way = listOf(a) + fore; c.i = 0; return true }
+            if (back != null && spin(c, a, back)) return true
             if (back != null) { c.way = listOf(b) + back; c.i = 0; c.s = max(0f, l - c.s); return true }
         }
         val near = if (c.s < Cell.pos(a).dist(Cell.pos(b)) / 2) a else b

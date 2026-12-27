@@ -47,6 +47,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -317,14 +323,14 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink, m: Modifier = Modifier) = Canvas(m.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
 
     /** Arret : le bouton de tous les menus. Un disque franc sur sa ligne, qui s'enfonce et sonne. */
-    @Composable private fun Stop(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, port: Boolean = true, go: () -> Unit) {
+    @Composable private fun Stop(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, port: Boolean = true, on: Boolean? = null, go: () -> Unit) {
         val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val down by touch.collectIsPressedAsState()
         val k by animateFloatAsState(if (down) .84f else 1f, spring(.4f, 700f), label = "")
         val spot = here.current
         Box(Modifier.size(size).onGloballyPositioned { c -> if (port && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[spot.first to s] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }
             .graphicsLayer { scaleX = k; scaleY = k }.clip(CircleShape).background(ring ?: fill).padding(if (ring != null) size * .085f else 0.dp).clip(CircleShape).background(fill)
-            .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = Role.Button }, Alignment.Center) { Icon(s, size * .46f, tint) }
+            .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = if (on == null) Role.Button else Role.Switch; if (on != null) toggleableState = ToggleableState(on) }, Alignment.Center) { Icon(s, size * .46f, tint) }
     }
 
     /** Le plan de ligne, avec une pastille doree tant qu'une ville nouvelle attend. */
@@ -587,7 +593,7 @@ class MainActivity : ComponentActivity() {
         val bg = hue(3)
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         val dot = if (wide) 46.dp else 56.dp
-        @Composable fun Onoff(s: Sign, name: String, on: Boolean, note: Int, go: () -> Unit) = Stop(s, name, dot, if (on) Cream else bg, if (on) bg else Cream, Cream, note, go = go)
+        @Composable fun Onoff(s: Sign, name: String, on: Boolean, note: Int, go: () -> Unit) = Stop(s, name, dot, if (on) Cream else bg, if (on) bg else Cream, Cream, note, on = on, go = go)
         Box(Modifier.widthIn(max = if (wide) 470.dp else 400.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
             Canvas(Modifier.matchParentSize()) { val x = dot.toPx() / 2; drawLine(Cream, Offset(x, 28.dp.toPx()), Offset(x, size.height - 28.dp.toPx()), 12.dp.toPx()) }
             Column(verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 18.dp)) {
@@ -602,7 +608,7 @@ class MainActivity : ComponentActivity() {
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                     Onoff(Sign.SOUND, "Son", volume > 0f, 65) { volume = if (volume > 0f) 0f else .8f; store.volume = volume; synth.volume = volume * 1.6f }
                     // Volume : dix traverses qu'on touche ou qu'on balaie.
-                    Canvas(Modifier.weight(1f).height(dot).semantics { contentDescription = "Volume" }.pointerInput(Unit) {
+                    Canvas(Modifier.weight(1f).height(dot).semantics { contentDescription = "Volume"; progressBarRangeInfo = ProgressBarRangeInfo(volume, 0f..1f, 9); setProgress { x -> volume = x.coerceIn(0f, 1f); store.volume = volume; synth.volume = volume * 1.6f; true } }.pointerInput(Unit) {
                         awaitEachGesture {
                             var p = awaitFirstDown()
                             while (true) {
@@ -797,7 +803,7 @@ class MainActivity : ComponentActivity() {
         val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else stars(q.game, q.city, it, q.twist) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
-        Canvas(Modifier.size(cell * 7, cell * 5).semantics { contentDescription = "Calendrier des défis" }.pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
+        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
             val u = cell.toPx(); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
             // Chaque semaine est une ligne ; seule la partie deja passee est tracee.
             for (r in 0..4) { val n = (0..6).count { days[r * 7 + it] <= today }; if (n > 1) drawLine(Dark, spot(r * 7), spot(r * 7 + n - 1), u * .11f); if (n < 7) drawLine(Dark.copy(alpha = .18f), spot(r * 7 + maxOf(0, n - 1)), spot(r * 7 + 6), u * .11f) }
@@ -809,6 +815,10 @@ class MainActivity : ComponentActivity() {
                 if (w < 0) { drawCircle(Dark, u * .2f * k, p); drawCircle(if (on) Cream else hue(2), u * .115f * k, p) }
                 else Picto.station(c.nativeCanvas, w, p.x, p.y, u * .27f, Dark.toArgb(), (if (on) Cream else hue(2)).toArgb())
             } }
+        }
+            // Lecteur d'ecran : un jour, une case, sans rien changer aux doigts.
+            Column { for (r in 0..4) Row { for (k in 0..6) { val i = r * 7 + k; val x = days[i]; Box(Modifier.size(cell).then(if (x > today) Modifier else Modifier.semantics {
+                contentDescription = "Défi du ${x.dayOfMonth}/${x.monthValue}, " + (if (won[i] < 0) "à jouer" else if (won[i] == 1) "1 étoile" else "${won[i]} étoiles") + if (x == day) ", choisi" else ""; role = Role.Button; onClick { pick(x); true } })) } } }
         }
     }
 

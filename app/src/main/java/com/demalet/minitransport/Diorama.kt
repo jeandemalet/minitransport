@@ -420,8 +420,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
 
     private fun station(s: Sim, x: Station, n: Float) {
         val k = g.size(x); if (k <= 0f) return
-        val w = if (x.hub) 1.16f else 1f; val i = x.kind.ordinal; val y = 0f
-        if (x.hub) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * 1.32f, g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
+        // Memes elans qu'en plan : le socle jaillit, la station visee gonfle.
+        val h = g.crowned(x); val w = (1f + .16f * h) * (1f + .16f * (g.glow[x.id] ?: 0f)); val i = x.kind.ordinal; val y = 0f
+        if (h > .02f) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * w * (.86f + .28f * h), g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
         stage.put(Kit.plinthKey[i], x.x, x.y, y, 0f, k * w, g.mix(0xFFFAF6EC.toInt(), g.ground, n), make = Kit.plinth(x.kind))
         // Trop de monde : la piece vire au rouge et bat.
         val over = x.overload.coerceIn(0f, 1f)
@@ -431,7 +432,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (x.air) {
             val f = s.field(x); val at = g.field(s, x).hall
             fix("runway${x.id}", x.pos to x.strip, glow = n * 2f, make = Kit.runway(f.mid, f.axis, x.strip >= 8))
-            stage.put("terminal", at.x, at.y, 0f, f.axis.yaw(), 1f, glow = .1f + n * 1.4f, make = Kit.terminal)
+            stage.put("terminal", at.x, at.y, 0f, f.axis.yaw(), g.landed(x).coerceAtLeast(.02f), glow = .1f + n * 1.4f, make = Kit.terminal)
         }
         if (x.port) s.quay(x)?.let { q -> val b = s.shore(x)!!; val d = (q - x.pos).unit(); val far = b.dist(x.pos) > g.PATH; val r = if (far) b - d * 14f else x.pos + d * 20f; val l = q.dist(r)
             // Loin de l'eau, un chemin de terre mene au port et a sa cabane, sur la berge.
