@@ -44,7 +44,7 @@ def write_version(name, code):
 
 
 def build():
-    run(ROOT / 'gradlew.bat', ':app:testDebugUnitTest', ':app:assembleRelease', '--console=plain', '-q', env=ENV)
+    run(ROOT / 'gradlew.bat', '-Pparts', ':app:testDebugUnitTest', ':app:assembleRelease', '--console=plain', '-q', env=ENV)
     out = subprocess.run([str(APKSIGNER), 'verify', '--print-certs', str(APK)], capture_output=True, text=True, env=ENV)
     if out.returncode or 'CN=Mini Transport' not in out.stdout:
         raise SystemExit('ARRET : signature inattendue\n' + out.stdout + out.stderr)

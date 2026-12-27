@@ -51,7 +51,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    testOptions { unitTests.all { it.testLogging { showStandardStreams = true } } }
+    testOptions { unitTests.all { it.testLogging { showStandardStreams = true }
+        // Suite complete : cinq processus. Un essai demande par son nom reste seul.
+        if (project.hasProperty("parts")) { it.systemProperty("parts", "1"); it.maxParallelForks = 5 } } }
 }
 
 dependencies {

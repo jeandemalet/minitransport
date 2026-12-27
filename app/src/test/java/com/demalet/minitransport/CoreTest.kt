@@ -10,7 +10,16 @@ import java.io.DataOutputStream
 import java.io.File
 import kotlin.math.*
 
-class CoreTest {
+/** La suite complete se partage entre plusieurs processus (-Pparts) : chaque essai court une fois, dans une seule de ces classes. */
+class CoreTestB : CoreTest() { override val part get() = 1 }
+class CoreTestC : CoreTest() { override val part get() = 2 }
+class CoreTestD : CoreTest() { override val part get() = 3 }
+class CoreTestE : CoreTest() { override val part get() = 4 }
+open class CoreTest {
+    protected open val part get() = 0
+    @get:org.junit.Rule val share = org.junit.rules.TestRule { run, what -> object : org.junit.runners.model.Statement() { override fun evaluate() {
+        val own = if (System.getProperty("parts") != "1") 0 else when (val n = what.methodName) { "dailies" -> 0; "wipedStreetsComeBack" -> 1; "specialsCarry", "adviceHelps" -> 2; "strainShowsTheBottleneck", "everyLossIsExplained" -> 3; else -> 1 + Math.floorMod(n.hashCode(), 4) }
+        org.junit.Assume.assumeTrue("ailleurs", own == part); run.evaluate() } } }
     private val dt = 1 / 30f
 
     /** Joueur automatique simple : relie tout et place ce qu'il recoit. Passif, il ne trace qu'une ligne au debut. */
