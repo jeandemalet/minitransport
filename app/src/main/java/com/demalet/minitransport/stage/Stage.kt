@@ -197,9 +197,9 @@ class Stage(context: Context) : SurfaceView(context) {
     fun aside(work: () -> Unit) { works.execute(work) }
     fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, leafy: Float = 0f, live: Boolean = false, make: Mesh.() -> Unit) {
         // live : une version deja depassee se montre quand meme, si elle est du meme pays ; un trait continu ne fige pas les rues.
-        // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur. leafy : part de feuillage caduc.
+        // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur. leafy : part de feuillage caduc ; NaN : chaussee, que la neige de saison ne couvre jamais.
                 if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make).let { if (it.size > 0) pack(it) else null }, kind, cast, live) } }
-        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else { dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f); turn(it.first, leafy, kind != 1) } }
+        fixed[name]?.let { if (kind == 2) sea(it.first, tint) else { dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f); if (!leafy.isNaN()) turn(it.first, leafy, kind != 1) } }
     }
     /** Cette piece vient d'etre posee sur place : celle qui se batissait a cote est perimee. */
     fun settled(name: String, key: Any) { wanted[name] = key }

@@ -387,6 +387,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             craft.remove(id).let { if (it != Gift.ROUTE) flies += Fly(it ?: Gift.TRAM, x(p), y(p), ink, clock) }
         }
         for (t in s.state.fleet) {
+            // Naissance de chaque voiture, notee pour les deux vues : une rame posee sur la maquette y prend aussi son elan.
+            for (k in 0 until t.cars) cars.getOrPut(t.id * 8 + k) { if (clock - opened < .1f) -9f else clock }
             val raw = s.car(t, 0).first
             val was = raws[t.id]
             if (was == null) {
@@ -699,6 +701,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             veil = LinearGradient(0f, 0f, 0f, height.toFloat(), intArrayOf(alpha(ground, .9f), alpha(ground, 0f), alpha(ground, 0f), alpha(ground, .66f), alpha(ground, .92f)), floatArrayOf(0f, high / height, low / height, (height - dock + 6 * dp) / height, 1f), Shader.TileMode.CLAMP) }
         val bare = ease(0f, 1f, ride.clear)
         blush.above(c, s)
+        if (s.land.hills.isNotEmpty()) buried(c, s, .7f)
         glare2.shader = veil; glare2.alpha = (255 * (1f - finder.k)).toInt(); c.drawRect(0f, 0f, width.toFloat(), low, glare2)
         if (bare < 1f) { glare2.alpha = (255 * (1f - finder.k) * (1f - bare)).toInt(); c.drawRect(0f, low, width.toFloat(), height.toFloat(), glare2) }
         if (s.state.road) {
@@ -708,6 +711,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
             for (b in s.state.shops) if (b.overload > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()); val px = x(b.body); val py = y(b.body)
+                stroke.strokeWidth = 7f * cam.scale; stroke.color = alpha(ALERT, .22f * ease(0f, .012f, b.overload)); c.drawOval(px - o, py - o * .8f, px + o, py + o * .8f, stroke)
                 stroke.strokeWidth = 5f * cam.scale; stroke.color = ALERT; c.drawArc(px - o, py - o * .8f, px + o, py + o * .8f, -90f, 360f * b.overload.coerceIn(0f, 1f), false, stroke) }
         } else { for (l in ghosts) { val z = 1f - (clock - l.t0) / .28f; stroke.color = l.color; band(c, l.pts, LINE_W * z * z) }; drawIdle(c, s); drawDrag(c, s) }
         if (s.state.road) habits.above(c, s)
@@ -715,6 +719,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         s.state.fleet.firstOrNull { it.id == couple }?.let { t -> val p = carAt(s, t, 0).first; stroke.color = ink; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p) - 8f * cam.scale, (28f + 2f * sin(clock * 10f)) * cam.scale, stroke) }
         if (!s.state.road) { for (st in s.state.stations) if (st.overload > 0f) alert(c, x(st.pos), y(st.pos), (if (st.hub) 46f else 38f) * cam.scale, st.overload); drawHeld(c, s) }
         (drag as? Drag.Plane)?.takeIf { moved }?.let { g -> s.state.fleet.firstOrNull { it.id == g.id } }?.let { drawPlane(c, s, it) }
+        habits.drift(c, s)
     }
     internal fun drawWorld(c: Canvas, s: Sim) {
         // Clair reste clair, sombre reste sombre : seul le reglage decide, en fondu.
@@ -797,7 +802,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         blush.sky(c)
         for (k in s.state.cars) if (up(k)) drawAuto(c, s, k)
         habits.crowds(c, s); drawRings(c)
-        drawPins(c, s); habits.sky(c, s); habits.drift(c, s)
+        drawPins(c, s); habits.sky(c, s)
     }
 
     /** Taille d'une station : naissance, rebonds sur les notes, battement d'alerte. */
@@ -970,6 +975,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     /** Courbes de niveau de chaque colline. */
     private var mounds = emptyList<List<List<V2>>>(); private var moundsOf: Terrain? = null
+    /** Trace enfoui, en pointilles a la surface : on voit quelle voie sort ou, a plat comme en relief. */
+    private fun buried(c: Canvas, s: Sim, k: Float = 1f) {
+        for (l in s.state.network) for ((i, runs) in l.dug.withIndex()) { val t = l.tracks.getOrNull(i) ?: continue
+            fill.color = alpha(mix(tint(l.id), ground, .12f), k); for ((a, b) in runs) { var m = a + 12f; while (m < b - 8f) { val q = t.at(m); c.drawCircle(x(q), y(q), 2.7f * cam.scale, fill); m += 11f } } }
+        for (e in s.net.dug) { val (i, j) = Cell.ends(e); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
+            stroke.color = alpha(ink, .35f * k); for (t in 1..5 step 2) { val q = a + (b - a) * (t / 6f); if (s.land.hill(q)) band(c, listOf(q - n * 2.5f, q + n * 2.5f), 4f) } }
+    }
     /** Collines : la chaussee passe dessous, entre deux voutes. */
     internal fun drawHills(c: Canvas, s: Sim) {
         if (s.land.hills.isEmpty()) return
@@ -979,10 +991,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             c.save(); c.translate(5f * cam.scale, 7f * cam.scale); fill.color = alpha(INK, .14f); area(c, h[0], fill); c.restore()
             for (i in 0..2) { fill.color = mix(body, PAPER, lerp(.16f, .06f, night) * i); area(c, h[i], fill) }
         }
-        // Voies ferrees : le trace enfoui en pointilles de sa couleur, une bouche a chaque bout.
+        buried(c, s)
+        // Voies ferrees : une bouche a chaque bout.
         for (l in s.state.network) for ((i, runs) in l.dug.withIndex()) { val t = l.tracks.getOrNull(i) ?: continue
             for ((a, b) in runs) {
-                fill.color = mix(tint(l.id), ground, .12f); var m = a + 12f; while (m < b - 8f) { val q = t.at(m); c.drawCircle(x(q), y(q), 2.7f * cam.scale, fill); m += 11f }
                 stroke.strokeCap = Paint.Cap.BUTT
                 for ((o, way) in listOf(a to 1f, b to -1f)) { if (o < 2f || o > t.length - 2f) continue; val q = t.at(o); val n = t.dir(o) * way; val z = if (hauls(l.id)) 18f else 14f
                     stroke.color = mix(ground, ink, .75f); band(c, listOf(q - n.perp() * z, q + n.perp() * z), 9f)
@@ -991,8 +1003,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             } }
         for (k in s.net.dug) {
             val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
-            // Trace enfoui en pointilles.
-            stroke.color = alpha(ink, .35f); for (t in intArrayOf(1, 3, 5)) { val q = a + (b - a) * (t / 6f); if (s.land.hill(q)) band(c, listOf(q - n * 2.5f, q + n * 2.5f), 4f) }
             val ha = s.land.hill(a); val hb = s.land.hill(b)
             if (ha == hb) continue
             val q = (0..12).map { a + (b - a) * (it / 12f) }.first { s.land.hill(it) != ha }
