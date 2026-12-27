@@ -210,6 +210,23 @@ class CoreTest {
         println("VOIES $seen rames, au pire $far"); assertTrue("$seen, $far", seen > 300 && far < 2f)
     }
 
+    /** Rejouer la meme carte rend le meme depart ; deux soirs de suite n'offrent pas la meme paire ; un sauvetage se salue une fois. */
+    @Test fun nightsAndRescues() {
+        for (g in Game.entries) for (c in listOf("paris", "londres", "berlin")) {
+            val a = play(c, 3L, true, 3, game = g); val b = Sim.of(g, c, a.state.layout, a.state.layout); val first = Sim.of(g, c, 3L * 982_451_653L % 1_000_000_007L)
+            assertEquals(first.state.stations.map { it.kind to it.pos }, b.state.stations.map { it.kind to it.pos }); assertEquals(first.state.shops.map { it.cell to it.color }, b.state.shops.map { it.cell to it.color })
+        }
+        var twice = 0; var nights = 0; var saved = 0; var over = 0
+        for (g in Game.entries) for (k in 1L..8L) { val s = Sim.of(g, "paris", k); val b = Bot(s, true); var n = 0; var last = emptySet<Gift>(); val told = HashSet<Pair<Int, Int>>()
+            while (s.state.phase != Phase.OVER && s.state.day < 12) { if (s.state.phase == Phase.CHOICE) { val now = s.state.gifts.toSet(); nights++; if (now == last) twice++; last = now }
+                if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act()
+                // Un lieu frole la defaite puis se vide : le bot ne sauve presque jamais personne lui-meme.
+                if (n % 4000 == 0) { s.state.stations.firstOrNull()?.let { it.waiting.clear(); it.overload = .8f }; s.state.shops.firstOrNull()?.let { it.pins = 0; it.overload = .8f } }; s.step(dt)
+                for (e in s.events) if (e is Event.Saved) { saved++; assertTrue(told.add(e.station to s.state.day)); assertTrue((s.state.stations.firstOrNull { it.id == e.station }?.overload ?: s.shop(e.station)!!.overload) <= 0f) }; s.events.clear() }
+            if (s.state.phase == Phase.OVER) over++ }
+        println("SOIRS $nights, $twice paires repetees, $saved sauvetages, $over defaites"); assertTrue("$twice sur $nights", twice <= nights / 12); assertTrue(saved > 5)
+    }
+
     /** Une bete couchee que personne ne chasse : la file attend derriere, sans se monter dessus. */
     @Test fun carsWaitBehindBeasts() {
         var run = 0; var hit = 0
@@ -227,6 +244,10 @@ class CoreTest {
         assertTrue(r.addRoad(o, o + 1) && r.addRoad(o + 1, o + 65)); assertTrue(r.addRoad(o, o + 65)); assertEquals(1, r.state.roads.size)
         r.dropRoad(o, o + 65); assertEquals(0, r.state.roads.size); r.addRoad(o, o + 65); r.undoRoad(o, o + 65); assertEquals("l'angle efface ne revient pas", 0, r.state.roads.size)
         for (d in listOf(1, -1, 64)) assertTrue("rue $d : " + r.events, r.addRoad(o, o + d)); r.state.roundStock = 1; assertTrue("${r.state.roads.map(Cell::ends)} ${r.events}", r.addRound(o)); assertEquals(0, r.roundsFree()); r.dropRoad(o, o + 64); assertEquals("rendu en pause", 1, r.roundsFree())
+        // Une autoroute qu'on deplace par un bout ne fait pas rentrer le rond-point de l'autre.
+        r.state.highwayStock = 1; val far = r.land.let { _ -> (4..18).flatMap { y -> (4..34).map { y * 64 + it } }.filter { r.ramp(it) && Cell.pos(it).dist(Cell.pos(o)) > Sim.HIGHWAY_MIN * 1.3f } }; val to = far.first { r.addHighway(o, it) }
+        assertTrue(r.addRound(o)); val k = Cell.key(o, to); r.dropHighway(k, false); assertTrue(r.addHighway(o, far.first { it != to })); r.tidy(); assertEquals("garde", 0, r.roundsFree())
+        r.dropHighway(r.state.highways.last()); assertEquals("rendu", 1, r.roundsFree())
     }
 
     /** Deux batiments d'une meme couleur, trop peu de voitures : celui qui deborde est servi d'abord. */
@@ -243,7 +264,7 @@ class CoreTest {
         println("PRESSES $first sur $all"); assertTrue("$first sur $all", all >= 4 && first >= all - 1)
     }
 
-    /** Une rue effacee plus loin : les voitures en route changent de chemin sans sauter ; seules celles qui y roulaient en repartent. */
+    /** Une rue effacee plus loin : les voitures en route changent de chemin sans sauter ; celles qui y roulaient finissent de la parcourir. */
     @Test fun detours() {
         var tried = 0; var turned = 0; var far = 0f; var sum = 0f; var seen = 0
         for ((c, k) in listOf("bordeaux" to 5L, "londres" to 7L, "berlin" to 9L)) {
@@ -254,7 +275,7 @@ class CoreTest {
                 val e = s.state.roads.toList().random(rnd); val (x, y) = Cell.ends(e)
                 val on = s.state.cars.filter { !it.stopped && !s.net.fast(it.way[it.i], it.way[it.i + 1]) }.associateWith { Triple(s.carPos(it).first, it.way, Cell.key(it.way[it.i], it.way[it.i + 1]) == e) }
                 s.net.drop(x, y); s.step(dt); tried++
-                for ((car, was) in on) if (!car.stopped && !was.third) { val d = s.carPos(car).first.dist(was.first); if (car.way !== was.second) turned++; far = max(far, d); sum += d; seen++; assertTrue("$c : une voiture saute de $d", d < 24f) }
+                for ((car, was) in on) if (!car.stopped) { val d = s.carPos(car).first.dist(was.first); if (car.way !== was.second) turned++; far = max(far, d); sum += d; seen++; assertTrue("$c : une voiture saute de $d", d < 24f) }
                 s.net.add(x, y)
             }
         }

@@ -157,6 +157,8 @@ class GameState(
     val layout: Long = 0,
     var time: Float = 0f, var day: Int = 0, var phase: Phase = Phase.PLAY,
     var delivered: Int = 0, var nextId: Int = 1, var nextStation: Float = 16f,
+    /** Paire de cadeaux de la veille ; premier jour plus dense, pour qui connait deja la ville. */
+    var eve: List<Gift> = emptyList(), var brisk: Boolean = false,
     var lines: Int = 2, var trams: Int = 2, var wagons: Int = 0, var bridges: Int = 2, var hubs: Int = 0,
     val stations: MutableList<Station> = mutableListOf(), val network: MutableList<Line> = mutableListOf(),
     val fleet: MutableList<Tram> = mutableListOf(), var gifts: List<Gift> = emptyList(), var fatal: Int = -1,
@@ -237,6 +239,8 @@ sealed interface Event {
     data object Unlinked : Event
     data class Refused(val why: String, val what: Gift? = null) : Event
     data class Alarm(val station: Int) : Event
+    /** Un lieu tout pres de deborder est revenu au calme. */
+    data class Saved(val station: Int, val x: Float) : Event
     data object DayEnd : Event
     data object GiftTaken : Event
     data object Over : Event

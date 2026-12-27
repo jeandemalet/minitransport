@@ -214,10 +214,13 @@ class Conductor(private val synth: Synth) {
     /** Intensite du battement d'alerte entendu en ce moment, de 1 (le coup) a 0. */
     fun beat(): Float { val t = (clock - synth.latency).mod(PULSE); return min(1f, t / .03f) * exp(-t * 6f) }
     private var lastPulse = 0
+    private var calm = 1f
 
     /** alarm : la station la plus chargee, de 0 a 1. */
     fun tick(dt: Float, lines: Int, playing: Boolean, alarm: Float = 0f) {
         clock += dt
+        // Pres de la defaite, la musique se retire : il ne reste que le battement.
+        calm += (1f - .8f * ((alarm - .55f) / .3f).coerceIn(0f, 1f) - calm) * min(1f, dt * 2f)
         val n = (clock / PULSE).toInt()
         if (n != lastPulse) {
             lastPulse = n
@@ -228,7 +231,7 @@ class Conductor(private val synth: Synth) {
             bar++
             val key = keys[(bar / 4 + first) % keys.size]
             pool = scale(key); root = 50 + (key + mood.roots[bar % 4] - 50).mod(12)
-            fun pad(midi: Float, vel: Float, pan: Float) = synth.play(Timbre.NAPPE, midi, vel, pan, dur = BAR + 3.4f)
+            fun pad(midi: Float, vel: Float, pan: Float) = synth.play(Timbre.NAPPE, midi, vel * calm, pan, dur = BAR + 3.4f)
             pad(root.toFloat(), .042f, -.2f)
             pad(root + 7f, .03f, .3f)
             if (lines >= 3) pad(tone(3 + bar % 2), .02f, -.4f)
@@ -321,6 +324,8 @@ class Conductor(private val synth: Synth) {
                 synth.play(Timbre.BOIS, tone(3), .16f)
                 synth.play(Timbre.BOIS, tone(1), .18f, delay = .1f)
             }
+            // Sauve de justesse : la reponse de l'alerte, deux notes qui montent.
+            is Event.Saved -> { val d = grid(); for (i in 0..1) synth.play(Timbre.CORDE, tone(2 + 2 * i), .13f, pan(e.x), d + i * GRID); return d }
             is Event.Alarm -> {
                 val d = grid()
                 repeat(2) { synth.play(Timbre.FEUTRE, tone(4 - 2 * it), .12f, delay = d + it * GRID * 2) }

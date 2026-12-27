@@ -304,7 +304,7 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         return (0..10).map { val t = it / 10f; val e = (u * (-x * (1 - t)) + v * (y * t)).unit(); o + u * (x * (1 - t) * (1 - t)) + v * (y * t * t) + e.perp() * (LANE * hand) }.filter { it.dist(o) < r }
     }
 
-    /** Le trajet est coupe plus loin : la voiture change de route sans quitter sa place, quitte a faire demi-tour ; sa rue a disparu : elle repart du bout le plus proche. */
+    /** Le trajet est coupe plus loin : la voiture change de route sans quitter sa place, quitte a faire demi-tour ; son autoroute a disparu : elle repart du bout le plus proche. */
     private fun detour(c: Car): Boolean {
         val a = c.way[c.i]; val b = c.way[c.i + 1]; val end = c.way.last()
         if (has(a, b)) {
@@ -313,6 +313,12 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
             else if (c.i > 0 && has(c.way[c.i - 1], a)) { c.way = listOf(c.way[c.i - 1], a) + on; c.i = 1 }
             else { c.way = listOf(a) + on; c.i = 0 }
             return true
+        }
+        // Sa rue vient d'etre effacee sous elle : elle finit de la parcourir, d'un cote ou de l'autre, sans sauter.
+        if (Cell.next(a, b)) {
+            val l = span(a, b); val fore = path(b, end)?.takeIf { it.size > 1 }; val back = path(a, end)?.takeIf { it.size > 1 }
+            if (fore != null && (back == null || c.s > l * .3f)) { c.way = listOf(a) + fore; c.i = 0; return true }
+            if (back != null) { c.way = listOf(b) + back; c.i = 0; c.s = max(0f, l - c.s); return true }
         }
         val near = if (c.s < Cell.pos(a).dist(Cell.pos(b)) / 2) a else b
         c.way = path(near, end) ?: path(if (near == a) b else a, end) ?: return false

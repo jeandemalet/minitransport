@@ -49,6 +49,8 @@ class Store(context: Context) {
     fun opened(g: Game) = total() >= g.need || last(g) != null || CITIES.any { best(it.id, g) > 0 }
     /** Ville arrivee avec une mise a jour, ouverte et jamais jouee : une pastille doree la signale. */
     fun fresh(g: Game, city: String) = city in FRESH && best(city, g) == 0 && !has(g, city) && opened(g) && total() >= CITIES.first { it.id == city }.unlock
+    /** Total des records deja annonce : ce qu'il a ouvert depuis se dit en fin de partie. */
+    var told: Int get() = p.getInt("told", -1); set(v) = p.edit().putInt("told", v).apply()
     /** Dernier jeu dont l'ouverture a ete annoncee. */
     var seen: Int get() = p.getInt("seen", 0); set(v) = p.edit().putInt("seen", v).apply()
     /** Partie vue en maquette. */

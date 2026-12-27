@@ -201,7 +201,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (ok) ok = under(q).all { (l, _) -> s.id in l.stops } && lacks(before, holes) == null
         state.stations -= s
         if (!ok) { for ((l, stops, loop) in was) { l.stops = stops; l.loop = loop }; rebuild(); return false }
-        addStation(kind, q); rebuild(); prune()
+        addStation(kind, q); rebuild(); prune(); follow()
         for (l in joined) events += Event.Linked(l.id, l.stops.size, l.loop)
         return true
     }
@@ -286,7 +286,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (crew() != crewed) route()
         if (!state.craft) state.nextStation -= dt
         if (state.nextStation <= 0) {
-            state.nextStation = max(14f, 31f - state.day * 1.2f) * (.8f + rng.nextFloat() * .4f)
+            state.nextStation = max(14f, 31f - state.day * 1.2f) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
             growCity()
         }
         for (s in state.stations) {
@@ -300,6 +300,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val was = s.overload
             s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .6f))
             if (was < .02f && s.overload >= .02f && over) events += Event.Alarm(s.id)
+            relief(s.id, was, s.overload, s.x)
             if (s.overload >= 1f) {
                 state.phase = Phase.OVER; state.fatal = s.id
                 events += Event.Over
@@ -355,15 +356,17 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (roadsFree() + gone.size <= 0) { refuse("Plus de route en réserve"); return false }
         val before = bridgesUsed(); val dug = net.tunnels
         // Une rue au pied d'une autoroute en change la courbe : jamais jusqu'a la faire passer sur une maison.
-        val over = state.highways.map(Cell::ends).filter { (x, y) -> (x == a || x == b || y == a || y == b) && !net.walled(x, y) }
+        val over = state.highways.map(Cell::ends).filter { (x, y) -> (x == a || x == b || y == a || y == b) && !flown(x, y) }
         for (k in gone) Cell.ends(k).let { (x, y) -> net.drop(x, y) }
         net.add(a, b)
         val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible"
-            else if (idle(a, b)) "Une route mène à un bâtiment" else if (over.any { (x, y) -> net.walled(x, y) }) "L'autoroute passerait sur une maison" else null
+            else if (idle(a, b)) "Une route mène à un bâtiment" else if (over.any { (x, y) -> flown(x, y) }) "L'autoroute passerait sur une maison" else null
         if (why != null) { net.drop(a, b); restore(gone); refuse(why); return false }
         if (gone.isNotEmpty()) swaps[Cell.key(a, b)] = gone
         return true
     }
+    /** Une autoroute en place, telle qu'elle est tracee, passe sur une maison. */
+    private fun flown(x: Int, y: Int) = net.walled(x, y, net.fly(x, y))
     /** Route qui ne relie que des maisons : ni batiment au bout, ni bout encore libre. */
     private fun idle(a: Int, b: Int): Boolean {
         val homes = state.houses.mapTo(HashSet()) { it.cell }; val seen = hashSetOf(a, b); val todo = arrayListOf(a, b); var n = 0
@@ -436,7 +439,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
     /** Une bretelle se pose sur la terre ferme, contre une route ou seule en attendant la sienne. */
     fun ramp(c: Int) = c !in blocked && Cell.pos(c).let { !land.water(it, 8f) && !land.hill(it, 8f) && it.x in 40f..WORLD_W - 40f && it.y in 40f..WORLD_H - 40f }
-    fun dropHighway(k: Int) { if (!state.hard || !stuck()) { net.dropFast(k); tidy() } }
+    /** clean : faux quand elle va etre reposee aussitot ; le rond-point ou le feu de son autre bout doit l'attendre, puis tidy() passe. */
+    fun dropHighway(k: Int, clean: Boolean = true) { if (!state.hard || !stuck()) { net.dropFast(k); if (clean) tidy() } }
     fun lightsFree() = state.lightStock - state.lights.size
     fun addLight(c: Int): Boolean {
         if (c in state.lights || c in state.rounds) return false
@@ -572,6 +576,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         kinds.minByOrNull { k -> crowd(k) + rng.nextFloat() }?.let(::buildHouse)
     }
 
+    /** Pire moment de chaque lieu depuis son dernier calme, et jour ou son sauvetage a ete salue. */
+    private val worst = HashMap<Int, Float>(); private val saved = HashMap<Int, Int>()
+    private fun relief(id: Int, was: Float, now: Float, x: Float) {
+        if (now > .5f) worst[id] = max(now, worst[id] ?: 0f)
+        if (now <= 0f && was > 0f && worst.remove(id) != null && saved.put(id, state.day) != state.day) events += Event.Saved(id, x)
+    }
     private fun trade(dt: Float): Boolean {
         for (s in state.shops) {
             s.next -= dt
@@ -583,6 +593,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val was = s.overload
             s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .5f))
             if (was < .02f && s.overload >= .02f && over) events += Event.Alarm(s.id)
+            relief(s.id, was, s.overload, s.body.x)
             if (s.overload >= 1f) { state.phase = Phase.OVER; state.fatal = s.id; events += Event.Over; return false }
         }
         return true
@@ -611,7 +622,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private fun rest(c: Car, t: Float) { c.stopped = true; c.to = -1; c.loaded = false; c.timer = t }
 
     /** Un carrefour defait rend son rond-point ou son feu. */
-    private fun tidy() { state.rounds.removeAll { !net.meets(it) }; state.lights.removeAll { !net.meets(it) } }
+    fun tidy() { state.rounds.removeAll { !net.meets(it) }; state.lights.removeAll { !net.meets(it) } }
     private var watch = 0f
     private fun traffic(dt: Float) {
         tidy()
@@ -663,6 +674,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         events += Event.DayEnd
     }
 
+    /** Qui a deja une etoile ici n'attend pas la quatrieme station. */
+    fun quicken() { if (!state.road && !state.free && state.daily == 0 && state.time < 1f) { state.brisk = true; state.nextStation = 8f } }
+    /** Second cadeau : jamais deux soirs de suite la meme paire, s'il y a autre chose a offrir. */
+    private fun other(first: Gift, pool: List<Gift>): Gift { val rest = pool - first; return rest.filter { setOf(first, it) != state.eve.toSet() }.ifEmpty { rest }.random(rng) }
+    /** Rues livrees avec un ouvrage : une autoroute vient seule, un petit ouvrage vient avec de quoi s'en servir. */
+    fun along(g: Gift) = if (g == Gift.ROND || g == Gift.FEU) 6 else 0
+    /** Exemplaires encore en reserve. */
+    fun spare(g: Gift) = when (g) { Gift.LIGNE -> (0 until state.lines).count { line(it) == null }; Gift.TRAM -> tramsFree(); Gift.WAGON -> wagonsFree(); Gift.PONT -> bridgesFree(); Gift.TUNNEL -> tunnelsFree(); Gift.POLE -> hubsFree(); Gift.ROUTE -> roadsFree(); Gift.AUTOROUTE -> highwaysFree(); Gift.ROND -> roundsFree(); Gift.FEU -> lightsFree(); else -> 0 }.coerceAtLeast(0)
     /** Ce que chaque soir offre d'office : rues ou locomotives. */
     val nightly get() = if (state.road) (if (on(Twist.VIADUCS)) ROADS_DAILY / 2 else ROADS_DAILY) else if (on(Twist.QUATRE)) 2 else 1
 
@@ -678,7 +697,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (state.day >= 2) pool += Gift.AUTOROUTE
         // Le deuxieme soir ouvre les autoroutes ; ensuite, un ouvrage epuise revient d'abord.
         val first = if (state.day % 4 == 2) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
-        state.gifts = listOf(first, (pool - first).random(rng))
+        state.gifts = listOf(first, other(first, pool)); state.eve = state.gifts
     }
 
     /** Exemplaires deja recus d'un moyen de transport, et s'il peut encore grandir. */
@@ -710,13 +729,13 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             else pool.random(rng)
         pool -= first
         // Jamais bloque par l'eau : un pont est propose des que la reserve est vide.
-        val second = if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
-        state.gifts = listOf(first, second)
+        val second = if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else other(first, pool)
+        state.gifts = listOf(if (setOf(first, second) == state.eve.toSet()) (pool - second).randomOrNull(rng) ?: first else first, second); state.eve = state.gifts
     }
 
     fun choose(g: Gift) {
         if (state.phase != Phase.CHOICE || g !in state.gifts) return
-        give(g)
+        give(g); state.roadStock += along(g)
         state.gifts = emptyList()
         state.novelty = null
         state.phase = Phase.PLAY
@@ -1250,6 +1269,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
                 val drawn = if (known == null) state.bends[pair(from, to)]?.let { forms(from, to).getOrNull(it) }?.let { if (from < to) it else it.reversed() } else null
                 fun under(q: List<V2>) = state.stations.count { x -> x.id != from && x.id != to && (1 until q.size).any { distToSegment(x.pos, q[it - 1], q[it]) < TOUCH } }
                 // Aucun trace simple n'evite une station que la ligne ne dessert pas : on la contourne.
+                val simple = shapes(a, b).size
                 val ways = shapes(a, b).let { w -> if (w.all { under(it) > 0 }) w + forms(from, to).drop(w.size).map { if (from < to) it else it.reversed() } else w }
                 val pts = known ?: drawn ?: ways.withIndex().minBy { (_, q) ->
                     val out = heading(q[1] - q[0]); val back = heading(q[q.size - 2] - q.last())
@@ -1258,6 +1278,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
                         (if (out == 0) 1.3f else 0f) + (if (back == 0) 1.3f else 0f) +
                         // Ni sous une station que cette voie ne dessert pas : on la croirait reliee.
                         5f * under(q) +
+                        // Le contournement ne va pas chercher l'eau que le trace droit evite.
+                        (if (ways.size > simple) 4f * soaked(q) else 0f) +
                         // Contourner une colline plutot que la percer, quand le detour ne coute rien.
                         (if (land.hills.isEmpty() || l.mode == Mode.METRO || l.mode == Mode.MONORAIL) 0f else 3f * pierced(q)) +
                         .7f * (q.size - 2) + beds.sumOf { (o, r) -> (rubs(q, o, if (r != road) 22f else if (road) 24f else 10f) * if (r != road) .09f else .02f).toDouble() }.toFloat()
@@ -1434,6 +1456,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         return ok
     }
 
+    /** Part du trace au-dessus de l'eau, en centaines d'unites. */
+    private fun soaked(q: List<V2>): Float { var n = 0; for (i in 1 until q.size) { val m = (q[i].dist(q[i - 1]) / 20f).toInt() + 1; for (j in 0 until m) if (land.water(q[i - 1] + (q[i] - q[i - 1]) * (j / m.toFloat()), 0f)) n++ }; return n / 5f }
     fun insert(l: Line, seg: Int, s: Int): Boolean {
         if (s in l.stops || l.id == SEA || flies(l.id) || full(l) || !apart(l.id, l.stops[seg], s) || !apart(l.id, s, l.stops[(seg + 1) % l.stops.size])) return false
         val ok = edit(l, l.stops.toMutableList().apply { add(seg + 1, s) }, l.loop)
@@ -1443,7 +1467,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Rames, motrices et wagons, de la ligne que le doigt vient de defaire : elle les retrouve s'il la retrace avant de se lever. */
     private var crewOf: Pair<Int, List<Pair<Int, Int>>>? = null
-    fun undo(l: Line) { val c = l.id to state.fleet.filter { it.line == l.id }.map { it.locos to it.wagons }; if (close(l) && l.mode == Mode.TRAM && c.second.isNotEmpty()) crewOf = c }
+    fun undo(l: Line) { val c = l.id to state.fleet.filter { it.line == l.id && it.base <= 0 }.map { it.locos to it.wagons }; if (close(l) && l.mode == Mode.TRAM && c.second.isNotEmpty()) crewOf = c }
     /** Le doigt s'est leve. */
     fun lifted() { crewOf = null }
 

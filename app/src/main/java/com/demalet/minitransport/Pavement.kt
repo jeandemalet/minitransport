@@ -26,7 +26,9 @@ class Pavement(private val g: GameView) {
     private val lines = Path(); private val drives = Path(); private val inner = Path(); private val outer = Path(); private val marks = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val box = RectF()
-    fun reset() { born.clear(); gone.clear(); seen = -1; key = -1L }
+    /** Rues effacees encore parcourues, et ce qu'il reste de leur trace. */
+    private val worn = HashMap<Int, Float>()
+    fun reset() { worn.clear(); born.clear(); gone.clear(); seen = -1; key = -1L }
 
     /** Bitume et bordure du moment. */
     val tar get() = g.mix(DAY, NIGHT, g.night)
@@ -71,6 +73,11 @@ class Pavement(private val g: GameView) {
         val now = s.net.version * 1000L + s.state.houses.size + s.state.shops.size
         if (moving || last > 0f || now != key) { build(s); key = now }; last = if (moving) 1f else 0f
         val u = g.cam.scale; val ground = g.ground
+        // Rue effacee sous une voiture : une trace pale la porte jusqu'au bout.
+        for (k in s.state.cars) if (!k.stopped && k.i + 1 < k.way.size) { val a = k.way[k.i]; val b = k.way[k.i + 1]; if (Cell.next(a, b) && !s.net.has(a, b)) worn[Cell.key(a, b)] = 1f }
+        if (worn.isNotEmpty()) { g.stroke.strokeCap = Paint.Cap.ROUND
+            for ((k, z) in worn) { val (a, b) = Cell.ends(k); g.stroke.color = g.alpha(tar, .32f * min(1f, z)); g.band(c, listOf(Cell.pos(a), Cell.pos(b)), 2 * Streets.WIDE) }
+            for (k in worn.keys.toList()) { val z = worn.getValue(k) - g.frame * 3f; if (z <= 0f || Cell.ends(k).let { (a, b) -> s.net.has(a, b) }) worn.remove(k) else worn[k] = z } }
         // Ponts : ombre sur l'eau, pile et tablier, sous la chaussee.
         val pen = g.stroke; pen.strokeCap = Paint.Cap.BUTT
         for (k in s.net.wet) { val (i, j) = Cell.ends(k); val a = foot(s, i, j); val b = foot(s, j, i); val n = (b - a).unit()

@@ -16,7 +16,7 @@ internal class Blush(private val g: GameView) {
     var talking = false; private set
 
     fun tick(s: Sim) {
-        val on = g.speed == 0 && !g.demo && s.state.phase == Phase.PLAY
+        val on = !g.demo && (g.speed == 0 && s.state.phase == Phase.PLAY || g.peek)
         if (!on) since = g.clock
         k += ((if (on) 1f else 0f) - k) * min(1f, g.frame * 6f); if (k < .01f) { k = 0f; if (!on) return }
         if (of !== s || on && g.clock - readAt > .3f) { of = s; readAt = g.clock; read(s) }
@@ -45,7 +45,7 @@ internal class Blush(private val g: GameView) {
     /** La premiere fois, une phrase le dit, pres du pire endroit. */
     fun word(c: Canvas, s: Sim) {
         talking = false
-        if (k <= 0f || g.demo || g.store.tips and SEEN != 0 || g.drag != null) return
+        if (k <= 0f || g.demo || g.store.tips and SEEN != 0 || g.drag != null || g.peek) return
         val top = (low + high).maxByOrNull { it.heat }?.takeIf { it.heat > .35f } ?: return; val a = g.clock - since; if (a > 6f) { g.store.tips = g.store.tips or SEEN; return }
         val z = g.ease(.5f, .8f, a) * (1f - g.ease(5.6f, 6f, a)); if (z <= 0f) return; talking = true
         val p = top.pts[top.pts.size / 2]; val t = g.text; val dp = g.dp; t.textSize = 13.5f * dp; t.textAlign = Paint.Align.CENTER

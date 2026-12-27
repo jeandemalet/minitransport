@@ -11,7 +11,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private var land: Terrain? = null
     private var made = 0
     private var sea = 0
-    private var plantKey: Any? = null
+    private var plantKey: Any? = null; private var plantAt = -9f
     /** Tout ce qui depend du terrain seul, prepare a l'ecart. */
     private class Scenery(val id: Int, val relief: Relief, val patches: List<Relief.Patch>, val plants: List<Plant>, val mills: List<V2>, val huts: Mesh.() -> Unit, val woods: Mesh.() -> Unit, val towns: Mesh.() -> Unit, val fields: Mesh.(Map<Int, Mesh>) -> Unit, val clime: Clime)
     @Volatile private var sown: Scenery? = null
@@ -65,10 +65,11 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Flaques de lumiere aux stations et le long des rues, et phares des vehicules. */
     private fun glows(s: Sim, n: Float) {
         if (n < .05f) return
-        val spots = s.state.stations.map { it.pos } + if (s.state.road) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList()
+        val seen = listOf(made, s.net.version, s.state.stations.size, s.state.road, hillOf); if (seen != lampsFor) { lampsFor = seen; lampsAt = s.state.stations.map { it.pos } + if (s.state.road) s.net.nodes.filter { (it % 64 + it / 64) % 2 == 0 && !s.land.hill(Cell.pos(it)) && slopes(Cell.pos(it)) == 0f }.map { Cell.pos(it) } else emptyList() }
         val rail = !s.state.road; names += "halo"
-        stage.fix("halo", listOf(made, spots.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in spots) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
+        stage.fix("halo", listOf(made, lampsAt.size, s.net.version, rail), LAMP, 0f, n * (if (rail) .42f else .3f), cast = false, light = true) { with(Kit) { for (p in lampsAt) pool(p.x, p.y, if (rail) 62f else 40f, 3.4f) } }
     }
+    private var lampsAt = emptyList<V2>(); private var lampsFor: List<Any?>? = null
     private fun lamp(p: V2, a: Float, h: Float, d: V2, n: Float) { if (n > .05f) stage.shine("beams", p.x, p.y, h + 1f, a, slope(p, d), LAMP, n * .5f, Kit.beams) }
 
     private var cutsNow = emptyList<com.demalet.minitransport.stage.Relief.Mouth>()
@@ -184,7 +185,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val cold = g.season(s).snow > .3f
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
         val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size, cold)
-        if (key != plantKey || done.isNotEmpty()) {
+        // Pendant qu'on trace, les arbres s'ecartent quelques fois par seconde, pas a chaque carreau.
+        if (done.isNotEmpty() || key != plantKey && (g.drag == null || plantKey == null || now - plantAt !in 0f..0.15f)) { plantAt = now
             val first = grown < 0; grown = size
             // Un batiment qui finit de pousser rejoint les autres ; la carte des voies, elle, ne change qu'avec elles.
             val near = if (plantKey == key) null else ways(s)

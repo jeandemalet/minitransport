@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
         hertz(quick)
         synth.volume = store.volume * 1.6f
         look = store.theme; apart = store.apart; paint(apart)
-        haptic = Haptics(this, store)
+        haptic = Haptics(this, store); if (store.told < 0) store.told = store.total()
         game = GameView(this, store, synth)
         game.covered = true; game.hidden = true
         // La maquette vit sous la vue de jeu ; elle n'est creee que si on la demande.
@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
         // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
-        if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) save()
+        if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) game.played?.state?.takeIf { it.phase != Phase.OVER }?.let { store.jot(it); store.record(it) }
         panel = p
         // L'ecran ne reste allume que pendant qu'on joue ou qu'on regarde : un telephone oublie sur un menu s'eteint.
         if (p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private var rival by mutableStateOf<Rival?>(null)
     private fun play(state: GameState) {
-        val s = Sim(state); game.start(s); deal = fresh(); rival = null
+        val s = Sim(state); if (state.time == 0f && stars(state.game, state.city, store.best(state.city, state.game)) > 0) s.quicken(); game.start(s); deal = fresh(); rival = null
         studio.launch { val r = store.rival(state); runOnUiThread { if (game.sim === s) { s.rival = r; rival = s.rival } } }
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
     }
@@ -278,10 +278,11 @@ class MainActivity : ComponentActivity() {
         val down = floor(trip.to) > floor(trip.from)
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
             val h = constraints.maxHeight.toFloat(); val w = constraints.maxWidth.toFloat()
+            val veil = animateFloatAsState(if (peek) 0f else 1f, tween(220), label = "")
             for (p in listOf(trip.from, trip.to).distinct()) if (floor(p) < 4 && (p == trip.to || !done)) key(p) {
                 val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 fun shift() = if (p == trip.to) (1f - k.value) * (if (down) h else -h) else -k.value * (if (down) h else -h)
-                Box(Modifier.fillMaxSize().graphicsLayer { translationY = shift() }.background(paint(p)).anchor { at[0] = it }
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = shift(); alpha = if (p == Panel.GIFT) veil.value else 1f }.background(paint(p)).anchor { at[0] = it }
                     .then(if (p == Panel.HOME) Modifier else Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {})) {
                     val draw: DrawScope.() -> Unit = {
                         val (up, low) = if (down) trip.from to trip.to else trip.to to trip.from
@@ -631,7 +632,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun Gifts() {
+    private var peek by mutableStateOf(false); private var glance = 0
+    private fun peek(on: Boolean) { peek = on; game.peek = on; game.hidden = !on && panel != Panel.NONE }
+    /** Tenir l'oeil efface le menu : la ville apparait telle qu'on l'a laissee, avec ce qui coince. */
+    @Composable private fun Gifts() = Box {
+        Evening()
+        DisposableEffect(Unit) { onDispose { if (peek) peek(false) } }
+        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 20.dp else 52.dp, end = 24.dp).size(56.dp).clip(CircleShape).background(Cream).semantics { contentDescription = "Voir la ville"; role = Role.Button }.pointerInput(Unit) {
+            this.detectTapGestures(onPress = { haptic.play(android.view.HapticFeedbackConstants.CONFIRM); synth.play(Timbre.CORDE, 60f, .16f); peek(true); val me = ++glance; val t = System.nanoTime(); tryAwaitRelease(); if (System.nanoTime() - t < 400_000_000L) kotlinx.coroutines.delay(1500); if (me == glance && panel == Panel.GIFT) peek(false) }) }, Alignment.Center) { Icon(Sign.EYE, 30.dp, field(4)) }
+    }
+    @Composable private fun Evening() {
         val s = game.sim ?: return
         // Telephone couche : tout tient en hauteur.
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
@@ -677,14 +688,18 @@ class MainActivity : ComponentActivity() {
                             Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
                             Gift.SHINKANSEN -> hue(BULLET); Gift.TAXI -> hue(TAXI); Gift.MONORAIL -> hue(MONO); Gift.DIRIGEABLE -> hue(BLIMP); Gift.MONTGOLFIERE -> hue(BALLOON); Gift.CERFVOLANT -> hue(KITE); Gift.TUKTUK -> hue(TUK)
                             else -> Dark
-                        }, note = 65 + 4 * i) { s.choose(g); show(Panel.NONE) }
+                        }, note = 65 + 4 * i) { if (!peek) { s.choose(g); show(Panel.NONE) } }
                     }
                 }
             }
             // Les deux noms ont la meme taille : celle que permet le plus long.
             val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).div(androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (name in names)
-                Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { names.forEachIndexed { i, name -> Column(Modifier.width(big).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(name, maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center)
+                // Ce qui vient avec, puis ce qu'on a deja.
+                val g = s.state.gifts[i]; if (s.along(g) > 0) Row(Modifier.padding(top = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) { Icon(Sign.ROAD, 20.dp, Cream); Text("+${s.along(g)}", fontSize = 16.sp, fontFamily = Heavy, color = Cream) }
+                val n = s.spare(g); if (n > 0) Text("$n en réserve", Modifier.padding(top = 2.dp), fontSize = 14.sp, color = Cream.copy(alpha = .8f), maxLines = 1, softWrap = false)
+            } } }
         }
     }
 
@@ -832,6 +847,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Ville annoncee a la fin de cette partie : elle le reste quand on revient de l'affiche. */
+    private var gated: Pair<Sim, City?>? = null
     @Composable private fun Over() {
         val s = game.sim ?: return
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
@@ -860,7 +877,14 @@ class MainActivity : ComponentActivity() {
             // Deuxieme etoile, la toute premiere fois : le mode expert s'annonce de meme.
             val expert = remember { (fresh == null && !s.state.free && !s.state.hard && s.state.daily == 0 && !store.expertSeen && store.expert(s.state.game, s.state.city)).also { if (it) store.expertSeen = true } }
             @Composable fun band(g: Sign, t: String) = Row(Modifier.enter(entrance(1.5f), .2f).fillMaxWidth().padding(bottom = if (wide) 4.dp else 14.dp).background(Dark).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Icon(g, 48.dp, hue(2)); Text(t, fontSize = 34.sp, fontFamily = Heavy, color = hue(2)) }
-            if (fresh != null) band(face(fresh), "Routes") else if (expert) band(Sign.FLAME, "Expert") else if (s.crowned) band(Sign.CROWN, "Record")
+            // Ville que ces voyageurs viennent d'ouvrir : l'arret « Villes » y mene.
+            val gate = remember { gated?.takeIf { it.first === s }?.second ?: if (fresh != null || expert) null else { val all = store.total(); CITIES.filter { it.unlock in store.told + 1..all }.maxByOrNull { it.unlock }.also { store.told = all; gated = s to it } } }
+            // Sinon, ce qu'il manquait de peu : etoile, record ou ville suivante.
+            val near = remember { if (s.state.free || fresh != null || expert || gate != null || s.crowned) null else { val d = s.state.delivered
+                listOfNotNull(goals(s.state.game, s.state.city, s.state.twist).firstOrNull { it > d }?.let { Triple(Sign.STAR, it - d, "avant l'étoile") }, s.rival?.total?.takeIf { it > d }?.let { Triple(Sign.CROWN, it - d, "avant le record") },
+                    CITIES.filter { it.unlock > store.total() && s.state.daily == 0 && !s.state.hard }.minByOrNull { it.unlock }?.let { Triple(Sign.LOCK, it.unlock - store.total() + maxOf(0, store.best(s.state) - d), "pour ouvrir ${it.name}") }).filter { it.second <= maxOf(12, d / 4) }.minByOrNull { it.second } } }
+            if (fresh != null) band(face(fresh), "Routes") else if (expert) band(Sign.FLAME, "Expert") else if (gate != null) band(Sign.STOPS, gate.name) else if (s.crowned) band(Sign.CROWN, "Record")
+            else if (near != null) Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(near.first, 30.dp, hue(2)); Text("Encore ${near.second} ${near.third}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) }
             // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
             val past = remember { store.past(s.state) }
             @Composable fun chance() { if (past != null) {
@@ -880,12 +904,12 @@ class MainActivity : ComponentActivity() {
                 if (s.state.daily > 0) {
                     Stop(Sign.DAILY, "Défis", tint = hue(0), note = 57) { show(Panel.DAILY) }
                     Stop(Sign.AGAIN, "Rejouer le défi", 124.dp, tint = hue(0), note = 69) { play(Daily.of(s.state.daily).start().state) }
-                    Stop(Sign.HOME, "Villes", tint = hue(0), note = 62) { show(Panel.HOME) }
+                    Stop(Sign.HOME, "Villes", tint = hue(0), note = 62) { gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
                     return@Rail
                 }
-                Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { show(Panel.HOME) }
+                Stop(Sign.HOME, "Villes", tint = hue(0), note = 57) { gate?.let { aim = CITIES.indexOf(it) }; show(Panel.HOME) }
                 Stop(Sign.DICE, "Nouvelle carte", 124.dp, tint = hue(0), note = 69) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, hard = s.state.hard).state) }
-                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.seed, s.state.layout, hard = s.state.hard).state) }
+                Stop(Sign.AGAIN, "Même carte", tint = hue(0), note = 62) { play(Sim.of(s.state.game, s.state.city, s.state.layout, s.state.layout, hard = s.state.hard).state) }
             }
         }
     }
