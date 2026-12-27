@@ -56,7 +56,7 @@ class Updater(private val context: Context) {
 
     fun check(manual: Boolean) {
         if (state.value is Update.Downloading || state.value is Update.Checking || state.value is Update.Installing) return
-        state.value = Update.Checking
+        state.value = Update.Checking; looked = android.os.SystemClock.elapsedRealtime()
         scope.launch {
             state.value = try {
                 val m = json.decodeFromString<Manifest>(String((try { open(FILES + "latest.json?t=${System.currentTimeMillis()}") } catch (e: java.io.IOException) { open(GIT + "latest/download/latest.json") }).let { c -> try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() } }))
@@ -124,7 +124,15 @@ class Updater(private val context: Context) {
     }
     private fun refused(why: String) { state.value = Update.Failed(why, current?.first, current?.second) }
 
-    fun resumed() { front = true; asked?.let { asked = null; context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    private var looked = 0L
+    fun resumed() {
+        front = true
+        asked?.let { asked = null; context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
+        // De retour sans reponse d'Android : sa question a ete quittee. L'installateur du telephone prend le relais.
+        if (prompted && state.value == Update.Installing) scope.launch { delay(20_000); if (front && asked == null && state.value == Update.Installing) refused("Installation interrompue") }
+        // Un jeu garde en memoire plusieurs jours cherche aussi les nouveautes.
+        else if ((state.value == Update.Idle || state.value == Update.UpToDate) && looked > 0 && android.os.SystemClock.elapsedRealtime() - looked > 6 * 3_600_000L) check(false)
+    }
     fun paused() { front = false }
 
     private fun open(url: String): HttpURLConnection {

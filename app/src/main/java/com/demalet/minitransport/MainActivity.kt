@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     private val store by lazy { Store(applicationContext) }
     private val synth = Synth()
     private val sound = Sound(synth)
-    private val updater by lazy { Updater(applicationContext) }
+    private val updater by lazy { Updater.live ?: Updater(applicationContext) }
     internal lateinit var game: GameView
     private val floor3 by lazy { android.widget.FrameLayout(this) }
     private var panel by mutableStateOf(Panel.HOME)
@@ -145,7 +145,9 @@ class MainActivity : ComponentActivity() {
         // Morte pendant une maquette, l'application rouvre sur le plan : jamais deux echecs de suite.
         if (store.deep) { store.deep = false; store.solid = false }
         if (store.solid) game.post { game.solid(true) }
+        store.full = { runOnUiThread { say("Plus de place : la partie ne s'enregistre plus") } }
         updater.busy = { game.awake && panel != Panel.HOME && panel != Panel.LINES && panel != Panel.DAILY && !(panel == Panel.SETTINGS && back == Panel.HOME) }
+        waits = updater.busy
         updater.before = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { save() } }
         game.onDoze = { if (panel == Panel.NONE) lit(!it) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
@@ -224,7 +226,9 @@ class MainActivity : ComponentActivity() {
     private val doze = Runnable { if (panel != Panel.NONE && panel != Panel.ENDING) hertz(60f) }
     private fun wake() { game.removeCallbacks(doze); if (panel == Panel.NONE) { game.repace(); return }; hertz(quick); game.postDelayed(doze, 2500) }
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { if (panel != Panel.NONE) wake(); return super.dispatchTouchEvent(e) }
-    override fun onDestroy() { thermal?.let { getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(it) }; studio.coroutineContext[kotlinx.coroutines.Job]?.cancel(); if (::game.isInitialized) game.shutDown(); super.onDestroy() }
+    private var waits: (() -> Boolean)? = null
+    private fun say(what: String) = android.widget.Toast.makeText(this, what, android.widget.Toast.LENGTH_LONG).show()
+    override fun onDestroy() { if (updater.busy === waits) { updater.busy = { false }; updater.before = {} }; thermal?.let { getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(it) }; studio.coroutineContext[kotlinx.coroutines.Job]?.cancel(); if (::game.isInitialized) game.shutDown(); super.onDestroy() }
     private var thermal: android.os.PowerManager.OnThermalStatusChangedListener? = null
 
     private fun lit(on: Boolean) = if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -343,6 +347,8 @@ class MainActivity : ComponentActivity() {
     private fun Modifier.anchor(f: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit) = then(Modifier.onPlaced(f))
 
     // ================================================================ elements
+    /** Assez large pour la mise en page couchee. Une demi-fenetre presque carree garde celle du telephone debout, qui defile. */
+    @Composable private fun broad() = LocalConfiguration.current.run { screenWidthDp >= 600 && screenWidthDp * 1.25f >= screenHeightDp }
     @Composable private fun Badge(f: Feat, size: Dp, disc: Color, ink: Color, m: Modifier = Modifier, base: Color = Paper) = Canvas(m.size(size)) { drawIntoCanvas { Picto.badge(it.nativeCanvas, f, this.size.width / 2, this.size.height / 2, this.size.width, disc.compositeOver(base).toArgb(), ink.toArgb()) } }
     @Composable private fun Icon(s: Sign, size: Dp = 26.dp, color: Color = Ink, m: Modifier = Modifier) = Canvas(m.size(size)) { drawIntoCanvas { Picto.draw(it.nativeCanvas, s, this.size.width / 2, this.size.height / 2, this.size.width, color.toArgb()) } }
 
@@ -462,19 +468,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Text(if (upright || maxWidth < 560.dp) "Mini\nTransport" else "Mini Transport", Modifier.graphicsLayer { translationY = -mode.value * size.height * 3; alpha = (1f - mode.value).coerceIn(0f, 1f) }.padding(start = 24.dp, top = if (upright) 48.dp else 18.dp), fontSize = 30.sp, lineHeight = 31.sp, fontFamily = Heavy, color = Ink)
+            // Fenetre etroite : deux arrets de front, comme debout, pour laisser la ligne des jeux au milieu.
+            val tight = upright || maxWidth < 560.dp
             Row(Modifier.fillMaxWidth().padding(end = 20.dp, top = if (upright) 48.dp else 18.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
                 // Debout, trois arrets de front couvriraient la ligne des jeux : la mise a jour passe sous les reglages.
                 val novice = store.novice
-                if (!upright) { UpdateButton(); if (!novice) Plan() }
+                if (!tight) { UpdateButton(); if (!novice) Plan() }
                 // Jaune tant que le defi du jour attend.
                 val fresh = remember { Daily(java.time.LocalDate.now()).let { store.best(it) < 0 || store.has(it) } }
                 if (!novice) Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
-            if (upright) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 114.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); if (!store.novice) Plan() }
+            if (tight) Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 114.dp else 84.dp), Arrangement.spacedBy(10.dp)) { UpdateButton(); if (!store.novice) Plan() }
             // Un echec de mise a jour s'explique sous son bouton.
             (updater.state.collectAsState().value as? Update.Failed)?.takeIf { it.m != null }?.let {
-                Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
+                Text(it.why, Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = if (upright) 180.dp else if (tight) 150.dp else 84.dp).background(Paper, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 14.sp, color = Ink)
             }
         }
     }
@@ -610,7 +618,7 @@ class MainActivity : ComponentActivity() {
     // ================================================================ panneaux
     @Composable private fun Pause() = Stage(Alignment.Start) {
         Huge(game.sim?.city?.name ?: "")
-        val s = game.sim; val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val s = game.sim; val wide = broad()
         @Composable fun Rule(title: String, line: String, gold: Boolean, icon: @Composable () -> Unit) = Column {
             Row(Modifier.padding(top = 12.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 22.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { icon(); Text(title, fontSize = 23.sp, fontFamily = Heavy, color = if (gold) hue(2) else Cream) }
             Text(line, Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), fontSize = 17.sp, color = Cream)
@@ -643,7 +651,7 @@ class MainActivity : ComponentActivity() {
         var haptics by remember { mutableStateOf(store.haptics) }
         var penOnly by remember { mutableStateOf(store.penOnly) }
         val bg = hue(3)
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val wide = broad()
         val dot = if (wide) 46.dp else 56.dp
         @Composable fun Onoff(s: Sign, name: String, on: Boolean, note: Int, go: () -> Unit) = Stop(s, name, dot, if (on) Cream else bg, if (on) bg else Cream, Cream, note, on = on, go = go)
         Box(Modifier.widthIn(max = if (wide) 470.dp else 400.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
@@ -698,14 +706,14 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Gifts() = Box {
         Evening()
         DisposableEffect(Unit) { onDispose { if (peek) peek(false) } }
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val wide = broad()
         Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 20.dp else 52.dp, end = 24.dp).size(56.dp).clip(CircleShape).background(Cream).semantics { contentDescription = "Voir la ville"; role = Role.Button; onClick { peek(!peek); true } }.pointerInput(Unit) {
             this.detectTapGestures(onPress = { haptic.play(android.view.HapticFeedbackConstants.CONFIRM); game.conductor.menu(Timbre.CORDE, 60f, .16f); peek(true); val me = ++glance; val t = System.nanoTime(); tryAwaitRelease(); if (System.nanoTime() - t < 400_000_000L) kotlinx.coroutines.delay(1500); if (me == glance && panel == Panel.GIFT) peek(false) }) }, Alignment.Center) { Icon(Sign.EYE, 30.dp, field(4)) }
     }
     @Composable private fun Evening() {
         val s = game.sim ?: return
         // Telephone couche : tout tient en hauteur.
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val wide = broad()
         val big = if (wide) 100.dp else 136.dp
         // Aplat vert ; les choix sont deux grands arrets.
         Stage {
@@ -769,7 +777,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Challenge() {
         val today = remember { java.time.LocalDate.now().also { store.tidy(it) } }
         var day by remember { mutableStateOf(chosen?.takeIf { it <= today } ?: today) }
-        val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = broad()
         val top = remember(day) { store.hasTop(d) }; val mine = remember(day) { store.has(d) }; val streak = remember { store.streak(today) }
         val name = remember(day) { day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)).replaceFirstChar { it.uppercase() } }
         @Composable fun Facts() = Column(Modifier.fillMaxWidth()) {
@@ -802,7 +810,7 @@ class MainActivity : ComponentActivity() {
     private var aim = -1
     /** Plan de ligne : chaque jeu est une ligne, chaque ville un arret, avec ses etoiles et son insigne. Toucher un arret y mene. */
     @Composable private fun Lines() {
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }; val total = remember { store.total() }
+        val wide = broad(); val total = remember { store.total() }
         val scope = rememberCoroutineScope()
         @Composable fun Count(g: Game, m: Modifier = Modifier) = Row(m, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
             Icon(Sign.STAR, 20.dp, hue(2)); Text("${CITIES.sumOf { stars(g, it.id, store.best(it.id, g)) }}", fontSize = 20.sp, fontFamily = Heavy, color = Cream)
@@ -858,8 +866,8 @@ class MainActivity : ComponentActivity() {
         val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else q.stars(it) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
-        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { game.conductor.menu(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
-            val u = cell.toPx(); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
+        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val u = minOf(size.width / 7f, size.height / 5f); val i = (p.y / u).toInt().coerceIn(0, 4) * 7 + (p.x / u).toInt().coerceIn(0, 6); if (days[i] <= today) { game.conductor.menu(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
+            val u = minOf(size.width / 7f, size.height / 5f); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
             // Chaque semaine est une ligne ; seule la partie deja passee est tracee.
             for (r in 0..4) { val n = (0..6).count { days[r * 7 + it] <= today }; if (n > 1) drawLine(Dark, spot(r * 7), spot(r * 7 + n - 1), u * .11f); if (n < 7) drawLine(Dark.copy(alpha = .18f), spot(r * 7 + maxOf(0, n - 1)), spot(r * 7 + 6), u * .11f) }
             val o = Offset((at.x + .5f) * u, (at.y + .5f) * u)
@@ -884,9 +892,10 @@ class MainActivity : ComponentActivity() {
     /** La partie repousse sous les yeux, puis reste en affiche a partager. */
     @Composable private fun Affiche() {
         val end = shown ?: return; val scope = rememberCoroutineScope(); val night = dark
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val wide = broad()
         val foot = with(androidx.compose.ui.platform.LocalDensity.current) { (if (wide) 92.dp else 132.dp).toPx() }
         val room = rememberUpdatedState(foot); var busy by remember { mutableStateOf(false) }; var part by remember { mutableFloatStateOf(0f) }
+        var drawn by remember { mutableStateOf(false) }
         val view = remember(end) { GameView(this, store, synth, demo = true).also { v -> v.dark = night
             val p = Poster(v, end) { room.value }; v.poster = p; v.start(p.replay.sim)
             p.onDay = { d, last -> p.chime(synth, d, last) } } }
@@ -901,16 +910,20 @@ class MainActivity : ComponentActivity() {
                     Box(contentAlignment = Alignment.Center) {
                         Stop(Sign.FILM, "Partager le film", b, hue(0), Cream, Ink, 64) { if (!busy) { busy = true; part = .001f; scope.launch {
                             val f = Poster.room(this@MainActivity, end, "mp4"); val ok = runCatching { Reel(this@MainActivity, store, end, night).shoot(f) { part = it } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "film", it) }.isSuccess
-                            if (ok) startActivity(Poster.share(this@MainActivity, f, "video/mp4")) else game.conductor.menu(Timbre.BOIS, 57f, .16f)
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "video/mp4")) else { game.conductor.menu(Timbre.BOIS, 57f, .16f); say("Le film n'a pas pu être créé") }
                             part = 0f; busy = false } } }
                         if (part > 0f) Canvas(Modifier.size(b)) { val w = b.toPx() * .085f; drawArc(hue(2), -90f, 360f * part, false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
                     }
-                    Stop(Sign.SHARE, "Partager l'affiche", b, hue(0), Cream, Ink, 69) { if (!busy) { busy = true
-                        val pic = Poster.image(this@MainActivity, store, synth, end, night)
+                    Box(contentAlignment = Alignment.Center) {
+                    Stop(Sign.SHARE, "Partager l'affiche", b, hue(0), Cream, Ink, 69) { if (!busy) { busy = true; drawn = true
                         scope.launch {
-                            val f = Poster.room(this@MainActivity, end, "png"); val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { check(pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "affiche", it) }.isSuccess
-                            if (ok) startActivity(Poster.share(this@MainActivity, f, "image/png")) else game.conductor.menu(Timbre.BOIS, 57f, .16f)
-                            busy = false } } }
+                            val f = Poster.room(this@MainActivity, end, "png"); val ok = runCatching { val pic = Poster.image(this@MainActivity, store, synth, end, night); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { check(pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "affiche", it) }.isSuccess
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "image/png")) else { game.conductor.menu(Timbre.BOIS, 57f, .16f); say("L'affiche n'a pas pu être créée") }
+                            busy = false; drawn = false } } }
+                        // L'affiche se dessine : un anneau tourne autour du bouton.
+                        if (drawn) { val turn by rememberInfiniteTransition(label = "").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "")
+                            Canvas(Modifier.size(b)) { val w = b.toPx() * .085f; drawArc(hue(2), turn, 100f, false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) } }
+                    }
                     Stop(Sign.AGAIN, "Revoir", a, if (night) Paper else Cream, Ink, Ink, 62) { view.poster?.again() }
                 }
             }
@@ -921,7 +934,7 @@ class MainActivity : ComponentActivity() {
     private var gated: Pair<Sim, City?>? = null
     @Composable private fun Over() {
         val s = game.sim ?: return
-        val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
+        val wide = broad()
         Stage(Alignment.End) {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }

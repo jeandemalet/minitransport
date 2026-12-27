@@ -113,16 +113,17 @@ class Poster(internal val g: GameView, private val end: GameState, /** Hauteur l
 
     companion object {
         /** L'image a partager, au format d'une story. */
-        fun image(context: Context, store: Store, synth: com.demalet.minitransport.core.Synth, end: GameState, dark: Boolean): Bitmap {
+        suspend fun image(context: Context, store: Store, synth: com.demalet.minitransport.core.Synth, end: GameState, dark: Boolean): Bitmap {
             val w = 1440; val h = 2560; val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val v = GameView(context, store, synth, demo = true); v.dark = dark
-            val p = Poster(v, end) { 34f * w / 400 }; p.finish(); v.poster = p; v.start(p.replay.sim)
+            val p = Poster(v, end) { 34f * w / 400 }; // Le rejeu prend son temps : il se fait a cote du fil de l'image.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { p.finish() }; v.poster = p; v.start(p.replay.sim)
             v.layout(0, 0, w, h); val c = Canvas(out); v.draw(c)
             p.sign(c, w.toFloat(), h.toFloat())
             return out
         }
-        /** Fichier a partager, a la place du precedent. */
-        fun room(context: Context, end: GameState, ext: String): File { val dir = File(context.cacheDir, "affiche").apply { mkdirs(); listFiles()?.forEach { it.delete() } }; return File(dir, "mini-transport-${end.city}-${end.delivered}.$ext") }
+        /** Fichier a partager. Ceux de la veille s'effacent ; un plus recent peut encore etre en route vers une messagerie. */
+        fun room(context: Context, end: GameState, ext: String): File { val dir = File(context.cacheDir, "affiche").apply { mkdirs(); listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 86_400_000L) it.delete() } }; return File(dir, "mini-transport-${end.city}-${end.delivered}.$ext") }
         /** La feuille de partage du telephone. */
         fun share(context: Context, f: File, mime: String): Intent {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)

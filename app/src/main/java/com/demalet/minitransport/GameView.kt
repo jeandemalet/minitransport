@@ -284,7 +284,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Prochaine image : la maquette se contente de soixante par seconde, une ville en pause de trente. */
     private fun pace(s: Sim) {
         val deep = depth > 0f && diorama?.stage?.ready == true; val calm = (speed == 0 || covered) && clock - stirred > 1.2f && s.state.phase != Phase.OVER && (depth == 0f || depth == 1f)
-        val want = if (calm) 30 else if (heat > 2) (if (deep) 30 else 60) else if (deep) 60 else 0
+        val want = if (calm) 30 else if (heat > 2) (if (deep) 30 else 60) else if (heat > 1 && !deep) 60 else if (deep) 60 else 0
         if (want != rate) { rate = want; diorama?.stage?.rate = if (want == 0) 60 else want; onPace(if (want == 0) 0 else 60) }
         forgotten(s, 60f).let { if (it != dozing) { dozing = it; onDoze(it) } }
         // Pause oubliee : la derniere image reste, seule la musique avance.
@@ -1901,7 +1901,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         text.typeface = heavy
         text.color = ink; text.textSize = 36 * dp * (1f + .1f * bounce(clock - scored) + .4f * bounce(clock - party))
         // Un grand nombre se resserre plutot que de passer sous les boutons.
-        (button(0) - 31 * dp - side - 50 * dp).let { room -> val w = text.measureText(shownScore.toString()); if (w > room) text.textSize *= room / w }
+        (button(0) - 31 * dp - side - 50 * dp).coerceAtLeast(26 * dp).let { room -> val w = text.measureText(shownScore.toString()); if (w > room) text.textSize *= room / w }
         c.drawText(shownScore.toString(), side + 50 * dp, 53 * dp, text)
         val r = 15 * dp * (1f + .22f * bounce(clock - dusk)); val cx = side + 18 * dp; val cy = 40 * dp
         stroke.strokeWidth = 3 * dp; stroke.color = alpha(ink, .2f)
@@ -1943,7 +1943,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             Picto.draw(c, Sign.CROWN, x0, py, r, alpha(ink, .17f * ease(.75f, .77f, near)))
             if (k > 0f) { c.save(); c.clipRect(x0 - r, py + r * .4f - r * .85f * k, x0 + r, py + r); Picto.draw(c, Sign.CROWN, x0, py, r, if (won) LINE_COLORS[2] else ink); c.restore() } }
         // Trois etoiles a gagner ; la prochaine se remplit.
-        if (!g.free) goals(g.game, g.city, g.twist).let { all -> all.forEachIndexed { i, goal ->
+        if (!g.free) s.aims.let { all -> all.forEachIndexed { i, goal ->
             val (px, py) = starAt(i); val was = if (i == 0) 0 else all[i - 1]; val flying = rank == i + 1 && clock - medal < 2.2f
             val k = if (flying) 0f else ((shownScore - was) / (goal - was).toFloat()).coerceIn(0f, 1f); val r = 17 * dp * (1f + if (rank == i + 1) .5f * bounce(clock - medal - 2.2f) else 0f)
             Picto.draw(c, Sign.STAR, px, py, r, alpha(ink, .17f))
@@ -2155,8 +2155,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (on) { fill.color = if (tool != 2) LINE_COLORS[1] else ALERT; c.drawCircle(it.x - 5 * dp, it.y, 21 * dp * z, fill) }
                 Picto.draw(c, if (on && tool == 2) Sign.CLOSE else sign(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z * slim, if (on) PAPER else if (n > 0) ink else if (n < 0) mix(ALERT, ground, .3f * conductor.beat()) else mix(ground, ink, .25f))
                 if (n > 0 && !g.free) {
-                    text.textAlign = Paint.Align.LEFT; text.textSize = 14 * dp * (1f + .4f * bounce(clock - stockAt[b])); text.color = ink
-                    c.drawText(n.toString(), it.x + (if (on) 20 else 13) * dp, it.y + 5 * dp, text)
+                    text.textAlign = Paint.Align.LEFT; text.textSize = 14 * dp * slim * (1f + .4f * bounce(clock - stockAt[b])); text.color = ink
+                    c.drawText(n.toString(), it.x + (if (on) 20 else 13) * dp * slim, it.y + 5 * dp, text)
                 }
             }
         }
@@ -2215,10 +2215,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
 
     /** Geste montre par une main fantome : d'un point a un autre, ou sur place (to nul) pour un toucher. */
     internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false, /** Lecon retenue une fois montree. */ val bit: Int = 0, /** Station ou maison visee : la main repart aussitot quand elle change. */ val key: Int = -1)
+    private var askAt = -1f
     internal fun drawHint(c: Canvas, s: Sim) {
         // La maquette a sa propre lecon : deux doigts cote a cote qui montent, et la camera se couche.
         val lean = depth >= 1f && store.tips and TILTED == 0 && s.state.phase == Phase.PLAY
-        val h = hint(s) ?: if (lean) Hint(V2(width / 2f, height * .56f + 34 * dp), V2(width / 2f, height * .56f - 34 * dp), pair = true) else null
+        // Rien a montrer : la question ne se repose que quatre fois par seconde.
+        val h = (if (clock < askAt) null else hint(s).also { if (it == null) askAt = clock + .25f }) ?: if (lean) Hint(V2(width / 2f, height * .56f + 34 * dp), V2(width / 2f, height * .56f - 34 * dp), pair = true) else null
         // Elle s'efface des qu'on touche l'ecran, et revient apres un moment sans rien faire.
         if (h == null || drag != null || covered) { idleAt = clock; return }
         if (h.key != keyed) { keyed = h.key; if (h.key >= 0) idleAt = clock }

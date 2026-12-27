@@ -66,15 +66,17 @@ class Store(context: Context) {
     private val dir = java.io.File(context.filesDir, "parties").apply { mkdirs() }
     private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
     private fun write(f: java.io.File, s: GameState) = write(f, json.encodeToString(s))
-    private fun write(f: java.io.File, text: String) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); java.io.FileOutputStream(t).use { o -> o.write(text.toByteArray()); o.fd.sync() }; t.renameTo(f) } }
+    /** Appele une fois si le telephone n'a plus la place d'ecrire. */
+    @Volatile var full: (() -> Unit)? = null
+    private fun write(f: java.io.File, text: String): Boolean { val ok = runCatching { val t = java.io.File(dir, f.name + ".tmp"); java.io.FileOutputStream(t).use { o -> o.write(text.toByteArray()); o.fd.sync() }; t.renameTo(f) }.getOrDefault(false); if (!ok) full?.let { full = null; it() }; return ok }
     private fun place(s: GameState) = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
     private val lock = Any(); @Volatile private var turn = 0
     /** Sauvegarde en cours de partie, ecrite hors du fil de l'image ; une sauvegarde plus recente l'annule. */
-    fun jot(s: GameState) { val f = place(s); val text = json.encodeToString(s); val mine = synchronized(lock) { ++turn }; val eve = s.day.takeIf { s.phase == Phase.CHOICE && lucky(s) }; scribe.execute { synchronized(lock) { if (turn == mine) { write(f, text); if (lucky(s)) lost(f).delete() }; eve?.let { dusk(f, it, text) } } }
+    fun jot(s: GameState) { val f = place(s); val text = json.encodeToString(s); val mine = synchronized(lock) { ++turn }; val eve = s.day.takeIf { s.phase == Phase.CHOICE && lucky(s) }; scribe.execute { synchronized(lock) { if (turn == mine) { if (write(f, text) && lucky(s)) lost(f).delete() }; eve?.let { dusk(f, it, text) } } }
         if (!s.free && s.daily == 0 && last(s.game) != s.city) p.edit().putString("last_${s.game.name}", s.city).apply() }
     fun save(s: GameState) {
         val f = place(s)
-        synchronized(lock) { turn++; if (s.phase == Phase.OVER) { f.delete(); if (past(s) != null) write(lost(f), s) } else { val text = json.encodeToString(s); write(f, text); if (s.daily == 0 && !s.free && !s.hard) lost(f).delete(); if (s.phase == Phase.CHOICE && lucky(s)) dusk(f, s.day, text) } }
+        synchronized(lock) { turn++; if (s.phase == Phase.OVER) { if (past(s) == null || write(lost(f), s)) f.delete() } else { val text = json.encodeToString(s); if (write(f, text) && s.daily == 0 && !s.free && !s.hard) lost(f).delete(); if (s.phase == Phase.CHOICE && lucky(s)) dusk(f, s.day, text) } }
         if (!s.free && s.daily == 0) p.edit().putString("last_${s.game.name}", s.city).apply()
     }
     // Seconde chance : les quatre derniers soirs d'une partie restent, une seule fois, pour repartir de l'un d'eux.
@@ -91,9 +93,13 @@ class Store(context: Context) {
         return left.filter { it.value >= .7f }.keys.maxOrNull() ?: left.filter { it.value >= .3f }.keys.maxOrNull()
     }
     fun rewind(s: GameState, day: Int): GameState? {
-        val all = dusks(place(s)); val old = all[day]?.let(::read); all.values.forEach { it.delete() }
-        return old?.also { it.again = true; it.omen = s.fatal; save(it) }
+        // Un soir illisible laisse sa place au precedent ; rien ne s'efface avant que la reprise soit ecrite.
+        val all = dusks(place(s)); val old = eve(place(s), day)?.also { it.again = true; it.omen = s.fatal; save(it) }
+        all.values.forEach { it.delete() }; if (old == null) lost(place(s)).delete()
+        return old
     }
+    /** Le soir lisible le plus recent, jusqu'au jour dit. */
+    private fun eve(game: java.io.File, day: Int = Int.MAX_VALUE) = dusks(game).filterKeys { it in 1..day }.toSortedMap(reverseOrder()).values.firstNotNullOfOrNull(::read)
     /** Fin de partie : si c'est la meilleure de cette ville, on garde de quoi la revoir. */
     fun keep(s: GameState) { if (!s.free && s.delivered > 0 && s.delivered >= best(s)) write(if (s.daily > 0) challenge(s.daily, TOP) else file(s.game, s.city, if (s.hard) HARD + TOP else TOP), s) }
     private fun challenge(day: Int, tag: String = "") = java.io.File(dir, "defi_$day$tag.json")
@@ -112,7 +118,9 @@ class Store(context: Context) {
     fun hasFree(city: String, g: Game) = file(g, city, FREE).exists()
     fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
     private fun tag(hard: Boolean) = if (hard) HARD else ""
-    fun load(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard)))
+    fun load(g: Game, city: String, hard: Boolean = false): GameState? { val f = file(g, city, tag(hard)); val had = f.exists(); return read(f) ?: if (had) eve(f) else null }
+    /** Change des qu'une des parties que montre le fond d'ecran est ecrite. */
+    fun stamp(g: Game, city: String, hard: Boolean) = listOf(tag(hard), FREE, tag(hard) + TOP).joinToString("|", "$g $city $hard ") { t -> file(g, city, t).let { "${it.lastModified()} ${it.length()}" } }
     fun has(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard)).exists()
     fun top(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard) + TOP))
     fun hasTop(g: Game, city: String, hard: Boolean = false) = file(g, city, tag(hard) + TOP).exists()

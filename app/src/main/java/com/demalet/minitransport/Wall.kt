@@ -52,14 +52,18 @@ class Wall : WallpaperService() {
         /** La partie en cours dans le dernier jeu ouvert, sinon son record, sinon la petite ville de l'accueil. */
         private fun town(): Pair<Any, () -> Sim> {
             val g = store.game; val id = store.last(g) ?: CITIES.first().id
-            val kept = store.load(g, id) ?: store.loadFree(id, g) ?: store.top(g, id)
+            val hard = store.hard(g, id); val kept = store.load(g, id, hard) ?: store.loadFree(id, g) ?: store.top(g, id, hard)
             val plain = { when (g) { Game.RAIL -> postcard(id, 7L); Game.ROAD -> suburb(id, 7L) } }
             if (kept == null || kept.stations.size < 3 && kept.houses.isEmpty()) return "$g $id" to plain
             return "$g $id ${kept.seed} ${kept.time}" to { runCatching { Sim(kept).also { it.state.phase = Phase.PLAY; it.state.fatal = -1 } }.getOrElse { plain() } }
         }
+        private var stamped = ""
         private fun open() {
             if (w == 0 || h == 0) return
-            val (key, make) = town(); val old = view
+            // Rien d'ecrit depuis la derniere fois : la partie ne se relit pas.
+            val g = store.game; val id = store.last(g) ?: CITIES.first().id; val now = store.stamp(g, id, store.hard(g, id)); val old = view
+            if (old != null && now == stamped) { if (old.dark != dusk()) { old.dark = dusk(); notifyColorsChanged() }; return }
+            stamped = now; val (key, make) = town()
             if (old == null || key != shown) {
                 shown = key
                 val v = GameView(this@Wall, store, Synth(), demo = true); v.dark = dusk(); v.wall = { s -> calm(v, s) }; v.start(make())
