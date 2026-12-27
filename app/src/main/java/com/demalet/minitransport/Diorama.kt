@@ -36,7 +36,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         ramps = s.net.climbs.sorted().map { k -> Cell.ends(k).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } } + s.state.houses.filter { h -> e.relief.hill(h.pos) > 0f && s.net.around(h.cell).none { Cell.key(h.cell, it) in s.net.climbs } }.map { it.pos to it.pos } }
     private fun perch(p: V2) = if (ramps.isEmpty()) 0f else here?.relief?.hill(p) ?: 0f
     fun show(s: Sim) {
-        val n = g.night; names.clear(); loft.clear(); stage.clock = g.clock
+        // Par petits paliers : le soir, les pieces ne sont pas repeintes a chaque image.
+        val n = Math.round(g.night * 64f) / 64f; names.clear(); loft.clear(); stage.clock = g.clock
+        // Chaque modification du reseau refait ses voies : les anciennes ne restent pas en memoire.
+        if (spans.size > 600) { spans.clear(); airs.clear() }
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s); terraces(s)
         stage.year.let { y -> val e = g.season(s); y[0] = max(e.snow, if (s.state.road) customs.frost * .9f else 0f); y[1] = e.gold; y[2] = e.bloom; y[3] = n }
@@ -244,13 +247,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         if (n < .6f) for (i in 0 until 9) {
             val t = now * .09f; val c = mid + V2(cos(t) * 760f, sin(t * 1.3f) * 430f); val v = V2(-sin(t) * 760f, 1.3f * cos(t * 1.3f) * 430f).unit(); val row = (i + 1) / 2; val q = c - v * (row * 17f) + v.perp() * (row * 14f * if (i % 2 == 0) 1 else -1)
-            stage.put("bird", q.x, q.y, 95f + 4f * sin(now + i), v.yaw(), 1.1f * (1f - n), 0xFF4A4C55.toInt(), rough = .9f, ky = .15f + 1.1f * abs(sin(now * 5f + i * .7f)), make = Kit.bird)
+            stage.put("bird", q.x, q.y, 95f + 4f * sin(now + i), v.yaw(), 1.1f * (1f - n), 0xFF4A4C55.toInt(), rough = .9f, ky = .15f + 1.1f * abs(sin(now * 5f + i * .7f)), cast = false, make = Kit.bird)
         }
         // Feu d'artifice a chaque etoile.
         for (i in 0..2) if (now - risen[i] < 4.2f) for (w in 0..4) {
             val age = now - risen[i] - w * .55f; if (age < 0f || age > 1.7f) continue
             val o = V2(800f + (w * 7 % 5 - 2) * 230f, 450f + (w * 3 % 5 - 2) * 110f); val col = LINE_COLORS[(w * 2 + i) % 5]; val f = 1f - age / 1.7f
-            for (j in 0 until 34) { val y = 1f - 2f * (j + .5f) / 34; val r = sqrt(1 - y * y); val h = j * 2.4f; val u = 105f * (1f - exp(-age * 3.2f)); stage.put("spark", o.x + cos(h) * r * u, o.y + sin(h) * r * u, 190f + y * u - 34f * age * age, 0f, 1.5f * f, col, 5f, make = Kit.spark) }
+            for (j in 0 until 34) { val y = 1f - 2f * (j + .5f) / 34; val r = sqrt(1 - y * y); val h = j * 2.4f; val u = 105f * (1f - exp(-age * 3.2f)); stage.put("spark", o.x + cos(h) * r * u, o.y + sin(h) * r * u, 190f + y * u - 34f * age * age, 0f, 1.5f * f, col, 5f, cast = false, make = Kit.spark) }
         }
     }
 
@@ -660,14 +663,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val p = Cell.pos(c); val z = g.spring((g.clock - (g.roundAt[-c] ?: -9f)) / .4f)
             for (m in s.net.around(c)) {
                 val d = s.net.lead(c, m); val o = p + d * 21f - d.perp() * (17f * s.net.hand); stage.put("signal", o.x, o.y, slopes(p), 0f, z, make = Kit.signal)
-                stage.put("bulb", o.x, o.y, slopes(p), 0f, z, if (s.net.green(c, m)) 0xFF5FC48C.toInt() else 0xFFE2503E.toInt(), 1.8f, make = Kit.bulb)
+                stage.put("bulb", o.x, o.y, slopes(p), 0f, z, if (s.net.green(c, m)) 0xFF5FC48C.toInt() else 0xFFE2503E.toInt(), 1.8f, cast = false, make = Kit.bulb)
             }
         }
         for (h in q.houses) (h.id % 3).let { val a = yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat()); val y = perch(h.pos); val z = pop(h.id, .5f) * .92f; stage.put("house$it", h.pos.x, h.pos.y, y, a, z, g.townColor(h.color), .08f + n * 1.7f, .6f, leafy = -1f, make = Kit.house(it)); if (h.color == CAB) stage.put("depot$it", h.pos.x, h.pos.y, y, a, z, glow = .3f + n * 1.6f, make = Folk.depot(it)) }
         // L'hiver, une maison sur quatre chauffe : un panache gris, jamais des boules blanches, qu'on prendrait pour des voyageurs.
         val cold = stage.year[0]
         if (cold > .3f) { val w = s.wind(); val grey = dusky(0xC2C8D4, n); for (h in q.houses) if (h.id / 3 % 4 == 0 && pop(h.id, .5f) > .99f) { val c = h.pos + V2(-4.3f, 5.7f).rot(yaw(Math.toRadians((g.facing[h.id] ?: 0f).toDouble()).toFloat())) * .92f; val top = perch(h.pos) + (h.id % 3 * 2f + 24f) * .92f
-            for (i in 0..5) { val t = (g.clock * .16f + i / 6f + h.id * .37f).mod(1f); val p = c + w * (t * (1f + 2f * t) * 6f) + V2(sin(t * 7f + h.id) * t * 1.3f, 0f); val r = (1.15f + 1.5f * t) * min(1f, t * 9f) * min(1f, (1f - t) * 3f) * min(1f, cold * 1.4f); stage.put("puff", p.x, p.y, top - 1f + t * 15f, 0f, r, grey, rough = 1f, ky = r * .82f, make = Kit.puff) } } }
+            for (i in 0..5) { val t = (g.clock * .16f + i / 6f + h.id * .37f).mod(1f); val p = c + w * (t * (1f + 2f * t) * 6f) + V2(sin(t * 7f + h.id) * t * 1.3f, 0f); val r = (1.15f + 1.5f * t) * min(1f, t * 9f) * min(1f, (1f - t) * 3f) * min(1f, cold * 1.4f); stage.put("puff", p.x, p.y, top - 1f + t * 15f, 0f, r, grey, rough = 1f, ky = r * .82f, cast = false, make = Kit.puff) } } }
         for (b in q.shops) shop(s, b, pop(b.id, .55f), asphalt, n)
         // Garees de part et d'autre de la porte.
         val side = HashMap<Int, Int>()
@@ -682,18 +685,18 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val z = .98f * (if (k.stopped || k.i > 0 || k.loaded) 1f else min(1f, .35f + k.s / 22f)); val on = s.net.seen(k); val h = 1.9f + if (up) over(on) else ramp
             loft[k.id] = h
             val hue = s.house(k.home)?.color ?: continue; val tip = slope(p, cap) + if (up) atan((over(on + 5f) - over(on - 5f)) / 10f) else if (ramp > 0f) atan((slopes(p + cap * 7f) - slopes(p - cap * 7f)) / 14f) else 0f
-            if (k.bike) { stage.put("bike", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), 1.1f, g.townColor(hue), .05f + n * .5f, .6f, pitch = tip, roll = if (k.stopped) .2f else .06f * sin(g.clock * 9f + k.id), make = Folk.bike); if (k.loaded && g.pinFlies.none { it.car == k.id }) (p - cap * 6f).let { stage.put("load", it.x, it.y, h + 6.4f, 0f, .56f, Kit.PAPER, rough = .25f, make = LOAD) }; continue }
+            if (k.bike) { stage.put("bike", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), 1.1f, g.townColor(hue), .05f + n * .5f, .6f, pitch = tip, roll = if (k.stopped) .2f else .06f * sin(g.clock * 9f + k.id), make = Folk.bike); if (k.loaded && g.pinFlies.none { it.car == k.id }) (p - cap * 6f).let { stage.put("load", it.x, it.y, h + 6.4f, 0f, .56f, Kit.PAPER, rough = .25f, cast = false, make = LOAD) }; continue }
             stage.put("auto", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, g.townColor(hue), .15f + n * 2.2f, .28f, pitch = tip, make = Kit.auto)
-            if (hue == CAB) stage.put("livery", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, glow = .6f + n * 1.8f, rough = .4f, pitch = tip, make = Folk.livery)
+            if (hue == CAB) stage.put("livery", p.x, p.y, h, yaw(g.turns[k.id] ?: 0f), z, glow = .6f + n * 1.8f, rough = .4f, pitch = tip, cast = false, make = Folk.livery)
             if (!k.stopped) yaw(g.turns[k.id] ?: 0f).let { lamp(p, it, h + .6f, V2(cos(it), sin(it)), n) }
-            if (k.loaded && g.pinFlies.none { it.car == k.id }) stage.put("load", p.x, p.y, h + 9.6f * z, 0f, .74f, Kit.PAPER, rough = .25f, make = LOAD)
+            if (k.loaded && g.pinFlies.none { it.car == k.id }) stage.put("load", p.x, p.y, h + 9.6f * z, 0f, .74f, Kit.PAPER, rough = .25f, cast = false, make = LOAD)
         }
         customs.show(s, n); flying(s)
     }
     private fun flying(s: Sim) {
         for (f in g.pinFlies) {
             val b = s.shop(f.shop) ?: continue; val c = g.poses[f.car] ?: continue; val e = smooth((g.clock - f.t0) / (f.t1 - f.t0)); val p = pin(b, b.pins).let { it + (c - it) * e }
-            stage.put("load", p.x, p.y, lerp(34f, 11f, e) + 34f * sin(PI.toFloat() * e), 0f, .9f, Kit.PAPER, rough = .25f, make = LOAD)
+            stage.put("load", p.x, p.y, lerp(34f, 11f, e) + 34f * sin(PI.toFloat() * e), 0f, .9f, Kit.PAPER, rough = .25f, cast = false, make = LOAD)
         }
     }
     private fun pop(id: Int, d: Float): Float { var z = g.births[id]?.let { g.spring((g.clock - it) / d) } ?: 1f; for (e in g.hits) if (e.station == id) z *= 1f + e.amp * g.bounce(g.clock - e.t0); return max(0f, z) }
@@ -731,9 +734,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         // Le batiment rougit au battement quand il deborde ; entre deux, sa couleur reste lisible.
         val col = g.mix(g.townColor(b.color), 0xFFD23A28.toInt(), b.overload.coerceIn(0f, 1f) * .4f * g.beat())
         (b.id % 3).let { stage.put("shop$it", b.body.x, b.body.y, 0f, 0f, z, col, .1f + n * 1.6f, .55f, make = Kit.shop(it)) }
-        for (i in 0 until min(12, b.pins)) {
+        for (i in 0 until min(16, b.pins)) {
             val u = if (i == b.pins - 1) g.spring((g.clock - (g.pinAt[b.id] ?: -9f)) / .35f) else 1f; val p = pin(b, i)
-            stage.put("pin", p.x, p.y, 28.2f * z, 0f, u, if (i >= Sim.SHOP_ROOM) Kit.INK else Kit.PAPER, rough = .25f, make = Kit.pin)
+            stage.put("pin", p.x, p.y, 28.2f * z, 0f, u, if (i >= Sim.SHOP_ROOM) Kit.INK else Kit.PAPER, rough = .25f, cast = false, make = Kit.pin)
         }
     }
     private fun pin(b: Shop, i: Int): V2 { val a = (i % 4 - 1.5f) * 12.5f; val c = -14f + (i / 4) * 12.5f; return b.body + if (g.cam.upright) V2(c, -a) else V2(a, c) }

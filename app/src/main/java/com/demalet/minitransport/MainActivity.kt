@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
         game.onDoze = { if (panel == Panel.NONE) lit(!it) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
-        getSystemService(android.os.PowerManager::class.java)?.let { pm -> thermal = android.os.PowerManager.OnThermalStatusChangedListener { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }.also { pm.addThermalStatusListener(mainExecutor, it) } }
+        getSystemService(android.os.PowerManager::class.java)?.let { pm -> thermal = android.os.PowerManager.OnThermalStatusChangedListener { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 3 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_LIGHT) 1 else 0 }.also { pm.addThermalStatusListener(mainExecutor, it) } }
         game.onMenu = { show(Panel.PAUSE) }
         game.onSkip = { if (panel == Panel.ENDING) show(Panel.OVER) }
         game.onPhase = {

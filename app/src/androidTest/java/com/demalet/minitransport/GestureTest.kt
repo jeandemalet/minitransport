@@ -517,6 +517,33 @@ class GestureTest {
     }
 
     /** Une motrice ou un wagon se prend pres d'une station comme en pleine voie, et se pose sur une autre ligne. */
+    /** La gomme n'emporte que ce qu'elle longe : ni l'avenue qu'elle croise, ni les allees des maisons du bord. */
+    @Test fun rubbed() = scene { act ->
+        var o = V2(0f, 0f)
+        ui(act) { a ->
+            val s = Sim("bordeaux", 5, road = true).apply { state.nextHouse = 1e9f; state.roadStock = 60; state.bridges = 9; state.shops.clear(); state.houses.clear(); state.cars.clear() }
+            val c = s.land.center; var h = -1
+            search@ for (y in -4..4) for (x in -14..6) { val p = V2(c.x + x * 40f, c.y + y * 40f)
+                if ((0..9).all { k -> (-3..3).all { l -> !s.land.water(p + V2(k * 40f, l * 40f), 30f) } }) { h = Cell.of(p); break@search } }
+            assertTrue("place trouvee", h >= 0); o = Cell.pos(h)
+            for (i in 0..1) s.state.houses += House(510 + i, 0, Cell.of(o + V2(80f + 160f * i, 40f)), 0f)
+            a.game.start(Sim(s.state))
+        }
+        Thread.sleep(2500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            fun cell(x: Int, y: Int): Int { return Cell.of(o + V2(x * 40f, y * 40f)) }
+            fun key(x: Int, y: Int, z: Int, w: Int) = Cell.key(cell(x, y), cell(z, w))
+            for (x in 0..7) assertTrue(s.addRoad(cell(x, 0), cell(x + 1, 0))); for (y in -2..1) assertTrue(s.addRoad(cell(4, y), cell(4, y + 1))); for (x in listOf(2, 6)) assertTrue(s.addRoad(cell(x, 0), cell(x, 1)))
+            val avenue = (0..7).map { key(it, 0, it + 1, 0) }.toSet(); val lane = (-2..1).map { key(4, it, 4, it + 1) }.toSet(); val drives = setOf(key(2, 0, 2, 1), key(6, 0, 6, 1))
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(o + V2(160f, -80f)), at(o + V2(160f, 80f))), BUTTON_STYLUS_PRIMARY)
+            assertEquals("la ruelle seule s'efface, l'avenue reste", avenue + drives, s.state.roads.toSet()); assertTrue(s.state.roads.none { it in lane })
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(o + V2(0f, 4f)), at(o + V2(320f, 4f))), BUTTON_STYLUS_PRIMARY)
+            assertEquals("l'avenue part, les allees restent", drives, s.state.roads.toSet())
+        }
+    }
+
     @Test fun carry() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.trams = 4; state.wagons = 2 }) }
         Thread.sleep(5000)

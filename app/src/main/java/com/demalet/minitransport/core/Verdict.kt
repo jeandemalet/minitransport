@@ -101,8 +101,10 @@ private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     }
     val far = tied.map { net.length(it.cell, b.cell) }.average()
     if (far > 620) return say(Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
-    if (tied.size < 4) return "Ses voitures font trop de chemin : une rue plus directe les ramène plus vite".let { say(Gift.ROUTE, it, it) }
-    return "Trop de voitures par le même carrefour : multiplie les entrées de la ville".let { say(Gift.ROND, it, it) }
+    // Personne ne reste a la maison : il manque des bras, ou des trajets plus courts.
+    if (state.cars.none { !it.bike && it.home in ids && atHome(it) }) return say(Gift.ROUTE, "Toutes ses voitures sont déjà en route : raccourcis leurs trajets", "Toutes ses voitures étaient déjà en route : raccourcis leurs trajets")
+    if (strain.streets().any { it.value >= .45f }) return "Trop de voitures par le même carrefour : multiplie les entrées de la ville".let { say(Gift.ROND, it, it) }
+    return say(Gift.ROUTE, "Ses voitures peinent à sortir : donne une autre rue à leur quartier", "Ses voitures peinaient à sortir : donne une autre rue à leur quartier")
 }
 
 private fun Sim.unblock(): Verdict? {

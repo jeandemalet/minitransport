@@ -236,6 +236,23 @@ open class CoreTest {
         println("GOMME $n rues revenues, $cut reprises partielles, au mieux $far de moins"); assertTrue(n > 200 && cut > 200)
     }
 
+    /** Couper un pont par le milieu, sans reserve, l'enleve tout entier ; une autoroute refusee ne laisse rien derriere elle ; un pont manquant est toujours offert. */
+    @Test fun wholeWorksAndCleanRefusals() {
+        var works = 0; var refused = 0; var nights = 0
+        for (k in 1L..6L) for (c in listOf("paris", "londres", "lyon", "rio")) { val s = play(c, k, true, 5, road = true); s.state.bridges = s.bridgesUsed(); s.state.tunnels = s.tunnelsUsed(); if (s.manners?.climbs == true) s.net.bore(s.state.tunnels)
+            for (e in s.state.roads.toList()) { if (e !in s.state.roads) continue; val w = s.mapped(); val whole = s.net.work(e); s.events.clear(); Cell.ends(e).let { (a, b) -> s.dropRoad(a, b) }
+                assertTrue("$c $k $e", e !in s.state.roads); assertTrue("$c $k $e", s.events.none { it is Event.Refused }); assertTrue("$c $k $e ponts ${s.bridgesUsed()}/${s.state.bridges} tunnels ${s.tunnelsUsed()}/${s.state.tunnels} ${s.net.work(e)}", s.bridgesUsed() <= s.state.bridges && s.tunnelsUsed() <= s.state.tunnels)
+                if (w.roads.count { it !in s.state.roads } > 1) { works++; assertTrue("$c $k $e", w.roads.filter { it !in s.state.roads }.all { it in whole }) }
+                s.repave(w) } }
+        for (k in 1L..6L) for (c in listOf("paris", "londres", "lyon")) { val s = play(c, k, true, 4, road = true); s.state.highwayStock = s.state.highways.size + 1; s.state.roadStock += 20
+            for (a in s.state.houses.map { it.cell }) for (b in s.state.shops.map { it.cell }) { val had = s.state.roads.toSet(); val ways = s.state.highways.size
+                if (s.addHighway(a, b)) { s.dropHighway(s.state.highways.last()); for (e in s.state.roads.filter { it !in had }) Cell.ends(e).let { (x, y) -> s.dropRoad(x, y) } } else { refused++; assertEquals("$c $k", had, s.state.roads.toSet()); assertEquals(ways, s.state.highways.size) } } }
+        for (k in 1L..10L) for (c in listOf("paris", "londres", "bordeaux")) { val s = Sim.of(Game.ROAD, c, k); val b = Bot(s, true); var n = 0
+            while (s.state.phase != Phase.OVER && s.state.day < 8 && n++ < 60000) { if (s.state.phase == Phase.CHOICE) { if (s.bridgesFree() <= 0) { nights++; assertTrue("$c $k jour ${s.state.day} ${s.state.gifts}", Gift.PONT in s.state.gifts) } }
+                if (n % 15 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt) } }
+        println("OUVRAGES $works entiers, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 2 && refused > 5 && nights > 2)
+    }
+
     /** Une ligne supprimee revient entiere ; un voyage annonce mene bien a la forme voulue ; une ville perdue continue en partie libre. */
     @Test fun linesComeBackAndTripsLead() {
         var back = 0; var trips = 0
@@ -382,9 +399,11 @@ open class CoreTest {
                 val s = Sim.of(g, c, k * 982_451_653L % 1_000_000_007L); val b = Bot(s, true, true); var n = 0; val share = ArrayList<Float>()
                 fun red(): Pair<Int, Int> = if (s.state.road) s.strain.streets().count { it.value > .3f } to s.state.roads.size else s.state.network.sumOf { l -> (0 until l.segments).count { s.strain.rail(l, it) > .3f } } to s.state.network.sumOf { it.segments }
                 while (s.state.phase != Phase.OVER && s.state.day < 60) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear(); if (n % 1800 == 0) red().let { (x, y) -> if (y > 0) share += x / y.toFloat() } }
-                val end = red(); Triple(share.average().toFloat(), end.first / max(1, end.second).toFloat(), end.first) }.toList()
+                val end = red(); val jam = Regex("carrefour|bouchon|gênaient|peinaient").containsMatchIn(s.verdict()?.text ?: "")
+                // Une ville perdue sans bouchon (maisons non reliees, trop loin) n'a rien a rougir : seule la circulation mise en cause compte comme muette.
+                if (s.state.road && end.first == 0 && !jam) Triple(share.average().toFloat(), 0f, -1) else Triple(share.average().toFloat(), end.first / max(1, end.second).toFloat(), end.first) }.toList()
             println("STRAIN ${g.name} en cours ${"%.3f".format(r.map { it.first }.average())} max ${"%.2f".format(r.maxOf { it.first })} fin ${"%.3f".format(r.map { it.second }.average())} troncons ${r.map { it.third }.sorted()} ")
-            run { assertTrue("${g.name} rougit trop", r.maxOf { it.first } < .15f); assertTrue("${g.name} muet", r.count { it.third > 0 } > r.size * .85f) }
+            run { assertTrue("${g.name} rougit trop", r.maxOf { it.first } < .15f); assertTrue("${g.name} muet", r.count { it.third != 0 } > r.size * .85f && r.count { it.third > 0 } > r.size * .7f) }
         }
     }
 

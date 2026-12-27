@@ -345,7 +345,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         val gone = ArrayList<Int>()
         for (c in listOf(a, b)) if (c in net.dead) for (n in doors(c)) {
             // La maison tourne son entree ; un batiment garde la sienne, d'autres en dependent.
-            if (state.shops.any { it.cell == c }) { refuse("Une seule entrée par bâtiment"); return false }
+            if (state.shops.any { it.cell == c }) { refuse("Une seule entrée par bâtiment", Gift.ROUTE); return false }
             gone += Cell.key(c, n)
         }
         if (gone.any { it in kept }) { stuck(); return false }
@@ -389,9 +389,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (Cell.key(a, b) in kept && stuck()) return
         val before = bridgesUsed(); val dug = net.tunnels
         net.drop(a, b); swaps.remove(Cell.key(a, b))
-        // Couper un pont en deux en demanderait un de plus.
-        if (bridgesUsed() > state.bridges && bridgesUsed() > before) { net.add(a, b); refuse("Plus de pont disponible") }
-        else if (net.tunnels > state.tunnels && net.tunnels > dug) { net.add(a, b); refuse("Plus de tunnel disponible") }
+        // Couper un ouvrage en deux en demanderait un de plus : il s'en va tout entier.
+        if (bridgesUsed() > state.bridges && bridgesUsed() > before || net.tunnels > state.tunnels && net.tunnels > dug) {
+            net.add(a, b); val whole = net.work(Cell.key(a, b))
+            if (whole.any { it in kept }) { stuck(); return }
+            for (k in whole) Cell.ends(k).let { (x, y) -> net.drop(x, y); swaps.remove(k) } }
     }
     /** Trace la route la moins chere entre deux carreaux : l'existant est presque gratuit, eau et collines tres cheres. */
     fun link(from: Int, to: Int, reuse: Float = .1f): Boolean = way(listOf(from), to, reuse)?.let(::pave) ?: false
@@ -438,7 +440,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Entre deux carreaux quelconques, tout droit, par-dessus l'eau et le reste. */
     fun addHighway(from: Int, to: Int, back: Boolean = false): Boolean {
         if (from == to) return false; if (net.fast(from, to)) { refuse("Cette autoroute existe déjà"); return false }
-        if (highwaysFree() > 0 && Cell.pos(from).dist(Cell.pos(to)) >= HIGHWAY_MIN) { val a = foot(from, to); val b = foot(to, from); if (a != from || b != to) return a != null && b != null && addHighway(a, b) }
+        if (highwaysFree() > 0 && Cell.pos(from).dist(Cell.pos(to)) >= HIGHWAY_MIN) { val had = state.roads.toHashSet(); val a = foot(from, to); val b = foot(to, from)
+            // Refusee, elle n'emporte pas les bouts de rue poses pour elle.
+            if (a != from || b != to) return (a != null && b != null && addHighway(a, b)).also { ok -> if (!ok) for (k in state.roads.filter { it !in had }) Cell.ends(k).let { (x, y) -> undoRoad(x, y) } } }
         val a = from; val b = to
         if (highwaysFree() <= 0) { refuse("Plus d'autoroute en réserve"); return false }
         if (!ramp(a) || !ramp(b)) { refuse("Autoroute : pas de place ici"); return false }
@@ -686,7 +690,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             while (calls.isNotEmpty()) {
                 val w = calls.maxBy { it.s.overload * 20f + it.due }; val c = w.near.removeFirstOrNull(); if (c == null) { calls.remove(w); continue }
                 if (!atHome(c) || !gone.add(c.home * 2 + if (c.bike) 1 else 0)) continue
-                val home = house(c.home)!!.cell; if (!queued(c, home, w.s.cell) && !walled(home, w.s.cell) && send(c, home, w.s.cell)) c.to = w.s.id
+                val home = house(c.home)!!.cell; if (!queued(c, home, w.s.cell)) {
+                    // Sortie barree pour un moment : une autre voiture, meme plus loin, prend la demande.
+                    if (walled(home, w.s.cell)) continue
+                    if (send(c, home, w.s.cell)) c.to = w.s.id }
                 if (--w.due <= 0) calls.remove(w)
             }
         }
@@ -743,7 +750,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         pool = awake(pool)
         // Le deuxieme soir ouvre les autoroutes ; ensuite, un ouvrage epuise revient d'abord.
         val first = if (state.day % 4 == 2 && Gift.AUTOROUTE in pool) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
-        state.gifts = listOf(first, other(first, pool)); state.eve = state.gifts
+        // Reserve vide : le pont ou le tunnel est propose meme le soir des autoroutes.
+        val second = if (first != Gift.PONT && Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (first != Gift.TUNNEL && Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else other(first, pool)
+        state.gifts = listOf(first, second); state.eve = state.gifts
     }
 
     /** Exemplaires deja recus d'un moyen de transport, et s'il peut encore grandir. */
@@ -825,7 +834,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         val star = if (state.free) -1 else goals(state.game, state.city, state.twist).indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
         else if (!crowned && state.delivered > (rival?.total ?: Int.MAX_VALUE)) { crowned = true; events += Event.Record }
-        else if (state.delivered % 50 == 0) events += Event.Milestone(state.delivered)
+        // Une fete reste rare : tous les cinquante au debut, puis de plus en plus espacee.
+        else if (state.delivered % (if (state.delivered <= 200) 50 else if (state.delivered <= 1000) 100 else 250) == 0) events += Event.Milestone(state.delivered)
         // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier, de plus en plus loin. Aucun autre moyen d'en gagner.
         if (state.game == Game.RAIL && state.delivered >= state.nextPlane && wings) {
             if (state.airports == 0) state.airports = 2 else if (state.airports < AIRPORTS) state.airports++

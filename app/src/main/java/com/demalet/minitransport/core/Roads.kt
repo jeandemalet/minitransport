@@ -194,6 +194,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         // Une rue qui mene a une maison perchee ne passe jamais dessous.
         else { val list = runs(holes); val under = list.filter { r -> r.none { k -> Cell.ends(k).toList().any { it in homes && land.hill(Cell.pos(it)) } } }.take(bores); dug = under.flatMapTo(HashSet()) { it }; tunnels = under.size; climbs = holes.filterTo(HashSet()) { it !in dug } }
     }
+    /** Tout l'ouvrage, pont ou tunnel, dont ce troncon fait partie. */
+    fun work(k: Int) = (runs(wet) + runs(dug)).firstOrNull { k in it } ?: listOf(k)
     /** Ouvrages distincts : des troncons qui se suivent n'en font qu'un. */
     private fun runs(set: Set<Int>): List<List<Int>> {
         val left = LinkedHashSet(set); val out = ArrayList<List<Int>>()

@@ -76,9 +76,14 @@ class Stage(context: Context) : SurfaceView(context) {
         view.vignetteOptions = View.VignetteOptions().apply { enabled = true; midPoint = .74f; roundness = .4f; feather = .9f; color = floatArrayOf(.09f, .08f, .11f, 1f) }
         view.colorGrading = grade(Look.NATUREL)
         lens.setExposure(1f)
-        LightManager.Builder(LightManager.Type.SUN).color(1f, .95f, .86f).intensity(2.6f).direction(.62f, -.78f, .36f).castShadows(true)
-            .shadowOptions(LightManager.ShadowOptions().apply { mapSize = 4096; shadowCascades = 1; stable = true; screenSpaceContactShadows = false; shadowBulbRadius = .06f; constantBias = .012f; normalBias = 2.2f }).build(engine, sun)
+        light(2048)
         scene.addEntity(sun)
+    }
+    /** Le soleil et la finesse de ses ombres ; elle se fixe a la creation, il est donc refait quand elle change. */
+    private var crisp = 0
+    private fun light(size: Int) { if (size == crisp) return; if (crisp > 0) engine.lightManager.destroy(sun); crisp = size
+        LightManager.Builder(LightManager.Type.SUN).color(1f, .95f, .86f).intensity(2.6f).direction(.62f, -.78f, .36f).castShadows(true)
+            .shadowOptions(LightManager.ShadowOptions().apply { mapSize = size; shadowCascades = 1; stable = true; screenSpaceContactShadows = false; shadowBulbRadius = .06f; constantBias = .012f; normalBias = 2.2f }).build(engine, sun)
     }
 
     // ================================================================ appareil photo
@@ -127,11 +132,11 @@ class Stage(context: Context) : SurfaceView(context) {
         slow += ((if (d > 1250f / rate) 1f else 0f) - slow) * .02f; count++
         if (count > 240 && slow > .45f && grain > .75f) { fine(if (grain > .9f) .86f else .74f); count = 0; slow = 0f }
         // Un ralentissement passager : la nettete revient apres une vingtaine de secondes fluides.
-        else if (count > 20 * rate && slow < .05f && warmth == 0 && grain < 1f && climbs > 0) { climbs--; fine(if (grain < .8f) .86f else 1f); count = 0; slow = 0f }
+        else if (count > 20 * rate && slow < .05f && warmth < 2 && grain < 1f && climbs > 0) { climbs--; fine(if (grain < .8f) .86f else 1f); count = 0; slow = 0f }
     }
     /** Telephone chaud : moins de points a calculer et plus d'ombre de contact ; tout revient quand il refroidit. */
     fun ease(heat: Int) { if (steady || heat == warmth) return; warmth = heat; climbs = 2; count = 0; slow = 0f
-        shade(heat == 0); fine(if (heat == 0) 1f else if (heat == 1) .82f else .7f) }
+        light(if (heat < 2) 2048 else 1024); shade(heat < 2); fine(if (heat < 2) 1f else if (heat == 2) .82f else .7f) }
     private fun shade(on: Boolean) { view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = on; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.MEDIUM; lowPassFilter = View.QualityLevel.MEDIUM; upsampling = View.QualityLevel.HIGH } }
 
     // ================================================================ modeles
@@ -212,11 +217,11 @@ class Stage(context: Context) : SurfaceView(context) {
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
-    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, leafy: Float = Float.NaN, make: Mesh.() -> Unit) {
+    fun put(key: Any, x: Float, z: Float, h: Float = 0f, a: Float = 0f, k: Float = 1f, tint: Int = -1, glow: Float = 0f, rough: Float = .62f, ky: Float = k, kx: Float = k, pitch: Float = 0f, roll: Float = 0f, leafy: Float = Float.NaN, cast: Boolean = true, make: Mesh.() -> Unit) {
         if (k <= .001f) return
         val x0 = models.getOrPut(key) { upload(Mesh().apply(make)) }
         val pool = pools.getOrPut(key) { Pool() }
-        if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, true)
+        if (pool.used == pool.nodes.size) pool.nodes += node(x0, solid, cast)
         val n = pool.nodes[pool.used++]
         val y = h + (lift?.invoke(x, z) ?: 0f); if (!leafy.isNaN()) turn(n, leafy, true)
         if (!n.moved(x, z, y, a, k, ky, kx, pitch, roll)) { dress(n, tint, glow, rough); return }
