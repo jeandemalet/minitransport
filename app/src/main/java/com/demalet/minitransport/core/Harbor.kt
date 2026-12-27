@@ -8,6 +8,8 @@ fun goals(game: Game, city: String, twist: Twist? = null, reach: Float = twist?.
     val k = (1f - .4f * rank(city)) * reach
     return when (game) { Game.RAIL -> listOf(120, 340, 780); Game.ROAD -> listOf(150, 420, 950) }.map { (it * k / 10).toInt() * 10 }
 }
+/** Les paliers de cette partie : un defi passe garde les siens partout, en jeu comme au calendrier. */
+fun GameState.goals() = if (daily > 0) Daily.of(daily).aims else goals(game, city, twist)
 fun stars(game: Game, city: String, best: Int, twist: Twist? = null) = goals(game, city, twist).count { best >= it }
 
 /**

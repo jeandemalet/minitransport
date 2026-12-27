@@ -28,7 +28,8 @@ class Daily(val date: LocalDate) {
     // Sept est premier avec vingt-deux : toutes les villes passent avant qu'une revienne. Les defis d'avant la 10.0 gardent leur ville.
     val city = if (old) CITIES.filter { it.id !in FRESH }.let { it[(n * 7).mod(it.size)].id } else CITIES[(turn * 7).mod(CITIES.size)].id
     val twist = Twist.entries.filter { it.game == game }.let { it[turn.mod(it.size)] }
-    fun stars(total: Int) = goals(game, city, twist, if (old) twist.was else twist.reach).count { total >= it }
+    val aims get() = goals(game, city, twist, if (old) twist.was else twist.reach)
+    fun stars(total: Int) = aims.count { total >= it }
     private val seed = (n * 982_451_653L + 57_885_161L).mod(1_000_000_007L)
     fun start() = Sim.of(game, city, seed, daily = id, twist = twist)
 

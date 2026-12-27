@@ -253,6 +253,25 @@ open class CoreTest {
         println("OUVRAGES $works entiers, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 2 && refused > 5 && nights > 2)
     }
 
+    /** Un defi passe a les memes paliers en jeu, a la fin et au calendrier. */
+    @Test fun dailyGoalsAgree() { val d0 = java.time.LocalDate.of(2026, 12, 1)
+        for (i in 0L until 60L) { val d = Daily(d0.plusDays(i)); val s = d.start(); assertEquals("${d.id}", d.aims, s.aims); s.aims.forEachIndexed { k, g -> assertEquals(k + 1, d.stars(g)); assertEquals(k, d.stars(g - 1)) } } }
+
+    /** Une boucle a une seule rame ne mene que dans son sens ; deux rames s'y partagent les deux ; une ligne ouverte en pause compte aussitot. */
+    @Test fun loopsKeepTheirWay() {
+        var n = 0
+        for (k in 1L..6L) for (c in listOf("paris", "berlin", "londres")) { val s = Sim(c, k); s.state.bridges = 99; s.state.tunnels = 99; s.state.trams = 4; s.state.lines = 4
+            while (s.state.stations.size < 5 && s.state.time < 400f) { for (x in s.state.stations) { x.overload = 0f; x.waiting.clear() }; if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts[0]); s.step(dt) }
+            val ids = s.state.stations.map { it.id }.take(4); val l = s.open(ids[0], ids[1]) ?: continue
+            assertNotNull("$c $k ligne neuve en pause", s.trip(ids[0], s.station(ids[1]).kind))
+            if (!s.extend(l, true, ids[2]) || !s.extend(l, true, ids[3]) || !s.extend(l, true, ids[0]) || !l.loop) continue; n++
+            val t = s.state.fleet.single { it.line == l.id }; val way = if (t.dir >= 0) 1 else -1
+            fun step(a: Int, b: Int) = Math.floorMod(l.stops.indexOf(b) - l.stops.indexOf(a), l.stops.size)
+            for (a in l.stops) for (p in l.stops.map { s.station(it).kind }.distinct()) if (p != s.station(a).kind) for (e in s.trip(a, p)!!) if (e.line.id == l.id) assertEquals("$c $k", if (way > 0) 1 else l.stops.size - 1, step(e.a, e.b))
+            val o = s.addTram(l.id)!!; assertTrue("un dans chaque sens", o.dir * t.dir < 0); s.recall(t); val q = s.addTram(l.id)!!; assertTrue("$c $k encore", q.dir * o.dir < 0) }
+        println("BOUCLES $n"); assertTrue(n > 6)
+    }
+
     /** Une ligne supprimee revient entiere ; un voyage annonce mene bien a la forme voulue ; une ville perdue continue en partie libre. */
     @Test fun linesComeBackAndTripsLead() {
         var back = 0; var trips = 0

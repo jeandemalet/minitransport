@@ -2295,7 +2295,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private fun fresh(s: Sim, from: Station): Hint? { val dry = s.bridgesFree() <= 0
         return s.state.stations.filter { o -> o.kind != from.kind && s.state.network.none { from.id in it.stops && o.id in it.stops } && (!dry || (1..24).none { s.land.water(from.pos + (o.pos - from.pos) * (it / 24f)) }) }.minByOrNull { it.pos.dist(from.pos) }?.let { Hint(eye(from.pos), eye(it.pos)) } }
     /** Aucune etoile encore dans cette ville, dans une partie ordinaire : le joueur apprend. */
-    private fun green(s: Sim) = !demo && s.state.run { !free && !hard && daily == 0 } && store.best(s.state) < goals(s.state.game, s.state.city, s.state.twist)[0]
+    private fun green(s: Sim) = !demo && s.state.run { !free && !hard && daily == 0 } && store.best(s.state) < s.aims[0]
     /** Premiere alerte : le temps s'arrete une fois, et le conseil dit quoi faire. */
     private var haltAt = -1f; internal var halted = false; private var haltedAt = -9f
     private fun halt(s: Sim) {

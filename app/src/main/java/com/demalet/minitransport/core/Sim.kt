@@ -285,7 +285,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         strain.step(dt); vow(dt)
         
         if (state.road) { if (!state.craft) growTown(dt); manners?.step(dt); if (trade(dt)) traffic(dt); return }
-        if (crew() != crewed) route()
+        if (stale()) route()
         if (!state.craft) state.nextStation -= dt
         if (state.nextStation <= 0) {
             state.nextStation = (if (!state.free && state.stations.size >= CALM_STATIONS) 50f else max(14f, 31f - state.day * 1.2f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
@@ -701,12 +701,13 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (manners?.kind == Trait.VELO) { val (bikes, cars) = state.cars.partition { it.bike }; net.flow(cars, dt, come, lost); net.pedal(bikes, dt, come, lost) } else net.flow(state.cars, dt, come, lost)
     }
 
+    /** Paliers des etoiles de cette partie. */
+    val aims by lazy { state.goals() }
     fun room(s: Station) = if (s.hub) 14 else 6
-    /** Station a l'autre bout du telepherique : les deux partagent leur foule. */
-    fun mate(s: Station): Station? = state.network.firstOrNull { hangs(it.id) && s.id in it.stops }?.let { l -> station(l.stops.first { it != s.id }) }
     /** Voyageurs qui tiennent a la station avant que son anneau se remplisse. */
     fun ample(s: Station) = if (state.free) Int.MAX_VALUE else room(s) + spare(s)
-    private fun spare(s: Station) = mate(s)?.let { max(0, room(it) - it.waiting.size) } ?: 0
+    /** Places libres aux autres bouts de ses telepheriques, chaque station une fois : elles partagent leur foule. */
+    private fun spare(s: Station) = state.network.filter { hangs(it.id) && s.id in it.stops }.map { l -> l.stops.first { it != s.id } }.distinct().sumOf { id -> station(id).let { max(0, room(it) - it.waiting.size) } }
 
     private fun endDay() {
         state.day++
@@ -831,7 +832,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     val wings get() = state.airports < AIRPORTS || state.planes < PLANES
     internal fun arrived() {
         state.delivered++
-        val star = if (state.free) -1 else goals(state.game, state.city, state.twist).indexOf(state.delivered)
+        val star = if (state.free) -1 else aims.indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
         else if (!crowned && state.delivered > (rival?.total ?: Int.MAX_VALUE)) { crowned = true; events += Event.Record }
         // Une fete reste rare : tous les cinquante au debut, puis de plus en plus espacee.
@@ -1135,7 +1136,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             return true
         }
         if (t.riders.size < t.capacity) {
-            val up = s.waiting.indexOfFirst { val c = stay(l, s.id, next, it); c < INF && c <= best(s.id, it) + max(.6f, ease(l, s.id, next)) }
+            // Une foule qui deborde accepte un trajet un peu plus long que le meilleur.
+            val slack = if (s.waiting.size > room(s)) 1.5f else .6f
+            val up = s.waiting.indexOfFirst { val c = stay(l, s.id, next, it); c < INF && c <= best(s.id, it) + max(slack, ease(l, s.id, next)) }
             if (up >= 0) {
                 val k = s.waiting.removeAt(up)
                 t.riders += k
@@ -1157,13 +1160,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private fun around(l: Line, s: Int): List<Int> {
         val i = l.stops.indexOf(s); val n = l.stops.size
         if (i < 0 || n < 2) return emptyList()
-        return if (l.loop) listOf(l.stops[(i + 1) % n], l.stops[(i + n - 1) % n])
-        else listOfNotNull(l.stops.getOrNull(i - 1), l.stops.getOrNull(i + 1))
+        // Une boucle ne mene que dans le sens ou ses rames tournent ; sans rame, dans les deux.
+        if (l.loop) { val go = runs(l, forth); val back = runs(l, behind); val a = l.stops[(i + 1) % n]; val b = l.stops[(i + n - 1) % n]; return if (go == back) listOf(a, b) else listOf(if (go) a else b) }
+        return listOfNotNull(l.stops.getOrNull(i - 1), l.stops.getOrNull(i + 1))
     }
 
     /** Cout pour atteindre chaque type de lieu, depuis chaque couple ligne et station. */
     private fun route() {
-        bests.clear(); crewed = crew()
+        bests.clear(); forth = crew(1); behind = crew(-1)
         val c = HashMap<Int, FloatArray>()
         for (l in state.network) for (s in l.stops)
             c[key(l.id, s)] = FloatArray(Place.entries.size) { if (station(s).kind.ordinal == it) 0f else INF }
@@ -1182,17 +1186,16 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         cost = c
     }
     /** Lignes qui ont au moins une rame : personne n'attend un tram qui ne viendra pas. */
-    private var crewed = 0L
-    private fun crew(): Long { var m = 0L; for (i in state.fleet.indices) m = m or (1L shl (state.fleet[i].line and 63)); return m }
-    private fun runs(l: Line) = crewed shr (l.id and 63) and 1L != 0L
+    private var forth = 0L; private var behind = 0L
+    /** Lignes qui ont une rame dans ce sens. Ailleurs que sur une boucle, une rame fait l'aller et le retour. */
+    private fun crew(way: Int): Long { var m = 0L; for (i in state.fleet.indices) { val t = state.fleet[i]; if ((if (t.dir >= 0) 1 else -1) == way || line(t.line)?.loop != true) m = m or (1L shl (t.line and 63)) }; return m }
+    private fun stale() = crew(1) != forth || crew(-1) != behind
+    private fun runs(l: Line, m: Long = forth or behind) = m shr (l.id and 63) and 1L != 0L
 
     /** Bateau, cabine, avion, metro ou shinkansen a quai : on le prend meme s'il est un peu plus long que le train. Toujours moins que le trajet lui-meme, donc personne ne tourne en rond. */
     private fun ease(l: Line, s: Int, n: Int) = if (l.mode == Mode.TRAM) 0f else .92f * hop(l, s, n)
     private fun along(l: Line, s: Int, n: Int, k: Place) = hop(l, s, n) + (cost[key(l.id, n)]?.get(k.ordinal) ?: INF)
-    private fun stay(l: Line, s: Int, next: Int, k: Place): Float =
-        // Une boucle parcourue dans un seul sens mene partout ; si des rames vont dans les deux, chacun attend la bonne.
-        if (l.loop && !both(l)) around(l, s).minOf { along(l, s, it, k) } else along(l, s, next, k)
-    private fun both(l: Line): Boolean { var m = 0; for (i in state.fleet.indices) { val t = state.fleet[i]; if (t.line == l.id) m = m or if (t.dir >= 0) 1 else 2 }; return m == 3 }
+    private fun stay(l: Line, s: Int, next: Int, k: Place): Float = along(l, s, next, k)
     /** Meilleur trajet d'une station vers un type de lieu. */
     private fun best(s: Int, k: Place): Float = bests.getOrPut(s * 32 + k.ordinal) {
         var b = INF
@@ -1202,6 +1205,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Voie que la foule d'une station attend : la ligne et l'arret d'apres que prendrait le plus grand nombre. */
     internal fun wanted(s: Station): Pair<Line, Int>? {
+        if (stale()) route()
         val votes = HashMap<Pair<Line, Int>, Int>()
         for ((k, n) in s.waiting.groupingBy { it }.eachCount()) { var b = INF; var w: Pair<Line, Int>? = null
             for (l in state.network) if (s.id in l.stops && runs(l)) for (x in around(l, s.id)) along(l, s.id, x, k).let { if (it < b) { b = it; w = l to x } }
@@ -1213,6 +1217,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     class Leg(val line: Line, val a: Int, val b: Int)
     /** Le voyage d'un voyageur de cette station vers cette forme ; null si rien n'y mene. */
     fun trip(s: Int, k: Place): List<Leg>? {
+        // En pause aussi, une ligne qu'on vient d'ouvrir ou de vider compte tout de suite.
+        if (stale()) route()
         val out = ArrayList<Leg>(); var at = s; var on = -1
         while (out.isEmpty() || station(at).kind != k) {
             if (out.size > 80) return null
@@ -1276,7 +1282,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
                     if (x.dist(a) < 3f && y.dist(b) < 3f) return o.tracks[i]; if (x.dist(b) < 3f && y.dist(a) < 3f) return o.tracks[i].reversed() }
                 return null }
             now(was)?.takeIf { it.pts != was.pts }?.let { t.path = it; t.s = t.s / was.length * it.length }
-            for (i in t.trail.indices) now(t.trail[i])?.let { t.trail[i] = it } }
+            for (i in t.trail.indices) now(t.trail[i])?.let { t.trail[i] = it }
+            // Son troncon n'existe plus, un arret en moins ou en plus : elle reprend la voie la plus proche.
+            if (!t.stopped && trackBetween(o, t.from, t.to) == null) place(t, car(t, 0).first) }
     }
 
     /** Longueur ou un trace en longe un autre de trop pres, loin des arrets. */
@@ -1469,9 +1477,13 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             refuse(it)
             return false
         }
-        prune(); follow()
+        prune(); follow(); if (l.loop && !oldLoop) spread(l)
         return true
     }
+    /** Une boucle se ferme : ses rames tournent moitie dans un sens, moitie dans l'autre. */
+    private fun spread(l: Line) { val all = state.fleet.filter { it.line == l.id }; if (all.size > 1 && all.all { it.dir >= 0 == all[0].dir >= 0 }) all.forEachIndexed { i, t -> if (i % 2 == 1) t.dir = -t.dir } }
+    /** Sens d'une rame de plus : sur une boucle, celui qui en a le moins. */
+    private fun side(id: Int): Int { val all = state.fleet.filter { it.line == id }; return if (line(id)?.loop == true) (if (all.count { it.dir >= 0 } * 2 <= all.size) 1 else -1) else if (all.size % 2 == 0) 1 else -1 }
     /** Un troncon defait oublie la forme qu'on lui avait donnee. */
     private fun prune() { if (state.bends.isEmpty()) return
         val on = state.network.flatMap { l -> (0 until l.segments).map { pair(l.stops[it], l.stops[(it + 1) % l.stops.size]) } }.toHashSet(); state.bends.keys.retainAll(on) }
@@ -1616,7 +1628,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     fun shift(t: Tram, to: Int, p: V2): Boolean {
         val l = line(to) ?: return false
         if (t.line == to || t.line >= AIR || l.id >= AIR || l.tracks.isEmpty()) return false
-        t.dir = if (state.fleet.count { it.line == to } % 2 == 0) 1 else -1
+        t.dir = side(to)
         t.line = to; place(t, p)
         return true
     }
@@ -1644,7 +1656,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
 
     private fun launch(l: Line, at: Int, wagons: Int, home: Int = -1): Tram {
-        val t = Tram(state.nextId++, l.id, at, at, if (state.fleet.count { it.line == l.id } % 2 == 0) 1 else -1, wagons, cargo = when (l.id) { TAXI -> Tram.CAB; BLIMP -> Tram.GONDOLA; BALLOON -> Tram.BASKET; KITE, TUK -> Tram.PAIR; else -> 0 }, home = home)
+        val t = Tram(state.nextId++, l.id, at, at, side(l.id), wagons, cargo = when (l.id) { TAXI -> Tram.CAB; BLIMP -> Tram.GONDOLA; BALLOON -> Tram.BASKET; KITE, TUK -> Tram.PAIR; else -> 0 }, home = home)
         t.to = next(t, l, at)
         restorePath(t)
         state.fleet += t

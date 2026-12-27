@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -197,7 +198,10 @@ class MainActivity : ComponentActivity() {
                                 Panel.OVER -> show(if ((game.sim?.state?.daily ?: 0) > 0) Panel.DAILY else Panel.HOME)
                                 Panel.DAILY, Panel.LINES -> show(Panel.HOME)
                                 Panel.POSTER -> show(shownFrom)
-                                else -> Unit
+                                // Le soir attend dans la sauvegarde : « Reprendre » le rouvre.
+                                Panel.GIFT -> { save(); show(Panel.HOME) }
+                                Panel.ENDING -> show(Panel.OVER)
+                                Panel.HOME -> Unit
                             }
                         }
                     }
@@ -693,7 +697,7 @@ class MainActivity : ComponentActivity() {
         Evening()
         DisposableEffect(Unit) { onDispose { if (peek) peek(false) } }
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
-        Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 20.dp else 52.dp, end = 24.dp).size(56.dp).clip(CircleShape).background(Cream).semantics { contentDescription = "Voir la ville"; role = Role.Button }.pointerInput(Unit) {
+        Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 20.dp else 52.dp, end = 24.dp).size(56.dp).clip(CircleShape).background(Cream).semantics { contentDescription = "Voir la ville"; role = Role.Button; onClick { peek(!peek); true } }.pointerInput(Unit) {
             this.detectTapGestures(onPress = { haptic.play(android.view.HapticFeedbackConstants.CONFIRM); synth.play(Timbre.CORDE, 60f, .16f); peek(true); val me = ++glance; val t = System.nanoTime(); tryAwaitRelease(); if (System.nanoTime() - t < 400_000_000L) kotlinx.coroutines.delay(1500); if (me == glance && panel == Panel.GIFT) peek(false) }) }, Alignment.Center) { Icon(Sign.EYE, 30.dp, field(4)) }
     }
     @Composable private fun Evening() {
@@ -901,7 +905,10 @@ class MainActivity : ComponentActivity() {
                     }
                     Stop(Sign.SHARE, "Partager l'affiche", b, hue(0), Cream, Ink, 69) { if (!busy) { busy = true
                         val pic = Poster.image(this@MainActivity, store, synth, end, night)
-                        scope.launch { val f = Poster.room(this@MainActivity, end, "png"); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }; startActivity(Poster.share(this@MainActivity, f, "image/png")); busy = false } } }
+                        scope.launch {
+                            val f = Poster.room(this@MainActivity, end, "png"); val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { check(pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "affiche", it) }.isSuccess
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "image/png")) else synth.play(Timbre.BOIS, 57f, .16f)
+                            busy = false } } }
                     Stop(Sign.AGAIN, "Revoir", a, if (night) Paper else Cream, Ink, Ink, 62) { view.poster?.again() }
                 }
             }
@@ -917,9 +924,9 @@ class MainActivity : ComponentActivity() {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }
             LaunchedEffect(Unit) { n.animateTo(s.state.delivered.toFloat(), tween(1300, easing = FastOutSlowInEasing)) }
-            @Composable fun count() = Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
+            @Composable fun count() = Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), maxLines = 1, softWrap = false, fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
             // Les etoiles gagnees tombent une a une pendant que le compte monte.
-            @Composable fun medals() { if (!s.state.free) Row(Modifier.padding(horizontal = if (wide) 4.dp else 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { goals(s.state.game, s.state.city, s.state.twist).forEachIndexed { i, g ->
+            @Composable fun medals() { if (!s.state.free) Row(Modifier.padding(horizontal = if (wide) 4.dp else 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { s.aims.forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
                 Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
                 if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) }
@@ -942,7 +949,7 @@ class MainActivity : ComponentActivity() {
             val gate = remember { gated?.takeIf { it.first === s }?.second ?: if (fresh != null || expert) null else { val all = store.total(); CITIES.filter { it.unlock in store.told + 1..all }.maxByOrNull { it.unlock }.also { store.told = all; gated = s to it } } }
             // Sinon, ce qu'il manquait de peu : etoile, record ou ville suivante.
             val near = remember { if (s.state.free || fresh != null || expert || gate != null || s.crowned) null else { val d = s.state.delivered
-                listOfNotNull(goals(s.state.game, s.state.city, s.state.twist).firstOrNull { it > d }?.let { Triple(Sign.STAR, it - d, "avant l'étoile") }, s.rival?.total?.takeIf { it > d }?.let { Triple(Sign.CROWN, it - d, "avant le record") },
+                listOfNotNull(s.aims.firstOrNull { it > d }?.let { Triple(Sign.STAR, it - d, "avant l'étoile") }, s.rival?.total?.takeIf { it > d }?.let { Triple(Sign.CROWN, it - d, "avant le record") },
                     CITIES.filter { it.unlock > store.total() && s.state.daily == 0 && !s.state.hard }.minByOrNull { it.unlock }?.let { Triple(Sign.LOCK, it.unlock - store.total() + maxOf(0, store.best(s.state) - d), "pour ouvrir ${it.name}") }).filter { it.second <= maxOf(12, d / 4) }.minByOrNull { it.second } } }
             if (fresh != null) band(face(fresh), "Routes") else if (expert) band(Sign.FLAME, "Expert") else if (gate != null) band(Sign.STOPS, gate.name) else if (s.crowned) band(Sign.CROWN, "Record")
             else if (near != null) Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(near.first, 30.dp, hue(2)); Text("Encore ${near.second} ${near.third}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) }
@@ -950,9 +957,12 @@ class MainActivity : ComponentActivity() {
             val past = remember { store.past(s.state) }
             val keepable = !s.state.free && s.state.daily == 0; val spare = remember { !store.hasFree(s.state.city, s.state.game) }
             @Composable fun chance() { if (past != null) {
-                Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else if (s.state.delivered < goals(s.state.game, s.state.city, s.state.twist)[0]) 92.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
+                Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else if (s.state.delivered < s.aims[0]) 92.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
                 Column(Modifier.padding(start = 5.dp)) { Text("Reprendre au jour ${past + 1}", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = Cream); Text("Une seule fois par partie", fontSize = 15.sp, color = Cream.copy(alpha = .75f)) } } }
             if (!wide && past != null) Row(Modifier.enter(entrance(1.35f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { chance() }
+            // Record et jour : deux petits blocs, qui ne se coupent jamais.
+            @Composable fun tally() = listOf(Triple(Sign.CROWN, maxOf(0, store.best(s.state)), "Record"), Triple(Sign.DAY, s.state.day + 1, "Jour")).forEach { (g, v, t) ->
+                Row(Modifier.padding(start = 9.dp).clearAndSetSemantics { contentDescription = "$t $v" }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { Icon(g, 30.dp, Cream); Text("$v", maxLines = 1, softWrap = false, fontSize = 26.sp, fontFamily = Heavy, color = Cream) } }
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
                 // La ville continue au calme ; si une partie libre y attend deja, il faut confirmer.
@@ -960,9 +970,7 @@ class MainActivity : ComponentActivity() {
                 else if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
                 if (wide) chance()
                 Spacer(Modifier.weight(1f))
-                Icon(Sign.CROWN, 30.dp, Cream); Text("${maxOf(0, store.best(s.state))}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
-                Spacer(Modifier.width(18.dp))
-                Icon(Sign.DAY, 30.dp, Cream); Text("${s.state.day + 1}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
+                if (wide) tally() else Column(horizontalAlignment = Alignment.End) { tally() }
             }
             Spacer(Modifier.height(if (wide) 8.dp else 36.dp))
             Rail(Cream, Dark, 128.dp) {

@@ -190,7 +190,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun scatter(s: Sim, n: Float) {
         val e = here ?: return; val now = g.clock
         // La ville grandit avec les voyageurs transportes.
-        val top = if (s.state.free) 900 else goals(s.state.game, s.state.city, s.state.twist).last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
+        val top = if (s.state.free) 900 else s.aims.last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         // Sous la neige, personne n'ouvre de parasol.
         val cold = g.season(s).snow > .3f
         val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)

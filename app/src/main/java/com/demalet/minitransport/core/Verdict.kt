@@ -23,6 +23,8 @@ fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || stat
 private fun takes(l: Line) = l.mode == Mode.TRAM || l.mode == Mode.METRO
 private fun Sim.cars(l: Line) = state.fleet.filter { it.line == l.id }.sumOf { it.cars }
 private fun Sim.bare() = "Cette ligne n'a pas de train : " + if (tramsFree() > 0) "tires-y une locomotive" else "prends-en un à une autre ligne"
+/** Le moyen propre a la ville, tant qu'il dort en reserve. */
+private fun Sim.rare() = specialFree()?.takeIf { special != null }
 /** Stations que l'on peut rejoindre d'ici, elle comprise. */
 private fun Sim.within(s: Station): Set<Int> {
     val seen = hashSetOf(s.id); val todo = ArrayDeque(listOf(s.id))
@@ -42,15 +44,18 @@ private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     // Une ligne trop longue pour ses trains : on y attend trop.
     fun long(l: Line) = l.stops.size / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.maxByOrNull(::long)!!; val pull = rails.filter(::takes).maxByOrNull(::long); val hook = rails.filter { l -> takes(l) && state.fleet.any { it.line == l.id && room(it) } }.maxByOrNull(::long)
+    // L'anneau tourne : la grande gare l'arrete tout de suite, une rame de plus mettrait un tour a venir.
+    if (live && s.overload > 0f && hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, elle double les places", "")
     if (live && lineFree() != null && tramsFree() > 0 && rails.size == 1) return say(Gift.LIGNE, "Une ligne et sa locomotive attendent : fais-la passer ici", "")
     if (tramsFree() > 0 && (!live || pull != null)) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), if (live) pull!!.id else -1)
     if (wagonsFree() > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
-    if (!live && lineFree() != null) return say(Gift.LIGNE, "", "Une ligne restait à tracer")
     if (hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, elle double les places", "Une grande gare restait en réserve : elle double les places d'une station")
     if (metroFree() != null) return say(Gift.METRO, "Un métro attend d'être tracé : fais-le passer ici", "Un métro restait à tracer")
+    rare()?.takeIf { id -> state.stations.any { it.id != s.id && fits(id, s.id, it.id) } }?.let { return say(special!!, "Un autre moyen de transport attend d'être tracé : fais-le passer ici", "Un autre moyen de transport restait à tracer") }
     val lost = stranded(s)
     if (lost.size * 3 > s.waiting.size) { val k = lost.groupingBy { it }.eachCount().maxBy { it.value }
         return say(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} un ${k.key.label} qu'aucune ligne n'atteint", "${some(k.value, "Un voyageur attendait", "voyageurs attendaient")} un ${k.key.label} qu'aucune ligne n'atteignait") }
+    if (!live && lineFree() != null) return say(Gift.LIGNE, "", "Une ligne restait à tracer")
     if (worst.stops.size >= 7 && worst.stops.size > 3.2f * cars(worst)) return "${worst.stops.size} arrêts pour ${some(cars(worst), "une seule voiture", "voitures")} : raccourcis cette ligne ou renforce-la".let { say(Gift.WAGON, it, it, worst.id) }
     if (here.size == 1) return say(Gift.LIGNE, "Une seule ligne passe ici : une deuxième la soulagerait", "Une seule ligne passait ici : une deuxième l'aurait soulagée", here[0].id)
     val top = s.waiting.groupingBy { it }.eachCount().maxByOrNull { it.value }
@@ -77,6 +82,7 @@ private fun Sim.relieve(): Verdict? {
         if (wagonsFree() > 0 && state.fleet.any { it.line == worst.id && room(it) }) return Verdict(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", worst.id, p) }
     if (hubsFree() > 0) st.filter { !it.hub }.maxByOrNull { s -> s.waiting.size + 2 * state.network.count { s.id in it.stops } }?.let { return Verdict(Gift.POLE, "Une grande gare attend en réserve : cette station est la plus chargée", -1, it.pos) }
     if (metroFree() != null) return Verdict(Gift.METRO, "Un métro attend d'être tracé : relie deux quartiers éloignés")
+    rare()?.let { return Verdict(special!!, "Un autre moyen de transport attend d'être tracé") }
     if (planesFree() > 0 && airFree() > 0) return Verdict(Gift.TERMINAL, "Un aéroport attend en réserve : pose-le loin des autres")
     return null
 }
