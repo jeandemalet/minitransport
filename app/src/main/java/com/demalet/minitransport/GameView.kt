@@ -408,8 +408,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val now = turns[k.id] ?: g
             turns[k.id] = now + ((g - now + PI.toFloat()).mod(2 * PI.toFloat()) - PI.toFloat()) * min(1f, frame * 20f)
         }
+        gripK += ((if (tool == 3) 1f else 0f) - gripK) * min(1f, frame * 10f)
         for (st in s.state.stations) {
-            val on = st.id == over && (drag is Drag.New || drag is Drag.End || drag is Drag.Seg)
+            val on = st.id == over && (drag is Drag.New || drag is Drag.End || drag is Drag.Seg) || depth > .5f && st.id == hover && drag is Drag.Item
             glow[st.id] = (glow[st.id] ?: 0f).let { it + ((if (on) 1f else 0f) - it) * min(1f, frame * 18f) }
         }
         couple = (drag as? Drag.Item)?.takeIf { it.kind == Gift.TRAM && s.tramsFree() > 0 || it.kind == Gift.WAGON }?.takeIf { touchY < height - dock }?.let { train(s, cam.world(touchX, touchY - lift()), it.kind)?.id } ?: -1
@@ -626,6 +627,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun band(c: Canvas, pts: List<V2>, w: Float) { if (mute) return
         val k = if (flat) kept[pts] else null
         if (k == null) { stroke.strokeWidth = w * cam.scale; c.drawPath(trace(pts, false), stroke) } else { k.at = drawn; stroke.strokeWidth = w; world(c) { c.drawPath(k.open, stroke) } } }
+    /** Le meme trait sur la maquette : il suit l'autoroute ou le pont, au lieu de rester au sol dessous. */
+    internal fun loft(c: Canvas, s: Sim, pts: List<V2>, w: Float) {
+        val h = (if (depth > .5f) diorama?.loft(s, pts) else null) ?: return band(c, pts, w); if (mute) return
+        path.rewind(); for (i in pts.indices) { val p = pts[i]; if (i == 0) path.moveTo(cam.sx(p, h[i]), cam.sy(p, h[i])) else path.lineTo(cam.sx(p, h[i]), cam.sy(p, h[i])) }
+        stroke.strokeWidth = w * cam.scale; c.drawPath(path, stroke) }
     // ================================================================ ville
     /** Maquette en volume, sous cette vue ; creee au premier passage en 3D. */
     var models: () -> com.demalet.minitransport.stage.Stage? = { null }
@@ -679,6 +685,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (bare < 1f) { glare2.alpha = (255 * (1f - finder.k) * (1f - bare)).toInt(); c.drawRect(0f, low, width.toFloat(), height.toFloat(), glare2) }
         if (s.state.road) {
             (drag as? Drag.Way)?.let { w -> if (moved) deck(c, held(s, w), 1f, .82f, bad = barred) }
+            // Outil en main, les bouts des autoroutes se reprennent, comme sur le plan.
+            if (gripK > .02f) for (k in s.state.highways) if ((drag as? Drag.Way)?.old != k || !moved) flown(s, k).pts.let { listOf(it.first(), it.last()) }.forEach { q -> fill.color = mix(LINE_COLORS[2], INK, .35f); c.drawCircle(x(q), y(q), 12f * cam.scale * gripK, fill); fill.color = PAPER; c.drawCircle(x(q), y(q), 6.5f * cam.scale * gripK, fill) }
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
             for (b in s.state.shops) if (b.overload > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()); val px = x(b.body); val py = y(b.body)
@@ -1208,7 +1216,6 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     internal fun drawHighways(c: Canvas, s: Sim) {
         ways(s)
-        gripK += ((if (tool == 3) 1f else 0f) - gripK) * min(1f, frame * 10f)
         for (e in lost) deck(c, e.t, e.left(clock), 1f, e.tier)
         for (k in s.state.highways) if ((drag as? Drag.Way)?.old != k || !moved) {
             val t = flown(s, k); val g = wayGrown(k); val a = .82f + .18f * ease(0f, .16f, clock - (setAt[k] ?: -9f))

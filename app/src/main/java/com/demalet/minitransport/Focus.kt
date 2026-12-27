@@ -41,8 +41,8 @@ internal class Focus(private val g: GameView) {
         val z = g.ease(0f, .22f, a) * (1f - g.ease(LAST - .4f, LAST, a)); if (z <= 0f) return
         val here = s.station(from); val pen = g.stroke; pen.strokeCap = android.graphics.Paint.Cap.ROUND
         val layer = c.saveLayerAlpha(0f, 0f, g.width.toFloat(), g.height.toFloat(), (255 * z).toInt())
-        for (q in 0..1) for ((l, id, n) in legs) { pen.color = if (q == 0) g.ground else g.hueOf(id); g.band(c, l, (if (flies(id)) 3.5f else GameView.LINE_W) + min(n, 10) * .7f + if (q == 0) 5f else 0f) }
-        g.fill.color = GameView.PAPER; ways.forEachIndexed { i, t -> for (j in 0..1) { val p = t.at(t.length * ((a * 150f / t.length + i * .19f + j * .5f) % 1f)); c.drawCircle(g.x(p), g.y(p), 2.9f * g.cam.scale, g.fill) } }
+        for (q in 0..1) for ((l, id, n) in legs) { pen.color = if (q == 0) g.ground else g.hueOf(id); g.loft(c, s, l, (if (flies(id)) 3.5f else GameView.LINE_W) + min(n, 10) * .7f + if (q == 0) 5f else 0f) }
+        g.fill.color = GameView.PAPER; ways.forEachIndexed { i, t -> for (j in 0..1) { val p = t.at(t.length * ((a * 150f / t.length + i * .19f + j * .5f) % 1f)); val h = high(s, p, legs.map { it.first }); c.drawCircle(g.cam.sx(p, h), g.cam.sy(p, h), 2.9f * g.cam.scale, g.fill) } }
         for (i in stops) g.drawStation(c, s.station(i))
         g.drawStation(c, here); pen.strokeWidth = 2.4f * g.dp; val r = (36f + 2f * sin(a * 6f)) * g.cam.scale
         pen.color = if (lost.isEmpty()) g.ink else GameView.ALERT; c.drawCircle(g.x(here.pos), g.y(here.pos), r, pen)
@@ -62,6 +62,11 @@ internal class Focus(private val g: GameView) {
             if (pts.size > 1) out += Track(pts) }
         ways = out; edges = sum.values.sortedBy { it.second }; tied = pairs.filter { it.second != null }.map { it.first.pos }.distinct(); loose = pairs.filter { it.second == null }.map { it.first.pos }
     }
+    /** Hauteur d'un point qui court sur ces traits, en volume. */
+    private fun high(s: Sim, p: V2, on: List<List<V2>>): Float {
+        if (g.depth <= .5f) return 0f; val d = g.diorama ?: return 0f; var best = 6f; var h = 0f
+        for (l in on) { val z = d.loft(s, l) ?: continue; for (i in l.indices) { val e = l[i].dist(p); if (e < best) { best = e; h = z[i] } } }
+        return h }
     fun draw(c: Canvas, s: Sim) {
         val a = g.clock - at; if (of !== s || a > LAST || g.demo) return
         if (from >= 0) { paint(c, s, a); return }
@@ -69,9 +74,9 @@ internal class Focus(private val g: GameView) {
         val z = g.ease(0f, .22f, a) * (1f - g.ease(LAST - .4f, LAST, a)); if (z <= 0f) return
         val ink = g.townColor(hue); val pen = g.stroke; pen.strokeCap = android.graphics.Paint.Cap.ROUND
         val layer = c.saveLayerAlpha(0f, 0f, g.width.toFloat(), g.height.toFloat(), (255 * z).toInt())
-        for (q in 0..1) for ((l, n) in edges) { pen.color = if (q == 0) GameView.PAPER else ink; g.band(c, l, 4f + min(n, 8) * 1.3f + if (q == 0) 4.5f else 0f) }
+        for (q in 0..1) for ((l, n) in edges) { pen.color = if (q == 0) GameView.PAPER else ink; g.loft(c, s, l, 4f + min(n, 8) * 1.3f + if (q == 0) 4.5f else 0f) }
         // De petits points courent de la maison vers le batiment : le sens se lit sans mot.
-        g.fill.color = GameView.PAPER; ways.forEachIndexed { i, t -> val p = t.at(t.length * ((a * 150f / t.length + i * .19f) % 1f)); c.drawCircle(g.x(p), g.y(p), 2.6f * g.cam.scale, g.fill) }
+        g.fill.color = GameView.PAPER; ways.forEachIndexed { i, t -> val p = t.at(t.length * ((a * 150f / t.length + i * .19f) % 1f)); val h = high(s, p, edges.map { it.first }); c.drawCircle(g.cam.sx(p, h), g.cam.sy(p, h), 2.6f * g.cam.scale, g.fill) }
         pen.strokeWidth = 2.2f * g.dp
         for (p in tied) { pen.color = ink; c.drawCircle(g.x(p), g.y(p), 21f * g.cam.scale, pen) }
         for (p in loose) { pen.color = GameView.ALERT; c.drawCircle(g.x(p), g.y(p), (21f + 4f * sin(a * 9f)) * g.cam.scale, pen) }

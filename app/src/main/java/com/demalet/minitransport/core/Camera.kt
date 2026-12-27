@@ -35,10 +35,11 @@ class Camera {
     private fun height(p: V2) = if (tilt == 0f) 0f else rise?.invoke(p) ?: 0f
     /** Agrandissement en un point : plus fort pres de l'objectif. */
     private fun near(b: Float, y: Float) = if (tilt == 0f) scale else scale * far / (far - b * sin(tilt) - y * cos(tilt))
-    fun sx(p: V2): Float { val x = p.x - cx; val y = p.y - cy; val a = x * ca + y * sa; return w / 2 + a * (if (tilt == 0f) scale else near(-x * sa + y * ca, height(p))) }
-    fun sy(p: V2): Float {
+    /** up : hauteur au-dessus du sol, pour ce qui court sur un ouvrage. */
+    fun sx(p: V2, up: Float = 0f): Float { val x = p.x - cx; val y = p.y - cy; val a = x * ca + y * sa; return w / 2 + a * (if (tilt == 0f) scale else near(-x * sa + y * ca, height(p) + up)) }
+    fun sy(p: V2, up: Float = 0f): Float {
         val b = -(p.x - cx) * sa + (p.y - cy) * ca; if (tilt == 0f) return h / 2 + oy + b * scale
-        val y = height(p); return h / 2 + oy + (b * cos(tilt) - y * sin(tilt)) * near(b, y)
+        val y = height(p) + up; return h / 2 + oy + (b * cos(tilt) - y * sin(tilt)) * near(b, y)
     }
     /** Point de la carte sous un point de l'ecran. */
     fun world(px: Float, py: Float): V2 {

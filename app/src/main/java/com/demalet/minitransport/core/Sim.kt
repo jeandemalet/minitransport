@@ -265,8 +265,6 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Demandes par seconde d'un batiment : ce que ses maisons peuvent servir par une route directe, fois la pression. */
     private fun orders(s: Shop): Float {
-        // Personne de sa couleur n'habite encore la ville.
-        if (state.houses.none { it.color == s.color }) return 0f
         // Une maison neuve ne pese qu'une fois reliee, ou au bout d'un moment : la relier rapporte, sa naissance ne punit pas.
         val homes = state.houses.count { it.color == s.color && (net.touches(it.cell) || state.time - it.born > SETTLE) }.coerceAtLeast(1)
         // Une seule entree par batiment : au-dela d'un quartier normal, elle sature avant les voitures.
@@ -635,7 +633,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private fun trade(dt: Float): Boolean {
         for (s in state.shops) {
             s.next -= dt
-            if (s.next <= 0) {
+            // Tant que personne de sa couleur n'habite la ville, il ne demande rien et repasse voir.
+            if (s.next <= 0 && state.houses.none { it.color == s.color }) s.next = 2f
+            else if (s.next <= 0) {
                 s.next = (.6f + rng.nextFloat() * .8f) / orders(s)
                 if (!state.free || s.pins < 12) { s.pins++; events += Event.Pin(s.id, s.body.x) }
             }

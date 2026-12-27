@@ -38,8 +38,6 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     fun show(s: Sim) {
         // Par petits paliers : le soir, les pieces ne sont pas repeintes a chaque image.
         val n = Math.round(g.night * 64f) / 64f; names.clear(); loft.clear(); stage.clock = g.clock
-        // Chaque modification du reseau refait ses voies : les anciennes ne restent pas en memoire.
-        if (spans.size > 600) { spans.clear(); airs.clear() }
         sea = g.mix(g.mix(g.waterNow, 0xFF4F9DB4.toInt(), .7f), 0xFF2F5872.toInt(), n)
         cutsNow = if (s.state.road) mouths(s) else bores(s); terraces(s)
         stage.year.let { y -> val e = g.season(s); y[0] = max(e.snow, if (s.state.road) customs.frost * .9f else 0f); y[1] = e.gold; y[2] = e.bloom; y[3] = n }
@@ -169,7 +167,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         stage.begin()
         if (land !== s.land) {
             land = s.land; made++; plantKey = null; here = null; sown = null; val id = made; val city = s.state.city; val clime = Clime.of(city); val sky = Skyline.of(s.state.city); val layout = s.state.layout; val road = s.state.road; val t = s.land
-            stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); grown = -1
+            stage.lift = null; g.cam.rise = null; groves = emptyList(); shownIds.clear(); rising.clear(); relay.clear(); grown = -1
             stage.aside { sown = runCatching { sow(id, t, layout, road, city, clime, sky) }.onFailure { android.util.Log.e("maquette", "decor", it) }.getOrNull() }
         }
         val e = sown ?: return false; if (e.id != made) return false
@@ -186,6 +184,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Batiments qui sortent de terre, et ceux qui y sont deja. */
     private val rising = HashMap<Plant, Float>()
     private val shownIds = HashSet<Int>()
+    /** Debout, mais pas encore dans la piece de leur quartier, qui se batit a cote : ils restent poses a la main d'ici la. */
+    private val relay = ArrayList<Plant>()
     private var grown = -1
     private fun scatter(s: Sim, n: Float) {
         val e = here ?: return; val now = g.clock
@@ -193,7 +193,8 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val top = if (s.state.free) 900 else s.aims.last(); val size = (24 * (.4f + .6f * min(1f, s.state.delivered / top.toFloat()))).toInt()
         // Sous la neige, personne n'ouvre de parasol.
         val cold = g.season(s).snow > .3f
-        val done = rising.filter { now - it.value > .9f }.keys; for (p in done) rising.remove(p)
+        // Toute la vague rejoint les autres d'un seul coup.
+        val done = if (rising.isNotEmpty() && rising.values.all { now - it > .9f }) rising.keys.toList() else emptyList(); done.forEach(rising::remove); relay += done
         val key = listOf(made, g.cam.upright, s.net.version, s.state.stations.size, g.queues.key(), s.state.houses.size, s.state.shops.size, s.state.stations.sumOf { (if (it.air) 100 + it.strip else 0) + if (it.port) 7 * it.id + 1000 else 0 }, s.state.rounds.size, s.state.highways.size, s.state.network.sumOf { System.identityHashCode(it.tracks).toLong() }, size, cold)
         // Pendant qu'on trace, les arbres s'ecartent quelques fois par seconde, pas a chaque carreau.
         if (done.isNotEmpty() || key != plantKey && (g.drag == null || plantKey == null || now - plantAt !in 0f..0.15f)) { plantAt = now
@@ -208,7 +209,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         }
         val leaf = dusky(e.clime.leaf, n); val dark = dusky(e.clime.dark, n); val wall = g.mix(0xFFFFFFFF.toInt(), 0xFF9496A2.toInt(), n)
         val late = n > .5f
-        for ((q, t0) in rising) stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))), leafy = 0f, make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
+        fun rise(q: Plant, ky: Float) = stage.put("city${q.kind}$late", q.p.x, q.p.y, q.y, q.a, 1f, wall, n * 1.5f, .85f, ky = ky, leafy = 0f, make = (if (late) blocksNight else blocks)[q.kind - CITY].make)
+        for ((q, t0) in rising) rise(q, max(.02f, g.spring(((now - t0) / .9f).coerceIn(0f, 1f))))
+        if (relay.isNotEmpty()) { relay.removeAll { q -> groves.firstOrNull { it.kind == 3 && q in it.some }?.let { stage.has(it.name, it.key) } != false }; for (q in relay) rise(q, 1f) }
         for (q0 in groves) {
             val kind = q0.kind; val some = q0.some; val name = q0.name; names += name
             if (q0.late != (kind > 1 && late)) { q0.late = kind > 1 && late; q0.key = Any() }
@@ -326,11 +329,11 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                     ribbon((j0..j1).map { v.way.at(s(it)) }, 1.6f, 4f, Kit.own(0xDCD6C8), off = (w / 2 - .8f) * (side * 2 - 1), ends = false) { v.y(s(j0) + it).let { y -> y + 1f + 3.4f * min(1f, y / 3f) } } } }
         }
     }
-    private var lanes = emptyList<Lane>(); private var lanesOf: Any? = null
+    private var lanes = emptyList<Lane>(); private var lanesOf: Any? = null; private var lanesAt: Any? = null
     /** Routes des bateaux : ceux de passage, dans leur ordre, puis le ferry. */
     private fun lanes(s: Sim): List<Lane> {
         val sea = s.line(SEA)?.tracks.orEmpty(); val boats = g.cruise(s).boats; val key = listOf(System.identityHashCode(boats)) + sea.map { System.identityHashCode(it) }
-        if (key != lanesOf) { lanesOf = key; lanes = boats.map { Lane(it.way, it.half) } + sea.map { Lane(it, 14f) } }
+        if (key != lanesOf) { lanesOf = key; lanesAt = boats.map { it.way.pts } + sea.map { it.pts }; lanes = boats.map { Lane(it.way, it.half) } + sea.map { Lane(it, 14f) } }
         return lanes
     }
     private fun breadth(l: Line) = if (l.id == TUK) LINE * 1.6f + 8f else if (hauls(l.id)) LINE * 2f + 8f else LINE + 10f
@@ -338,8 +341,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     /** Tous les ouvrages ensemble : ceux qui se croisent partagent un palier. */
     private fun decks(s: Sim) {
         val all = s.state.network.filter { laid(it.id) && !lofty(it.id) }; var sum = 7L; for (l in all) for (t in l.tracks) sum = sum * 1000003 + System.identityHashCode(t); for (t in s.line(SEA)?.tracks.orEmpty()) sum = sum * 1000003 + System.identityHashCode(t); val key = made to sum
-        if (key != decksOf) { decksOf = key; decks = Decks(all.flatMap { l -> l.tracks.map { Decks.Part(span(it), breadth(l) / 2) } }, land!!, lanes(s)) }
-        for (l in all) for ((i, t) in l.tracks.withIndex()) { val v = span(t); if (v.raised) fix("wet${l.id}.$i", System.identityHashCode(t) to v.mark, rough = .8f) { viaduct(v, breadth(l)) } }
+        // Chaque modification du reseau refait ses voies : seules restent celles qui servent encore.
+        if (key != decksOf) { val on = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Track, Boolean>()); for (l in s.state.network) on.addAll(l.tracks); spans.keys.retainAll(on); airs.keys.retainAll(on)
+            decksOf = key; decks = Decks(all.flatMap { l -> l.tracks.map { Decks.Part(span(it), breadth(l) / 2) } }, land!!, lanes(s)) }
+        for (l in all) for ((i, t) in l.tracks.withIndex()) { val v = span(t); if (v.raised) fix("wet${l.id}.$i", listOf(t.pts, v.mark, made), rough = .8f) { viaduct(v, breadth(l)) } }
         val joints = decks?.joints.orEmpty()
         if (joints.isNotEmpty()) fix("joints", key.second to joints.size, rough = .8f) { for (j in joints) {
             disc(j.p, j.r, j.y + 1.5f, 4f, Kit.STONE, Kit.own(0xB7AFA2), 26)
@@ -354,7 +359,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             for (i in k.keys.indices) {
                 if (g.held(l, k.keys[i])) continue
                 val pts = g.shown(k, i)
-                val key: Any = if (live && k.from[i] != null) g.clock else listOf(System.identityHashCode(k.src[i]), (swell * 20).toInt(), l.tracks.getOrNull(i)?.let { (if (lofty(l.id)) sky(l, it) else span(it)).mark }, if (lofty(l.id)) lanesOf else null)
+                val key: Any = if (live && k.from[i] != null) g.clock else listOf(k.src[i].pts, made, (swell * 20).toInt(), l.tracks.getOrNull(i)?.let { (if (lofty(l.id)) sky(l, it) else span(it)).mark }, if (lofty(l.id)) lanesAt else null)
                 // Hauteurs a peine differentes : deux voies qui se croisent ne se disputent pas la meme surface.
                 // Sans tram, la voie est eteinte.
                 fix("line${l.id}.$i", key, if (s.bare(l)) g.mix(g.tint(l.id), g.ground, .62f) else g.tint(l.id), .5f, make = way(l, l.tracks.getOrNull(i), pts, LINE * (1f + .55f * swell), 2.6f + (l.id % 7) * .09f))
@@ -424,7 +429,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun station(s: Sim, x: Station, n: Float) {
         val k = g.size(x); if (k <= 0f) return
         // Memes elans qu'en plan : le socle jaillit, la station visee gonfle.
-        val h = g.crowned(x); val w = (1f + .16f * h) * (1f + .16f * (g.glow[x.id] ?: 0f)); val i = x.kind.ordinal; val y = 0f
+        val h = if (g.hover == x.id) max(g.crowned(x), g.glow[x.id] ?: 0f) else g.crowned(x); val w = (1f + .16f * h) * (1f + .16f * (g.glow[x.id] ?: 0f)); val i = x.kind.ordinal; val y = 0f
         if (h > .02f) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * w * (.86f + .28f * h), g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
         stage.put(Kit.plinthKey[i], x.x, x.y, y, 0f, k * w, g.mix(0xFFFAF6EC.toInt(), g.ground, n), make = Kit.plinth(x.kind))
         // Trop de monde : la piece vire au rouge et bat.
@@ -537,6 +542,23 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         return Streets(s.state.roads.map { val (a, b) = Cell.ends(it); Streets.Edge(a, b) } + s.state.highways.map { val (a, b) = Cell.ends(it); Streets.Edge(a, b, fast = true, ends = (if (low(a)) 1 else 0) + (if (low(b)) 2 else 0)) },
             s.net.homes, s.state.shops.associate { it.cell to it.way }, s.net::lead).also { plan = it } }
     private var fastOf = -1
+    /** Ce qu'une autoroute doit au reste de la ville : ses piles et la hauteur de ses deux bouts. Elle n'est refaite que si cela change. */
+    private class Footing(val pts: List<V2>, val tier: Int, val of: Int, val piles: List<Float>, val a: Float, val b: Float) { val key = listOf(piles, a, b) }
+    private val footings = HashMap<Int, Footing>()
+    private fun footing(s: Sim, k: Int, t: Track, tier: Int) = footings[k]?.takeIf { it.pts === t.pts && it.tier == tier && it.of == fastOf } ?: Footing(t.pts, tier, fastOf, piles(s, t, tier), slopes(t.pts.first()), slopes(t.pts.last())).also { footings[k] = it }
+    /** Hauteurs d'un trace au-dessus du sol, point par point, quand il court sur une autoroute, un pont ou une voie aerienne ; rien s'il est au sol. */
+    private val lofts = java.util.IdentityHashMap<List<V2>, FloatArray?>(); private var loftsAt = -9f
+    fun loft(s: Sim, pts: List<V2>): FloatArray? {
+        if (pts.size < 2 || land == null || here == null) return null
+        if (g.clock - loftsAt !in 0f..1f || lofts.size > 300) { lofts.clear(); loftsAt = g.clock }
+        if (lofts.containsKey(pts)) return lofts[pts]
+        val p = pts.first(); val q = pts.last()
+        val out = if (s.state.road) s.state.highways.firstOrNull { k -> val t = g.flown(s, k).pts; val u = t.first(); val v = t.last(); u.dist(p) < 1f && v.dist(q) < 1f || u.dist(q) < 1f && v.dist(p) < 1f }?.let { k ->
+                val l = Track(pts).length; var m = 0f; val tier = s.net.tier(k); FloatArray(pts.size) { i -> if (i > 0) m += pts[i].dist(pts[i - 1]); deckAt(m, l, tier, 1f, p, q) } }
+            else { val mid = pts[pts.size / 2]; s.state.network.firstOrNull { l -> laid(l.id) && l.tracks.any { t -> t.dist(mid) < 2f && t.dist(p) < 2f && t.dist(q) < 2f } }?.let { l ->
+                val t = l.tracks.first { t -> t.dist(mid) < 2f && t.dist(p) < 2f && t.dist(q) < 2f }; val v = if (lofty(l.id)) sky(l, t) else span(t); FloatArray(pts.size) { v.near(pts[it]).first } } }?.takeIf { h -> h.any { it > .5f } }
+        lofts[pts] = out; return out
+    }
     private var plan: Streets? = null; private var planOf = -1; private var planFor = -1; private var planAt = -1
     private var hills: Slopes? = null; private var hillOf = -1; private var hillFor = -1
     /** Bouches des tunnels du moment ; le terrain se creuse avec elles. */
@@ -642,13 +664,14 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         if (gates.isNotEmpty()) fix("portals", listOf(v, gates.size), rough = .8f) { val gate = Mesh().apply(Kit.portal); for (m in gates) (m.m + m.dir * m.d).let { stamp(gate, it.x, 0f, it.y, 1f, (m.dir * -1f).yaw()) } }
         // Une rue tracee au loin ne refait pas les autoroutes a chaque carreau : leurs piles se reposent quand le doigt se leve. Leur courbe, elle, suit toujours.
         if (!(g.drag is GameView.Drag.Road || g.drag is GameView.Drag.Dig)) fastOf = v
+        footings.keys.retainAll(q.highways.toSet())
         for (k in q.highways) {
             if ((g.drag as? GameView.Drag.Way)?.old == k && g.moved) continue
-            val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k)
-            if (z > 0f) fix("way$k", listOf((z * 24).toInt(), t.pts, tier, fastOf), LINE_COLORS[2], .6f, make = highway(s, t, z, tier))
+            val z = g.ease(0f, .45f, g.clock - (g.wayAt[k] ?: -9f)); val t = g.flown(s, k); val tier = s.net.tier(k); val foot = footing(s, k, t, tier)
+            if (z > 0f) fix("way$k", listOf((z * 24).toInt(), t.pts, tier, foot.key), LINE_COLORS[2], .6f, make = highway(t, z, tier, foot.piles))
             // La rue prend peu a peu la couleur de l'autoroute.
             if (z > 0f) for (e in 0..1) { val a = t.pts.first(); val b = t.pts.last(); val o = if (e == 0) a else b; val hung = slopes(o) >= .05f
-                fix("melt$k-$e", listOf((z * 24).toInt(), t.pts, tier, fastOf, (n * 20).toInt()), rough = .8f) {
+                fix("melt$k-$e", listOf((z * 24).toInt(), t.pts, tier, foot.a, foot.b, (n * 20).toInt()), rough = .8f) {
                     val l = t.length; val m0 = if (hung) 9f else GameView.SEAM - .5f; val m1 = (if (hung) 3f else GameView.SEAM) + MELT + 2.4f; val gold = LINE_COLORS[2]; val brim = g.mix(gold, 0xFF000000.toInt(), .2f)
                     fun strip(from: Float, w: Float, drop: Float, c0: Int, c1: Int) = ribbon((0..14).map { i -> lerp(from, m1, i / 14f).let { t.at(if (e == 0) it else l - it) } }, w, 4f, c1, ends = false,
                         hue = { Kit.own(g.mix(c0, c1, smooth((from + it - m0 - if (hung) 5f else 0f) / (m1 - m0 - 3f - if (hung) 5f else 0f)))) }) { deckAt(if (e == 0) from + it else l - from - it, l, tier, z, a, b) - drop }
@@ -656,7 +679,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 // Sur une rue en pente, la chaussee s'arrondit sous le depart.
                 if (hung) fix("knot$k-$e", v, asphalt, .9f, cast = false) { drape(o, 11.6f, Kit.tone(1f)) { 1.93f + slopes(it) } } }
         }
-        for (e in g.lost) { val z = e.left(g.clock); if (z > .02f) fix("lost${e.key}", listOf((z * 40).toInt(), e.t.pts, e.tier, v), LINE_COLORS[2], .6f, make = highway(s, e.t, z, e.tier)) }
+        for (e in g.lost) { val z = e.left(g.clock); if (z > .02f) fix("lost${e.key}", listOf((z * 40).toInt(), e.t.pts, e.tier, v), LINE_COLORS[2], .6f, make = { highway(e.t, z, e.tier, piles(s, e.t, e.tier))(this) }) }
         for (c in q.rounds) Cell.pos(c).let { val z = g.spring((g.clock - (g.roundAt[c] ?: -9f)) / .4f); val h = slopes(it)
             stage.put("rim", it.x, it.y, h, 0f, z, edge, rough = .85f, make = Kit.rim); stage.put("ring", it.x, it.y, h, 0f, z, asphalt, rough = .9f, make = Kit.ring); stage.put("island", it.x, it.y, .4f + h, 0f, z, dusky(0x7FA06B, n), leafy = 1f, make = Kit.island) }
         for (c in q.lights) {
@@ -705,7 +728,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private fun sill(a: V2, b: V2, m: Float, l: Float) = slopes(a).let { if (it > 0f) it * (1f - smooth(m / g.slant(l))) else 0f } + slopes(b).let { if (it > 0f) it * (1f - smooth((l - m) / g.slant(l))) else 0f }
     /** Dessus d'une autoroute a la distance x de son depart. */
     private fun deckAt(x: Float, l: Float, tier: Int, z: Float, a: V2, b: V2) = 2.1f + rise(x, l, tier) * z + sill(a, b, x, l)
-    private fun highway(s: Sim, t: Track, z: Float, tier: Int): Mesh.() -> Unit = {
+    private fun highway(t: Track, z: Float, tier: Int, piles: List<Float>): Mesh.() -> Unit = {
         val l = t.length; val a = t.pts.first(); val b = t.pts.last(); val from = if (slopes(a) < .05f) GameView.SEAM else 3f; val to = l - if (slopes(b) < .05f) GameView.SEAM else 3f
         fun y(x: Float) = deckAt(x, l, tier, z, a, b)
         fun part(u: Float, v: Float) = max(4, ((v - u) / 6f).toInt()).let { n -> (0..n).map { t.at(lerp(u, v, it / n.toFloat())) } }
@@ -715,10 +738,13 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         val r0 = if (slopes(a) < .05f) from + 8f else 17f; val r1 = if (slopes(b) < .05f) to - 8f else l - 17f
         val rail = part(r0, r1); for (o in listOf(-14f, 14f)) ribbon(rail, 1.8f, 4f, Kit.PAPER, off = o, ends = false) { m -> y(r0 + m) + .6f + 2.6f * min(1f, min(m, r1 - r0 - m) / 26f) }
         var x = max(from + 9f, r0); while (x < min(to, r1 + 8f) - 11f) { val x0 = x; ribbon(listOf(t.at(x), t.at(x + 5f), t.at(x + 10f)), 1.6f, .5f, Kit.PAPER, ends = false) { y(x0 + it) + .9f }; x += 22f }
-        // Piles : jamais sur une rue, une maison ou un batiment.
+        for (at in piles) if (y(at) > 11f) t.at(at).let { c -> lathe(c.x, c.y, listOf(5f to -20f, 4f to y(at) - 3f, 9f to y(at) - 1.4f), 12) { Kit.STONE } }
+    }
+    /** Piles : jamais sur une rue, une maison ou un batiment. */
+    private fun piles(s: Sim, t: Track, tier: Int): List<Float> { val l = t.length; val out = ArrayList<Float>()
         fun free(c: V2) = s.net.nodes.none { n -> val o = Cell.pos(n); o.dist(c) < 60f && s.net.around(n).any { m -> !s.net.fast(n, m) && distToSegment(c, o, Cell.pos(m)) < 21f } } && s.state.houses.none { it.pos.dist(c) < 24f } && s.state.shops.none { it.body.dist(c) < 44f || it.pos.dist(c) < 34f } && s.state.highways.none { k -> val (i, j) = Cell.ends(k); val o = g.flown(s, k); o.pts != t.pts && s.net.tier(k) < tier && s.net.fly(i, j).dist(c) < 24f }
-        x = 60f; while (x < l - 44f) { val at = intArrayOf(0, 9, -9, 18, -18, 27, -27).map { x + it }.firstOrNull { it in 40f..l - 40f && free(t.at(it)) }
-            if (at != null && y(at) > 11f) t.at(at).let { c -> lathe(c.x, c.y, listOf(5f to -20f, 4f to y(at) - 3f, 9f to y(at) - 1.4f), 12) { Kit.STONE } }; x += 66f }
+        var x = 60f; while (x < l - 44f) { intArrayOf(0, 9, -9, 18, -18, 27, -27).map { x + it }.firstOrNull { it in 40f..l - 40f && free(t.at(it)) }?.let { out += it }; x += 66f }
+        return out
     }
     private fun shop(s: Sim, b: Shop, z: Float, asphalt: Int, n: Float) {
         val w = b.way.perp()

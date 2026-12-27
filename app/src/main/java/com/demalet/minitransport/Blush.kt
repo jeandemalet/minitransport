@@ -52,10 +52,10 @@ internal class Blush(private val g: GameView) {
     /** Par-dessus la maquette. */
     fun above(c: Canvas, s: Sim) { val w = if (s.state.road) 2 * Streets.WIDE else GameView.LINE_W; if (s.state.road) fade(c); paint(c, low, w + 26f, .24f, true); paint(c, low, w + 7f, .5f, true); paint(c, high, 23f, .5f) }
     private fun paint(c: Canvas, l: List<Spot>, w: Float, most: Float, inner: Boolean = false) {
-        if (k <= 0f || l.isEmpty() || g.mute) return
+        if (k <= 0f || l.isEmpty() || g.mute) return; val s = of ?: return
         // Une seule couche : deux troncons qui se touchent ne se foncent pas l'un l'autre.
         val z = c.saveLayerAlpha(0f, 0f, g.width.toFloat(), g.height.toFloat(), (255 * k * most * (.93f + .07f * sin(g.clock * 3f))).toInt()); val pen = g.stroke; pen.strokeCap = Paint.Cap.ROUND
-        for (e in l) { pen.color = g.mix(AMBER, ALERT, g.ease(.2f, .75f, e.heat)); g.band(c, if (inner) e.inner else e.pts, w * (.72f + .28f * e.heat)) }
+        for (e in l) { pen.color = g.mix(AMBER, ALERT, g.ease(.2f, .75f, e.heat)); g.loft(c, s, if (inner) e.inner else e.pts, w * (.72f + .28f * e.heat)) }
         c.restoreToCount(z)
     }
     /** La premiere fois, une phrase le dit, pres du pire endroit. */

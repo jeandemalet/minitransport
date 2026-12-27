@@ -102,7 +102,7 @@ class Stage(context: Context) : SurfaceView(context) {
     private class Grab(val w: Int, val h: Int, val apart: Boolean, val into: ByteBuffer, val done: () -> Unit)
     private val grabs = ArrayDeque<Grab>(); private val hand = android.os.Handler(android.os.Looper.getMainLooper())
     fun grab(w: Int, h: Int, apart: Boolean, into: ByteBuffer, done: () -> Unit) { into.clear(); grabs += Grab(w, h, apart, into, done) }
-    private fun tray(q: Grab, end: () -> Unit) = Texture.PixelBufferDescriptor(q.into, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0, hand) { end(); q.done() }
+    private fun tray(q: Grab, end: () -> Unit) = Texture.PixelBufferDescriptor(q.into, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0, hand) { if (!gone) { end(); q.done() } }
     private fun print(q: Grab) {
         val t = Texture.Builder().width(q.w).height(q.h).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA8).usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC).build(engine)
         val r = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, t).build(engine); val was = view.viewport; val k = grain
@@ -333,7 +333,9 @@ class Stage(context: Context) : SurfaceView(context) {
             grabs.firstOrNull()?.takeIf { !it.apart }?.let { q -> grabs.removeFirst(); renderer.readPixels(0, 0, q.w, q.h, tray(q) {}) }
             renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
     }
+    private var gone = false
     fun close() {
+        gone = true
         works.shutdownNow(); helper.detach()
         for (p in pools.values + shines.values) p.nodes.forEach(::free)
         fixed.values.forEach { free(it.first); drop(it.first.model!!) }

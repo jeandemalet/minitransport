@@ -253,6 +253,12 @@ open class CoreTest {
         println("OUVRAGES $works entiers, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 2 && refused > 5 && nights > 2)
     }
 
+    /** Un batiment dont personne n'a encore la couleur ne demande rien, et la partie s'enregistre ; la premiere maison le reveille. */
+    @Test fun lonelyShopWaits() { val s = Sim("paris", 3, road = true); while (s.state.shops.isEmpty()) s.step(dt); s.state.nextHouse = 1e9f
+        s.state.houses.clear(); s.state.cars.clear(); val b = s.state.shops[0]; b.pins = 0; b.next = 0f; repeat(3000) { s.step(dt) }
+        assertEquals(0, b.pins); assertTrue(b.next.isFinite()); kotlinx.serialization.json.Json.encodeToString(GameState.serializer(), s.state)
+        s.state.houses += House(9000, b.color, b.cell + 6, s.state.time); repeat(6000) { if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts[0]); s.step(dt) }; assertTrue(b.pins > 0) }
+
     /** Un defi passe a les memes paliers en jeu, a la fin et au calendrier. */
     @Test fun dailyGoalsAgree() { val d0 = java.time.LocalDate.of(2026, 12, 1)
         for (i in 0L until 60L) { val d = Daily(d0.plusDays(i)); val s = d.start(); assertEquals("${d.id}", d.aims, s.aims); s.aims.forEachIndexed { k, g -> assertEquals(k + 1, d.stars(g)); assertEquals(k, d.stars(g - 1)) } } }
