@@ -1535,7 +1535,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Une ligne qui s'ouvre recoit ses rames. */
     private fun man(l: Line) { val id = l.id; val a = l.stops[0]; val b = l.stops[1]
         // Sa rame, pretee a une autre ligne, revient.
-        if (l.mode == Mode.METRO) state.fleet.firstOrNull { it.home == id }?.let { shift(it, id, station(a).pos) } ?: launch(l, a, 1, id)
+        if (l.mode == Mode.METRO) state.fleet.firstOrNull { it.home == id }?.let { shift(it, id, station(a).pos) } ?: launch(l, a, 1, id).also { if (crewOf?.first == id) { refit(l, ownOf, crewOf!!.second); crewOf = null } }
         // Une motrice a chaque bout : rame indeformable de trois voitures.
         else if (units(id) > 0) staff(l)
         // Deux cabines de chaque cote, la seconde part a mi-parcours.
@@ -1558,11 +1558,13 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         lacks(before, holes)?.let { state.network -= l; state.bends.clear(); state.bends.putAll(was); rebuild(); refuse(it); return false }
         if (l.mode == Mode.TRAM && f.crew.isNotEmpty()) crewOf = l.id to f.crew
         man(l); crewOf = null
-        if (l.mode == Mode.METRO) {
-            f.own?.let { (n, w) -> state.fleet.firstOrNull { it.line == l.id && it.home == l.id }?.let { t -> if (n > t.locos) t.locos += min(n - t.locos, tramsFree()); if (w > t.wagons) t.wagons += min(w - t.wagons, wagonsFree()) } }
-            f.crew.forEachIndexed { i, (n, w) -> if (tramsFree() >= n) launch(l, l.stops[(i + 1) * (l.stops.size - 1) / f.crew.size], 0).let { t -> t.locos = n; t.wagons = min(w, wagonsFree()) } }
-        }
+        if (l.mode == Mode.METRO) refit(l, f.own, f.crew)
         follow(); events += Event.Linked(l.id, l.stops.size, l.loop); return true
+    }
+    /** Un metro refait retrouve ce qu'on avait ajoute a sa rame, et ses renforts. */
+    private fun refit(l: Line, own: Pair<Int, Int>?, crew: List<Pair<Int, Int>>) {
+            own?.let { (n, w) -> state.fleet.firstOrNull { it.line == l.id && it.home == l.id }?.let { t -> if (n > t.locos) t.locos += min(n - t.locos, tramsFree()); if (w > t.wagons) t.wagons += min(w - t.wagons, wagonsFree()) } }
+            crew.forEachIndexed { i, (n, w) -> if (tramsFree() >= n) launch(l, l.stops[(i + 1) * (l.stops.size - 1) / crew.size], 0).let { t -> t.locos = n; t.wagons = min(w, wagonsFree()) } }
     }
 
     /** Vehicules que la ville a donnes a cette ligne : chaque cadeau en ajoute. */
@@ -1608,8 +1610,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
 
     /** Rames, motrices et wagons, de la ligne que le doigt vient de defaire : elle les retrouve s'il la retrace avant de se lever. */
-    private var crewOf: Pair<Int, List<Pair<Int, Int>>>? = null
-    fun undo(l: Line) { val c = l.id to state.fleet.filter { it.line == l.id && it.base <= 0 }.map { it.locos to it.wagons }; if (close(l) && l.mode == Mode.TRAM && c.second.isNotEmpty()) crewOf = c }
+    private var crewOf: Pair<Int, List<Pair<Int, Int>>>? = null; private var ownOf: Pair<Int, Int>? = null
+    fun undo(l: Line) { val c = l.id to state.fleet.filter { it.line == l.id && it.base <= 0 }.map { it.locos to it.wagons }; val own = state.fleet.firstOrNull { it.line == l.id && it.home == l.id }?.let { it.locos to it.wagons }
+        if (close(l) && (l.mode == Mode.TRAM && c.second.isNotEmpty() || l.mode == Mode.METRO)) { crewOf = c; ownOf = own } }
     /** Le doigt s'est leve. */
     fun lifted() { crewOf = null }
 

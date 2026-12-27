@@ -466,6 +466,22 @@ class GestureTest {
         }
     }
 
+    /** Un cable ne se decroche pas d'un geste a cote, et une ligne rangee par erreur se reprend. */
+    @Test fun regrets() = scene { act ->
+        ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.taxis = 1 }) }
+        Thread.sleep(4000)
+        var spot = 0f to 0f
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            val l = s.open(900, 901, BULLET + 1)!!; val c = l.tracks[0].at(l.tracks[0].length / 2); val m = at(c); fun off(d: Float) = at(c - V2(0f, d * dp / v.cam.scale))
+            stroke(v, TOOL_TYPE_FINGER, listOf(m, off(20f))); assertEquals("a cote, le cable tient", 1, s.state.network.size)
+            stroke(v, TOOL_TYPE_FINGER, listOf(m, off(70f))); assertEquals("tire franchement, il part", 0, s.state.network.size)
+        }
+        Thread.sleep(700)
+        ui(act) { a -> val v = a.game; spot = v.backSpot() ?: error("pas de fleche"); stroke(v, TOOL_TYPE_FINGER, listOf(spot)); assertEquals("repris", BULLET + 1, v.sim!!.state.network.single().id) }
+    }
+
     /** La ligne en main ne prend pas la station qu'elle frole ; elle la prend si le doigt s'y arrete ou y lache. */
     @Test fun brushed() = scene { act ->
         var side = V2(0f, 0f); val f = P(0, TOOL_TYPE_FINGER, 0f, 0f)

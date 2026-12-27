@@ -1199,7 +1199,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Autoroute encore au bout du doigt. */
     internal fun held(s: Sim, d: Drag.Way): Track {
         val to = wayEnd(s, finger)?.takeIf { it != d.from }?.let { s.door(it) ?: it }; val a = s.door(d.from) ?: d.from; val key = listOf(a, to, s.net.version, if (to == null) (finger.x / 3).toInt() * 4096 + (finger.y / 3).toInt() else 0)
-        if (key != heldKey) { heldKey = key; heldTo = s.net.fly(a, to?.let(Cell::pos) ?: finger, to, d.old); barred = to != null && s.net.walled(a, to, heldTo!!) }
+        if (key != heldKey) { heldKey = key; heldTo = s.net.fly(a, to?.let(Cell::pos) ?: finger, to, d.old); barred = to != null && (Cell.pos(a).dist(Cell.pos(to)) < Sim.HIGHWAY_MIN || s.net.walled(a, to, heldTo!!)) }
         return settle(heldTo!!) }
     private var heldKey: Any? = null; private var heldTo: Track? = null
     /** Aucun passage jusqu'au bout vise : le trace le montre en rouge. */
@@ -1887,7 +1887,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Ligne qu'on vient de supprimer : cinq secondes pour la reprendre, au meme endroit que la croix. */
     private var back = -1; private var backAt = -9f; private var backOf: Sim? = null
-    private fun drop(s: Sim, l: Line) { if (s.close(l, true)) { back = if (l.stops.size > 2) l.id else -1; backAt = clock; backOf = s } }
+    private fun drop(s: Sim, l: Line, short: Boolean = false) = s.close(l, true).also { if (it) { back = if (short || l.stops.size > 2) l.id else -1; backAt = clock; backOf = s } }
     internal fun backSpot() = if (back < 0 || clock - backAt > 5f || sim !== backOf || sim?.line(back) != null) null else items.firstOrNull { it.kind == null && it.line == back }?.let { it.x to it.y - 47 * dp }
     /** Coup de gomme : la ville d'avant, reprise pendant cinq secondes au-dessus du bouton des rues. */
     private var wiped: Sim.Wipe? = null; private var wipedAt = -9f; private var swipe: Sim.Wipe? = null
@@ -2475,7 +2475,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
         /** Route en cours : carreaux deja parcourus par ce trait. */
-        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Ce qu'il reste du tour d'un batiment ; refus deja dit. */ val round = ArrayList<Int>(); var told = false; /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
+        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Ce qu'il reste du tour d'un batiment ; refus deja dit. */ val round = ArrayList<Int>(); var told = false; var balked = false; /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
         data object Dig : Drag
         data object Tool : Drag
         /** Toucher simple : aucune ligne libre a tracer. */
@@ -2563,7 +2563,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
         // Appui long sur un rond-point ou un feu : il se reprend, et se pose ailleurs.
         if (g is Drag.Road && !moved && clock - pressAt > .45f) sim?.let { s ->
-            fun take(l: MutableList<Int>, k: Gift): Boolean { val n = l.minByOrNull { Cell.pos(it).dist(g.p) }?.takeIf { Cell.pos(it).dist(g.p) < 18f } ?: return false; if (s.state.hard) { s.refuse(Sim.LASTING); drag = Drag.Hud; return true }
+            fun take(l: MutableList<Int>, k: Gift): Boolean { val n = l.minByOrNull { Cell.pos(it).dist(g.p) }?.takeIf { Cell.pos(it).dist(g.p) < max(18f, reach() * .6f) } ?: return false; if (s.state.hard) { s.refuse(Sim.LASTING); drag = Drag.Hud; return true }
                 l.remove(n); drag = Drag.Item(k, true, n); heldX = x(Cell.pos(n)); heldY = y(Cell.pos(n)); heldK = 1f; heldA = 0f; buzz(HapticFeedbackConstants.LONG_PRESS); return true }
             if (take(s.state.rounds, Gift.ROND) || take(s.state.lights, Gift.FEU)) return
         }
@@ -2712,7 +2712,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (tool == 1) { wiped = null; drag = Drag.Road(mutableListOf(rootAt(s, p)?.let { c -> if (s.state.shops.any { it.cell == c }) s.door(c) ?: c else c } ?: Cell.of(near(s, p, reach())?.pos ?: p)), p); s.events += Event.Grab(p.x); return }
         if (tool == 3) {
             // Un bout d'autoroute deja posee se reprend ; ailleurs, une neuve part d'ici.
-            val old = s.state.highways.firstOrNull { k -> Cell.ends(k).toList().any { Cell.pos(it).dist(p) < 30f } }
+            fun gap(k: Int) = Cell.ends(k).let { (a, b) -> min(Cell.pos(a).dist(p), Cell.pos(b).dist(p)) }
+            val old = s.state.highways.minByOrNull(::gap)?.takeIf { gap(it) < max(30f, reach() * .8f) }
             if (old != null && !hard) { val (a, b) = Cell.ends(old); drag = Drag.Way(if (Cell.pos(a).dist(p) < Cell.pos(b).dist(p)) b else a, old) }
             else if (s.highwaysFree() <= 0) { s.refuse("Plus d'autoroute en réserve", Gift.AUTOROUTE); drag = Drag.Hud; return }
             else drag = wayEnd(s, p)?.let { Drag.Way(it) } ?: Drag.Pan
@@ -2822,7 +2823,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Drag.Gear -> if (moved) take(s, s.station(g.id), g.kind)
             // Une station hors de portee se traverse : le refus n'arrive qu'en lachant dessus.
             is Drag.New -> if (entered && s.nextLine(picked)?.let { s.fits(it, g.from, id) } != false) s.open(g.from, id, picked)?.let { picked = -1; lent = false; drag = if (soars(it.id)) Drag.Rope(it.id, g.from, id, true) else Drag.End(it.id, true) }
-            is Drag.Rope -> if (moved && (!g.set || s.station(g.free).pos.dist(p) > max(56f, reach() * 1.5f))) s.line(g.line)?.let { l -> s.close(l); hit(g.free, clock, -.2f); buzz(HapticFeedbackConstants.CLOCK_TICK); again(g.line, g.from) }
+            is Drag.Rope -> if (moved && (g.set && s.station(g.free).pos.dist(p) > max(56f, reach() * 1.5f) || !g.set && s.line(g.line)?.tracks?.firstOrNull()?.let { it.dist(p) * cam.scale > 34 * dp } == true)) s.line(g.line)?.let { l -> if (g.set) s.close(l) else drop(s, l, true); hit(g.free, clock, -.2f); buzz(HapticFeedbackConstants.CLOCK_TICK); again(g.line, g.from) }
             is Drag.End -> s.line(g.line)?.let { l ->
                 val list = if (g.end) l.stops else l.stops.reversed()
                 // Une boucle finit la ou elle commence.
@@ -2857,8 +2858,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 } else if (s.insert(l, i, id)) drag = Drag.Seg(l.id, id, g.b)
             }
             Drag.Erase -> {
-                val l = if (entered) s.state.network.lastOrNull { id in it.stops && laid(it.id) } else null
-                if (l != null) { hit(id, clock, -.2f); s.remove(l, id) }
+                val l = if (entered) s.state.network.filter { id in it.stops && laid(it.id) }.let { on -> on.firstOrNull { it.id == picked } ?: on.minByOrNull { l -> l.tracks.minOf { it.dist(p) } } } else null
+                if (l != null) { hit(id, clock, -.2f); if (l.stops.size <= 2) drop(s, l, true) else s.remove(l, id) }
                 else (gearAt(s, p) ?: st?.takeIf { entered }?.let { x -> s.gear(x)?.let { x to it } })?.let { (x, k) -> if (s.strip(x, k)) { undress(x); flies += Fly(k, px, py, ink, clock); buzz(HapticFeedbackConstants.CONFIRM) } }
             }
             is Drag.Item -> hover = if (g.kind == Gift.POLE || g.kind == Gift.TERMINAL || g.kind == Gift.AVION || g.kind == Gift.FERRY) near(s, cam.world(px, py - lift()), reach() * 1.4f)?.id ?: id else -1
@@ -2924,7 +2925,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Toucher une ligne sans tram lui en envoie un.
             is Drag.Wagon -> s.state.fleet.firstOrNull { it.id == g.id }?.let { cheer(it) }
             // Lache loin d'une station, le troncon garde la forme que le doigt lui a donnee.
-            is Drag.Seg -> if (moved) { if (py < height - dock) s.line(g.line)?.let { l -> segment(l, g).let { i -> if (i >= 0 && s.reshape(l, i, p)) put(p) } } }
+            is Drag.Seg -> if (moved) { if (over >= 0) { if (over != g.a && over != g.b && s.line(g.line)?.stops?.contains(over) == true) s.refuse("Déjà sur cette ligne", Gift.LIGNE) } else if (py < height - dock) s.line(g.line)?.let { l -> segment(l, g).let { i -> if (i >= 0 && s.reshape(l, i, p)) put(p) } } }
                 else s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) s.refuse("Aucune locomotive en réserve", Gift.TRAM) else if (s.addTram(l.id, closest(l)) != null) put(p) }
             is Drag.Tap -> if (!moved && trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK)
             is Drag.New -> if (!moved) { if (trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK) } else s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) s.refuse(if (n == BULLET) "Gares trop proches" else if (drifts(n)) "Stations trop proches" else "Stations trop éloignées", when (n) { BULLET -> Gift.SHINKANSEN; BLIMP -> Gift.DIRIGEABLE; BALLOON -> Gift.MONTGOLFIERE; KITE -> Gift.CERFVOLANT; else -> Gift.CABLE }) }
@@ -2941,7 +2942,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (py > height - dock) {
                     // Pose dans la barre, un service special rentre en reserve avec sa ligne ; une locomotive, seule. Une rame de metro pretee retourne sur la sienne.
                     poses[t.id] = cam.world(heldX, heldY)
-                    if (t.line == SEA) s.recallBoat(t) else if (t.line < AIR && t.line != t.home) { if (s.stow(t)) land(t.id) } else if (s.line(t.line)?.let(s::close) == false) land(t.id)
+                    if (t.line == SEA) s.recallBoat(t) else if (t.line < AIR && t.line != t.home) { if (s.stow(t)) land(t.id) } else if (s.line(t.line)?.let { drop(s, it, true) } == false) land(t.id)
                     s.events += Event.Back; buzz(HapticFeedbackConstants.CONFIRM)
                 } else if (goal != null) {
                     val (l, q) = goal
@@ -3005,7 +3006,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             if (b == goal && snap == null && Cell.pos(b).dist(p) > 17f || s.shut(b)) return
             if (b == g.home) { drag = Drag.Hud; return }
             val had = s.net.has(a, b)
-            if (!s.addRoad(a, b)) { drag = Drag.Hud; return }
+            // Refuse : on le dit une fois, et le trait reprend des que le doigt revient ou l'on peut.
+            val n = s.events.size
+            if (!s.addRoad(a, b)) { if (g.balked) while (s.events.size > n) s.events.removeAt(s.events.size - 1); g.balked = true; g.round.clear(); return }
             g.way += b; g.own += !had && s.net.has(a, b)
             tick()
             // Arrivee a une maison ou a un batiment : la route est finie.
@@ -3013,7 +3016,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 hit(s.state.houses.firstOrNull { it.cell == b }?.id ?: s.state.shops.firstOrNull { it.cell == b }?.id ?: -1, clock, .3f)
                 s.events += Event.Placed(p.x); buzz(HapticFeedbackConstants.CONFIRM)
                 // Seulement frolee : la rue longe le quartier et peut continuer.
-                if (s.state.houses.any { it.cell == b } && b != g.home && Cell.pos(b).dist(p) >= 14f) { g.home = b; g.rest = true } else drag = Drag.Hud
+                if ((s.state.houses.any { it.cell == b } || s.state.shops.any { it.cell == b && (abs(it.body.x - p.x) >= 36f || abs(it.body.y - p.y) >= 36f) }) && b != g.home && Cell.pos(b).dist(p) >= 14f) { g.home = b; g.rest = true } else drag = Drag.Hud
                 return
             }
         }

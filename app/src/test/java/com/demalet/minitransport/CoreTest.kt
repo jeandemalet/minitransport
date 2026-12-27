@@ -208,6 +208,9 @@ open class CoreTest {
         val free = s.tramsFree(); s.undo(l); assertEquals(free + 2, s.tramsFree());
         val m = s.open(a.id, b.id, l.id)!!; val u = st.fleet.filter { it.line == m.id }; assertEquals(1, u.size); assertEquals(2, u[0].locos); assertEquals(2, u[0].wagons); assertEquals(free, s.tramsFree())
         s.undo(m); s.lifted(); val n = s.open(a.id, b.id, l.id)!!; assertEquals("le doigt leve, une rame neuve", 0, st.fleet.first { it.line == n.id }.wagons)
+        // Un metro aussi : sa rame garde les voitures qu'on y a mises.
+        s.close(n); st.metros = 1; val k = s.open(a.id, b.id, TRAMS)!!; val r = st.fleet.first { it.line == k.id }; assertTrue(s.addWagon(r)); val w = r.wagons; val libres = s.wagonsFree()
+        s.undo(k); val q = s.open(a.id, b.id, TRAMS)!!; assertEquals("metro retrace", w, st.fleet.single { it.line == q.id }.wagons); assertEquals(libres, s.wagonsFree())
     }
 
     /** Une rame garde sa voie quand la ligne change de forme sous elle. */
