@@ -4,16 +4,16 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** La regle d'un defi : une seule par partie. gift : ce qu'elle met en avant ; bonus : ce qu'elle offre chaque soir ; reach : paliers des etoiles, plus hauts quand la foule est plus dense. */
-enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null, val reach: Float = 1f) {
+enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null, val reach: Float = 1f, /** Paliers des defis d'avant le 28 decembre 2026 : une etoile gagnee le reste. */ val was: Float = reach) {
     EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.3f),
     QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE, reach = 2.9f),
     GARES(Game.RAIL, "Grandes gares", "Une grande gare chaque soir, et la foule qui va avec", Gift.POLE, Gift.POLE),
     MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL, reach = 1.2f),
     AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON, reach = 1.6f),
-    VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE, reach = .85f),
-    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE, reach = 1.15f),
+    VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE, reach = .85f, was = .72f),
+    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE, reach = 1.15f, was = .9f),
     MANEGE(Game.ROAD, "Manège", "Un rond-point chaque soir", Gift.ROND, Gift.ROND, reach = 1.2f),
-    PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.ROUTE, reach = 1f),
+    PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.ROUTE, reach = 1f, was = .9f),
 }
 
 /** Defi d'un jour : la date donne le jeu, la ville, la carte et la regle, les memes pour tout le monde. */
@@ -28,6 +28,7 @@ class Daily(val date: LocalDate) {
     // Sept est premier avec vingt-deux : toutes les villes passent avant qu'une revienne. Les defis d'avant la 10.0 gardent leur ville.
     val city = if (old) CITIES.filter { it.id !in FRESH }.let { it[(n * 7).mod(it.size)].id } else CITIES[(turn * 7).mod(CITIES.size)].id
     val twist = Twist.entries.filter { it.game == game }.let { it[turn.mod(it.size)] }
+    fun stars(total: Int) = goals(game, city, twist, if (old) twist.was else twist.reach).count { total >= it }
     private val seed = (n * 982_451_653L + 57_885_161L).mod(1_000_000_007L)
     fun start() = Sim.of(game, city, seed, daily = id, twist = twist)
 

@@ -700,7 +700,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Qui a deja une etoile ici n'attend pas la quatrieme station. */
     fun quicken() { if (!state.road && !state.free && state.daily == 0 && state.time < 1f) { state.brisk = true; state.nextStation = 8f } }
     /** Ce qui dort deja en reserve ne s'offre pas, tant qu'il reste de quoi choisir. */
-    private fun awake(pool: List<Gift>) = pool.filter { spare(it) < when (it) { Gift.PONT, Gift.WAGON, Gift.TRAM -> 3; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2; Gift.POLE -> 1; Gift.ROUTE -> 40; else -> 99 } }.let { if (it.size >= 3) it else pool }.toMutableList()
+    private fun awake(pool: List<Gift>): MutableList<Gift> {
+        // Part de reserve deja dormante : au-dela de 1, l'offre attend ; il en reste toujours trois, les moins fournies d'abord.
+        fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.WAGON, Gift.TRAM -> 3f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> 99f }
+        val n = max(3, pool.count { sleep(it) < 1f }); return pool.sortedBy(::sleep).take(n).sortedBy(pool::indexOf).toMutableList()
+    }
     /** Second cadeau : jamais deux soirs de suite la meme paire, s'il y a autre chose a offrir. */
     private fun other(first: Gift, pool: List<Gift>): Gift { val rest = pool - first; return rest.filter { setOf(first, it) != state.eve.toSet() }.ifEmpty { rest }.random(rng) }
     /** Rues livrees avec un ouvrage : une autoroute vient seule, un petit ouvrage vient avec de quoi s'en servir. */
@@ -722,7 +726,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (state.day >= 2) pool += Gift.AUTOROUTE
         pool = awake(pool)
         // Le deuxieme soir ouvre les autoroutes ; ensuite, un ouvrage epuise revient d'abord.
-        val first = if (state.day % 4 == 2) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
+        val first = if (state.day % 4 == 2 && Gift.AUTOROUTE in pool) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
         state.gifts = listOf(first, other(first, pool)); state.eve = state.gifts
     }
 
@@ -758,7 +762,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // Jamais bloque par l'eau : un pont est propose des que la reserve est vide.
         val second = if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else other(first, pool)
         // La ligne promise ce soir ne cede sa place a rien ; c'est l'autre offre qui change.
-        val again = setOf(first, second) == state.eve.toSet()
+        // Reserve vide au bord de l'eau : le pont ou le tunnel revient, meme deux soirs de suite.
+        val again = setOf(first, second) == state.eve.toSet() && !(second == Gift.PONT && bridgesFree() <= 0 || second == Gift.TUNNEL && tunnelsFree() <= 0)
         state.gifts = if (!again) listOf(first, second) else if (first == Gift.LIGNE) listOf(first, other(first, pool)) else listOf((pool - second).randomOrNull(rng) ?: first, second); state.eve = state.gifts
     }
 

@@ -728,7 +728,7 @@ class MainActivity : ComponentActivity() {
                 Icon(sign(d.twist.gift), 36.dp, hue(2)); Text(d.twist.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text(d.twist.boon, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).heightIn(min = 46.dp), fontSize = 17.sp, lineHeight = 22.sp, color = Dark)
             Row(Modifier.padding(start = 22.dp, top = 6.dp).height(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Medals(if (best < 0) 0 else stars(d.game, d.city, best, d.twist), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
+                Medals(if (best < 0) 0 else d.stars(best), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
         }
         Stage {
             if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Facts() }; Box(Modifier.weight(.8f).padding(end = 24.dp), Alignment.Center) { Weeks(today, day, 33.dp) { day = it; chosen = it } } }
@@ -800,7 +800,7 @@ class MainActivity : ComponentActivity() {
     /** Un jour, une station : la forme dit les etoiles gagnees, rond pour aucune, triangle, carre, puis etoile. */
     @Composable private fun Weeks(today: java.time.LocalDate, day: java.time.LocalDate, cell: Dp, pick: (java.time.LocalDate) -> Unit) {
         val days = remember { Daily.weeks(today) }
-        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else stars(q.game, q.city, it, q.twist) } } }
+        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else q.stars(it) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
         Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {

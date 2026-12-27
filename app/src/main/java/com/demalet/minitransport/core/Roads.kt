@@ -317,9 +317,9 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Demi-tour a la sortie d'un rond-point : elle reste dans l'anneau, comme si elle venait de la branche dont la courbe passe la ou elle est. */
     private fun spin(c: Car, a: Int, back: List<Int>): Boolean {
         if (c.i == 0 || a !in rounds || c.s > 40f) return false
-        val p = place(c).first; val old = Triple(c.way, c.i, c.s); var top = 24f; var best: Triple<List<Int>, Int, Float>? = null
+        val (p, e) = place(c); val old = Triple(c.way, c.i, c.s); var top = 24f; var best: Triple<List<Int>, Int, Float>? = null
         for (w in around(a)) if (!fast(w, a)) { c.way = listOf(w) + back
-            for (i in 0..1) { c.i = i; val m = span(c.way[i], c.way[i + 1]); var s = 0f; while (s < m) { c.s = s; val d = place(c).first.dist(p); if (d < top) { top = d; best = Triple(c.way, i, s) }; s += 2f } } }
+            for (i in 0..1) { c.i = i; val m = span(c.way[i], c.way[i + 1]); var s = 0f; while (s < m) { c.s = s; val (q, h) = place(c); val d = q.dist(p); if (d < top && h.x * e.x + h.y * e.y > .2f) { top = d; best = Triple(c.way, i, s) }; s += 2f } } }
         (best ?: old).let { (w, i, s) -> c.way = w; c.i = i; c.s = s }; return best != null
     }
 
