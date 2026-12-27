@@ -24,6 +24,9 @@ internal class Atelier(private val g: GameView) {
     /** Palette deployee, de 0 a 1, et place que lui laisse la piece tenue. */
     private var k = 0f; private var lit = 0f; private var tapAt = -9f; private var growAt = -9f; private var armAt = -9f
     private val gone = ArrayList<Gone>()
+    /** La ville d'avant le dernier coup de gomme : elle se reprend pendant cinq secondes. */
+    private var was: Sim? = null; private var wasAt = -9f
+    private val undoY get() = cy + step * 1.5f + 62 * dp
     /** Place ou la piece s'est aimantee, et combien. */
     private var at: V2? = null; private var stuck = 0f
     /** Dernier essai de pose : son refus porte le marteau. */
@@ -46,7 +49,7 @@ internal class Atelier(private val g: GameView) {
 
     fun ready(s: Sim) {
         if (of === s) return
-        of = s; open = false; armed = null; k = 0f; lit = 0f; gone.clear()
+        of = s; open = false; armed = null; k = 0f; lit = 0f; gone.clear(); was = null
         bricks = if (s.state.game == Game.RAIL) Place.entries.sortedBy { it.rare }.map { Brick(it) }
             else Sim.TOWN.indices.map { Brick(color = it, tall = true) } + Sim.TOWN.indices.map { Brick(color = it) }
     }
@@ -57,12 +60,16 @@ internal class Atelier(private val g: GameView) {
     fun down(s: Sim, px: Float, py: Float): Boolean {
         if (!live(s)) return false; ready(s)
         fun tap(n: Int) { s.events += Event.Tap(n); g.buzz(HapticFeedbackConstants.CLOCK_TICK); g.drag = GameView.Drag.Hud }
-        if (hypot(px - cx, py - cy) < 22 * dp) { open = !open; armed = null; tapAt = g.clock; if (open) s.state.vast = true; tap(if (open) 4 else 1); return true }
+        was?.let { v -> was = null; if (g.clock - wasAt < 5f && open && hypot(px - rubX, py - undoY) < 24 * dp) {
+            g.restore(v); of = v; tapAt = g.clock; g.drag = GameView.Drag.Hud; v.events += Event.Linked(0, 2); g.buzz(HapticFeedbackConstants.CONFIRM); return true } }
+        if (hypot(px - cx, py - cy) < 22 * dp) { open = !open; armed = null; tapAt = g.clock; tap(if (open) 4 else 1); return true }
         if (plate(px, py)) {
-            if (hypot(px - cx, py - cy - step) < 22 * dp) { s.state.craft = !s.state.craft; growAt = g.clock; tap(if (s.state.craft) 1 else 3); return true }
+            if (hypot(px - cx, py - cy - step) < 22 * dp) { s.state.craft = !s.state.craft; if (!s.state.craft && s.state.nextStation > 1e6f) s.state.nextStation = 15f; growAt = g.clock; tap(if (s.state.craft) 1 else 3); return true }
             val b = bricks.indices.minByOrNull { i -> spot(i).let { (x, y) -> hypot(px - x, py - y) } }?.takeIf { i -> spot(i).let { (x, y) -> abs(px - x) <= step / 2 && abs(py - y) <= step / 2 } }?.let(bricks::get)
                 ?: rubber.takeIf { abs(px - rubX) < step * .6f }
             if (b == null) { g.drag = GameView.Drag.Hud; return true }
+            // Une piece en main : toute la carte s'ouvre.
+            if (!b.erase) s.state.vast = true
             g.drag = GameView.Drag.Brick(b, true); g.heldX = px; g.heldY = py; g.heldK = 1f; g.heldA = 0f
             s.events += Event.Grab(WORLD_W / 2); g.buzz(HapticFeedbackConstants.CLOCK_TICK); return true
         }
@@ -82,13 +89,19 @@ internal class Atelier(private val g: GameView) {
         if (py > g.height - g.dock) { s.events += Event.Back; return }
         triedAt = g.clock
         val p = aimed(px, py)
+        // La premiere piece posee arrete la pousse : la ville le dit.
+        val grew = !s.state.craft; try { place(s, b, p, px, py) } finally { if (grew && s.state.craft) growAt = g.clock }
+    }
+    private fun place(s: Sim, b: Brick, p: V2, px: Float, py: Float) {
         if (b.erase) {
+            val old = if (victim(s, p) ?: victim(s, g.cam.world(px, py)) != null) s.twin() else null; val n = gone.size
             when (val x = victim(s, p) ?: victim(s, g.cam.world(px, py))) {
                 is Station -> if (s.mason.raze(x)) wipe(Brick(x.kind), x.pos, 0f)
                 is House -> { val a = g.face(x); if (s.mason.raze(x)) wipe(Brick(color = x.color), x.pos, a) }
                 is Shop -> if (s.mason.raze(x)) wipe(Brick(color = x.color, tall = true), x.body, 0f)
                 else -> s.events += Event.Back
             }
+            if (gone.size > n) { was = old; wasAt = g.clock }
             return
         }
         val at = if (b.place != null) s.mason.found(b.place, p)?.pos else if (b.tall) s.mason.shop(b.color, p)?.body else s.mason.house(b.color, p)?.pos
@@ -150,6 +163,9 @@ internal class Atelier(private val g: GameView) {
             if (!on) { val q = 9 * dp * w; g.stroke.color = g.ink; g.stroke.strokeWidth = 5.5f * dp; c.drawLine(cx - q, y - q, cx + q, y + q, g.stroke); g.stroke.color = g.ground; g.stroke.strokeWidth = 2.4f * dp; c.drawLine(cx - q, y - q, cx + q, y + q, g.stroke) }
             c.restore()
         }
+        // Un coup de gomme se reprend.
+        was?.let { val a = g.clock - wasAt; if (a > 5f || !open) { was = null; return@let }; val q = 18 * dp * g.spring(a / .3f) * (1f - g.ease(4.8f, 5f, a)); val y = undoY
+            g.fill.color = g.ground; c.drawCircle(rubX, y, q + 3 * dp, g.fill); g.fill.color = g.ink; c.drawCircle(rubX, y, q, g.fill); Picto.draw(c, Sign.PAST, rubX, y, q * 1.2f, g.ground) }
         if (lit > .01f) { g.fill.color = LINE_COLORS[0]; c.drawCircle(cx, cy, 19 * dp * lit * z, g.fill) }
         val b = armed
         // Palette rangee, une piece choisie : le bouton la montre.

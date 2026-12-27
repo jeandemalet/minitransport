@@ -606,7 +606,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (state.nextHouse > 0) return
         val age = state.day - (state.shops.minOfOrNull { (it.born / DAY).toInt() } ?: state.day)
         val kinds = state.shops.map { it.color }.distinct()
-        state.nextHouse = (if (!state.free && state.houses.size >= CALM_HOUSES) 45f else max(9f, 18f - age * .8f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
+        state.nextHouse = (if (!state.free && state.houses.size >= CALM_HOUSES) lerp(22f, 45f, ((state.houses.size - CALM_HOUSES) / 12f).coerceIn(0f, 1f)) else max(9f, 18f - age * .8f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
         // Une couleur de plus tous les jours et demi, puis un second batiment pour les anciennes.
         fun crowd(k: Int) = state.houses.count { it.color == k } / state.shops.count { it.color == k }.toFloat()
         val full = kinds.isNotEmpty() && kinds.all { crowd(it) >= QUARTER }
@@ -663,7 +663,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     val mostShops get() = if (state.free) 14 else MAX_SHOPS
     fun atHome(c: Car) = c.stopped && c.to < 0
     fun carPos(c: Car): Pair<V2, V2> = if (!c.stopped && c.way.size >= 2) net.place(c)
-        else shop(c.to)?.let { bay(it, c) to it.way } ?: ((house(c.home)?.pos ?: V2(0f, 0f)) to V2(1f, 0f))
+        else (if (c.to >= 0) shop(c.to) else null)?.let { bay(it, c) to it.way } ?: ((house(c.home)?.pos ?: V2(0f, 0f)) to V2(1f, 0f))
 
     private fun send(c: Car, from: Int, to: Int): Boolean {
         val way = net.path(from, to) ?: return false
@@ -729,7 +729,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Voyageurs qui tiennent a la station avant que son anneau se remplisse. */
     fun ample(s: Station) = if (state.free) Int.MAX_VALUE else room(s) + spare(s)
     /** Places libres aux autres bouts de ses telepheriques, chaque station une fois : elles partagent leur foule. */
-    private fun spare(s: Station) = state.network.filter { hangs(it.id) && s.id in it.stops }.map { l -> l.stops.first { it != s.id } }.distinct().sumOf { id -> station(id).let { max(0, room(it) - it.waiting.size) } }
+    private fun spare(s: Station) = if (state.network.none { hangs(it.id) }) 0 else state.network.filter { hangs(it.id) && s.id in it.stops }.map { l -> l.stops.first { it != s.id } }.distinct().sumOf { id -> station(id).let { max(0, room(it) - it.waiting.size) } }
 
     private fun endDay() {
         state.day++
@@ -737,8 +737,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // Le vent a tourne : les trajets se recalculent.
         if (line(BALLOON) != null) rebuild()
         if (state.free) { events += Event.DayEnd; return }
-        if (state.road) roadNight() else railNight()
+        // Le bonus du defi d'abord : le tirage du soir n'offre pas ce qu'il vient de donner.
         state.twist?.bonus?.let(::give)
+        if (state.road) roadNight() else railNight()
         state.phase = Phase.CHOICE
         events += Event.DayEnd
     }
@@ -748,7 +749,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Ce qui dort deja en reserve ne s'offre pas, tant qu'il reste de quoi choisir. */
     private fun awake(pool: List<Gift>): MutableList<Gift> {
         // Part de reserve deja dormante : au-dela de 1, l'offre attend ; il en reste toujours deux, les moins fournies d'abord, et trois si ces deux-la sont celles de la veille.
-        fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.TRAM -> 3f; Gift.WAGON -> 4f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> 99f }
+        fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.TRAM -> 3f; Gift.WAGON -> 4f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> if (g == special) 1f else 99f }
         val l = pool.sortedBy(::sleep); val n = max(if (l.take(2).toSet() == state.eve.toSet()) 3 else 2, l.count { sleep(it) < 1f }); return l.take(n).sortedBy(pool::indexOf).toMutableList()
     }
     /** Second cadeau : jamais deux soirs de suite la meme paire, s'il y a autre chose a offrir. */
@@ -756,7 +757,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Rues livrees avec un ouvrage : une autoroute vient seule, un petit ouvrage vient avec de quoi s'en servir. */
     fun along(g: Gift) = if (g == Gift.ROND || g == Gift.FEU) 6 else 0
     /** Exemplaires encore en reserve. */
-    fun spare(g: Gift) = when (g) { Gift.LIGNE -> (0 until state.lines).count { line(it) == null }; Gift.TRAM -> tramsFree(); Gift.WAGON -> wagonsFree(); Gift.PONT -> bridgesFree(); Gift.TUNNEL -> tunnelsFree(); Gift.POLE -> hubsFree(); Gift.ROUTE -> roadsFree(); Gift.AUTOROUTE -> highwaysFree(); Gift.ROND -> roundsFree(); Gift.FEU -> lightsFree(); else -> 0 }.coerceAtLeast(0)
+    fun spare(g: Gift) = when (g) { Gift.LIGNE -> (0 until state.lines).count { line(it) == null }; Gift.TRAM -> tramsFree(); Gift.WAGON -> wagonsFree(); Gift.PONT -> bridgesFree(); Gift.TUNNEL -> tunnelsFree(); Gift.POLE -> hubsFree(); Gift.ROUTE -> roadsFree(); Gift.AUTOROUTE -> highwaysFree(); Gift.ROND -> roundsFree(); Gift.FEU -> lightsFree(); Gift.FERRY -> portsFree(); Gift.METRO -> (TRAMS until TRAMS + state.metros).count { line(it) == null }; else -> if (g == special && specialFree() != null) 1 else 0 }.coerceAtLeast(0)
     /** Ce que chaque soir offre d'office : rues ou locomotives. */
     val nightly get() = if (state.road) (if (on(Twist.VIADUCS)) ROADS_DAILY / 2 else ROADS_DAILY) else if (on(Twist.QUATRE)) 2 else 1
 
@@ -773,16 +774,20 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 2) pool += Gift.AUTOROUTE
         pool = awake(pool)
+        // La ou les rues grimpent, un tunnel ne presse jamais.
+        val bored = Gift.TUNNEL in pool && tunnelsFree() <= 0 && manners?.climbs != true
         // Le deuxieme soir ouvre les autoroutes ; ensuite, un ouvrage epuise revient d'abord.
-        val first = if (state.day % 4 == 2 && Gift.AUTOROUTE in pool) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else pool.random(rng)
+        val first = if (state.day % 4 == 2 && Gift.AUTOROUTE in pool) Gift.AUTOROUTE else if (Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (bored) Gift.TUNNEL else pool.random(rng)
         // Reserve vide : le pont ou le tunnel est propose meme le soir des autoroutes.
-        val second = if (first != Gift.PONT && Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (first != Gift.TUNNEL && Gift.TUNNEL in pool && tunnelsFree() <= 0) Gift.TUNNEL else other(first, pool)
+        val second = if (first != Gift.PONT && Gift.PONT in pool && bridgesFree() <= 0) Gift.PONT else if (first != Gift.TUNNEL && bored) Gift.TUNNEL else other(first, pool)
         state.gifts = listOf(first, second); state.eve = state.gifts
     }
 
     /** Exemplaires deja recus d'un moyen de transport, et s'il peut encore grandir. */
     private fun had(g: Gift) = state.run { when (g) { Gift.METRO -> metros; Gift.CABLE -> cables; Gift.FERRY -> if (ports > 0) ports - 1 else 0; Gift.SHINKANSEN -> bullets; Gift.TAXI -> taxis; Gift.MONORAIL -> monos; Gift.DIRIGEABLE -> blimps; Gift.MONTGOLFIERE -> balloons; Gift.CERFVOLANT -> kites; Gift.TUKTUK -> tuks; else -> 0 } }
     private fun more(g: Gift) = had(g) < if (g == Gift.METRO || g == Gift.CABLE) 2 else 3
+    /** Un exemplaire de plus aurait sa place : aucun ne dort, et un port trouverait sa berge. */
+    private fun ripe(g: Gift) = more(g) && spare(g) == 0 && (g != Gift.FERRY || state.stations.any { whyNot(g, it) == null })
     private fun railNight() {
         state.trams += nightly
         // Un seul moyen de transport nouveau a la fois, offert en plus du choix.
@@ -792,7 +797,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             state.hubs == 0 && state.day >= 2 -> Gift.POLE
             // Le moyen propre a la ville, puis un renfort trois soirs plus tard. Le ferry attend que deux stations bordent la meme eau.
             state.day >= 3 && had == 0 && special != null && (special != Gift.FERRY || shores().isNotEmpty()) -> special
-            state.day >= 6 && had == 1 && special != null && more(special) -> special
+            state.day >= 6 && had == 1 && special != null && ripe(special) -> special
             state.day >= 5 && state.day % 2 == 1 -> Gift.POLE
             else -> null
         }
@@ -802,9 +807,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (broad || land.lakes.size > 2) pool += Gift.PONT
         if (state.day >= 4 && state.novelty != Gift.POLE) pool += Gift.POLE
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
-        if (state.day >= 7 && special != null && had(special) > 0 && more(special)) pool += special
+        if (state.day >= 7 && special != null && had(special) > 0 && ripe(special)) pool += special
         pool = awake(pool)
-        val first = if (state.lines < TRAMS && !on(Twist.QUATRE) && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
+        val first = if (state.lines < TRAMS && lineFree() == null && !on(Twist.QUATRE) && (state.day == 1 || state.day % 2 == 0)) Gift.LIGNE
             // La premiere fois qu'un materiel existe, il est propose.
             else if (state.day == 3 && state.wagons <= 1) Gift.WAGON
             else pool.random(rng)
@@ -1535,7 +1540,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Une ligne qui s'ouvre recoit ses rames. */
     private fun man(l: Line) { val id = l.id; val a = l.stops[0]; val b = l.stops[1]
         // Sa rame, pretee a une autre ligne, revient.
-        if (l.mode == Mode.METRO) state.fleet.firstOrNull { it.home == id }?.let { shift(it, id, station(a).pos) } ?: launch(l, a, 1, id).also { if (crewOf?.first == id) { refit(l, ownOf, crewOf!!.second); crewOf = null } }
+        if (l.mode == Mode.METRO) state.fleet.firstOrNull { it.home == id }?.let { shift(it, id, station(a).pos) }.let { if (it == null) launch(l, a, 1, id); if (crewOf?.first == id) { refit(l, ownOf, crewOf!!.second); crewOf = null } }
         // Une motrice a chaque bout : rame indeformable de trois voitures.
         else if (units(id) > 0) staff(l)
         // Deux cabines de chaque cote, la seconde part a mi-parcours.
@@ -1556,7 +1561,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // A son rang d'avant : les voies voisines reprennent exactement leur dessin.
         state.network.add(f.rank.coerceIn(0, state.network.size), l); rebuild()
         lacks(before, holes)?.let { state.network -= l; state.bends.clear(); state.bends.putAll(was); rebuild(); refuse(it); return false }
-        if (l.mode == Mode.TRAM && f.crew.isNotEmpty()) crewOf = l.id to f.crew
+        if (l.mode == Mode.TRAM) crewOf = l.id to f.crew
         man(l); crewOf = null
         if (l.mode == Mode.METRO) refit(l, f.own, f.crew)
         follow(); events += Event.Linked(l.id, l.stops.size, l.loop); return true

@@ -18,7 +18,7 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
     /** La facilite est en service en ce moment. */
     fun broken(s: Sim): Boolean = s.state.run {
         when (this@Feat) {
-            TRIO -> network.count { it.stops.size > 1 } > 3
+            TRIO -> network.count { it.id < TRAMS && it.stops.size > 1 } > 3
             LEGER -> fleet.any { it.wagons > 0 && it.line < TRAMS }
             RONDE -> network.any { it.id < TRAMS && it.stops.size > 2 && !it.loop }
             TERRE -> stations.any { it.air }

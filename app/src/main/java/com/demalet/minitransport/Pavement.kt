@@ -127,8 +127,9 @@ class Pavement(private val g: GameView) {
     private val veil = Paint(); private val keep = Paint().apply { blendMode = BlendMode.DST_IN }; private val sums = FloatArray(4096); private val much = IntArray(4096)
     private fun tri(a: V2, b: V2, d: V2, p: Int, q: Int, r: Int) {
         if (count * 2 + 6 > verts.size) { verts = verts.copyOf(verts.size * 2 + 1536); tints = IntArray(verts.size).also { tints.copyInto(it) } }
-        for ((v, t) in arrayOf(a to p, b to q, d to r)) { verts[count * 2] = v.x; verts[count * 2 + 1] = v.y; tints[count++] = t }
+        put(a, p); put(b, q); put(d, r)
     }
+    private fun put(v: V2, t: Int) { verts[count * 2] = v.x; verts[count * 2 + 1] = v.y; tints[count++] = t }
     /** Voile sur la chaussee, de cette couleur, plus ou moins dense selon le troncon ; il se fond de l'un a l'autre. */
     fun coat(c: Canvas, s: Sim, color: Int, dense: (Int) -> Float) {
         val keys = s.state.roads; sums.fill(0f); much.fill(0); count = 0; var top = 0f

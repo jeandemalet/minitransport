@@ -234,6 +234,7 @@ class MainActivity : ComponentActivity() {
 
     private fun lit(on: Boolean) = if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     private fun show(to: Panel) {
+        dated()
         val p = if (to == Panel.NONE && panel != Panel.GIFT && game.sim?.state?.phase == Phase.CHOICE) Panel.GIFT else to
         if (p == Panel.SETTINGS && panel != Panel.SETTINGS) back = panel
         // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
@@ -257,7 +258,7 @@ class MainActivity : ComponentActivity() {
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
     private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, if (updater.state.value == Update.Installing) 2000 else 15000) } }
-    override fun onResume() { super.onResume(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); listen(); immersive(); updater.resumed(); registerReceiver(unplugged, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
+    override fun onResume() { super.onResume(); dated(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); listen(); immersive(); updater.resumed(); registerReceiver(unplugged, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
     private val audio by lazy { getSystemService(android.media.AudioManager::class.java) }
     /** Un appel ou une autre application prend le son : la partie attend. Une simple notification ne l'arrete pas. */
     private val focus by lazy { android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
@@ -370,14 +371,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Arret qui remplace une partie : le premier toucher previent, un anneau se vide, le second confirme. */
-    @Composable private fun Twice(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, go: () -> Unit) {
+    @Composable private fun Twice(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, lost: String? = null, go: () -> Unit) {
         var armed by remember { mutableStateOf(false) }; val left = remember { Animatable(0f) }
         LaunchedEffect(armed) { if (armed) {
             // Le delai ne depend pas de l'animation : elle est instantanee quand Android les coupe.
-            launch { left.snapTo(1f); left.animateTo(0f, androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)) }
-            kotlinx.coroutines.delay(2400); armed = false } }
+            launch { left.snapTo(1f); left.animateTo(0f, androidx.compose.animation.core.tween(if (lost != null) 3600 else 2400, easing = androidx.compose.animation.core.LinearEasing)) }
+            kotlinx.coroutines.delay(if (lost != null) 3600 else 2400); armed = false } }
         Box(Modifier.size(size)) {
-            Stop(s, if (armed) "$name : toucher encore pour effacer la partie en cours" else name, size, if (armed) hue(0) else fill, if (armed) Cream else tint, ring, if (armed) note + 7 else note) { if (armed) { armed = false; go() } else armed = true }
+            Stop(s, if (armed) "$name : toucher encore pour ${lost ?: "effacer la partie en cours"}" else name, size, if (armed) hue(0) else fill, if (armed) Cream else tint, ring, if (armed) note + 7 else note) { if (armed) { armed = false; go() } else armed = true }
+            // Ce qui va disparaitre, ecrit au-dessus de l'arret.
+            if (armed && lost != null) androidx.compose.ui.window.Popup(Alignment.BottomCenter, androidx.compose.ui.unit.IntOffset(0, -with(androidx.compose.ui.platform.LocalDensity.current) { (size + 8.dp).roundToPx() })) {
+                Text("Toucher encore pour $lost", Modifier.widthIn(max = 270.dp).background(Dark, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Heavy, color = Cream) }
             if (armed) Canvas(Modifier.matchParentSize()) { val w = 5.dp.toPx(); drawArc(Cream, -90f, 360f * left.value, false, Offset(w * 1.6f, w * 1.6f), androidx.compose.ui.geometry.Size(this.size.width - w * 3.2f, this.size.height - w * 3.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
         }
     }
@@ -485,7 +489,7 @@ class MainActivity : ComponentActivity() {
                 val novice = store.novice
                 if (!tight) { UpdateButton(); if (!novice) Plan() }
                 // Jaune tant que le defi du jour attend.
-                val fresh = remember { Daily(java.time.LocalDate.now()).let { store.best(it) < 0 || store.has(it) } }
+                val fresh = remember(date) { Daily(date).let { store.best(it) < 0 || store.has(it) } }
                 if (!novice) Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
@@ -560,19 +564,21 @@ class MainActivity : ComponentActivity() {
             val fit = remember(c.name, room) { full * minOf(1f, room / ruler.measure(c.name, plate.merge(TextStyle(fontSize = full.sp, fontFamily = Heavy)), softWrap = false, maxLines = 1).size.width) }
             Text(c.name, fontSize = fit.sp, lineHeight = (if (upright) 56 else 46).sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false)
             // Ce que demande l'exploit, en grand le temps de le lire.
-            var told by remember { mutableStateOf(false) }
-            LaunchedEffect(told, live) { if (!live) told = false; if (told) { kotlinx.coroutines.delay(3600); told = false } }
-            androidx.compose.animation.AnimatedVisibility(told) { Text("${Feat.of(game, c.id).title} · ${Feat.goal(game, c.id)}", Modifier.padding(bottom = 3.dp), fontSize = 19.sp, lineHeight = 23.sp, fontFamily = Heavy, color = Ink, maxLines = 2) }
+            // Un seul mot a la fois : l'exploit, ou ce que la ville a de particulier.
+            var told by remember { mutableStateOf<String?>(null) }; var says by remember { mutableStateOf("") }
+            fun tell(t: String) { told = if (told == t) null else t; says = t; this@MainActivity.game.conductor.menu(Timbre.CORDE, if (told != null) 64f else 60f, .16f) }
+            LaunchedEffect(told, live) { if (!live) told = null; if (told != null) { kotlinx.coroutines.delay(3600); told = null } }
+            androidx.compose.animation.AnimatedVisibility(told != null) { Text(says, Modifier.padding(bottom = 3.dp), fontSize = 19.sp, lineHeight = 23.sp, fontFamily = Heavy, color = Ink, maxLines = 3) }
             // Toucher le record rejoue la partie qui l'a fait.
             Row(Modifier.heightIn(min = 32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
                 else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
                     if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); this@MainActivity.game.conductor.menu(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
                     // Ce que cette ville a de particulier.
-                    own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.semantics { contentDescription = n }) }
+                    own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.clip(CircleShape).clickable { tell(if (game == Game.ROAD) TRAITS[c.id]!!.boon else n) }.semantics { contentDescription = n }) }
                     // Son exploit : l'insigne, dore une fois gagne. Le toucher dit ce qu'il demande.
                     if (store.dared(game, c.id)) { val won = store.badge(game, c.id); val f = Feat.of(game, c.id)
-                        Badge(f, 30.dp, if (won) hue(2) else Ink.copy(alpha = .13f), if (won) Dark else Ink, Modifier.clip(CircleShape).clickable { told = !told; this@MainActivity.game.conductor.menu(Timbre.CORDE, if (told) 64f else 60f, .16f) }.semantics { contentDescription = "Exploit : ${f.title}" + if (won) ", accompli" else "" }) } }
+                        Badge(f, 30.dp, if (won) hue(2) else Ink.copy(alpha = .13f), if (won) Dark else Ink, Modifier.clip(CircleShape).clickable { tell("${f.title} · ${Feat.goal(game, c.id)}") }.semantics { contentDescription = "Exploit : ${f.title}" + if (won) ", accompli" else "" }) } }
             }
         }
         val plain = if (night) Paper else Cream
@@ -589,7 +595,7 @@ class MainActivity : ComponentActivity() {
                 if (store.novice && !store.hasFree(c.id, game)) Spacer(Modifier.width(small)) else Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
                 Box(Modifier.onGloballyPositioned { if (live) stand = it.boundsInWindow().let { b -> android.graphics.RectF(b.left, b.top, b.right, b.bottom) } to col.toArgb() }) {
                     Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) } }
-                if (mine) Twice(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) }
+                if (mine) Twice(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { store.load(game, c.id, hard)?.let(store::keep); play(Sim.of(game, c.id, seed, hard = hard).state) }
                 else if (lost != null && !hard) Stop(Sign.PAST, "Reprendre la partie perdue au jour ${lost.second + 1}", small, plain, Ink, Ink, 67) { store.rewind(lost.first, lost.second)?.let(::play) } else Spacer(Modifier.width(small))
             }
         }
@@ -643,9 +649,9 @@ class MainActivity : ComponentActivity() {
         // Telephone couche : deux regles par rangee, pour que les arrets du bas restent entiers.
         for (row in rules.chunked(if (wide) 2 else 1)) Row { for (r in row) Box(if (wide) Modifier.weight(1f, fill = false) else Modifier) { r() } }
         Spacer(Modifier.height(if (rules.isEmpty()) 36.dp else 20.dp))
-        @Composable fun again() { if (s?.state?.free == true) Twice(Sign.DICE, "Nouvelle ville libre", 72.dp, tint = hue(1), note = 65) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, free = true).state) }
+        @Composable fun again() { if (s?.state?.free == true) Twice(Sign.DICE, "Nouvelle ville libre", 72.dp, tint = hue(1), note = 65, lost = "effacer cette ville libre") { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, free = true).state) }
             // Recommencer sans repasser par les villes : le de se touche deux fois.
-            else if (s != null) Twice(Sign.DICE, if (s.state.daily > 0) "Recommencer le défi" else "Nouvelle partie", 72.dp, tint = hue(1), note = 65) { save()
+            else if (s != null) Twice(Sign.DICE, if (s.state.daily > 0) "Recommencer le défi" else "Nouvelle partie", 72.dp, tint = hue(1), note = 65) { s.sign(); save(); store.keep(s.state)
                 play(if (s.state.daily > 0) Daily.of(s.state.daily).start().state else Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, hard = s.state.hard).state) } }
         Rail(Cream, Dark, 128.dp) {
             if (wide) Spacer(Modifier.width(72.dp))
@@ -791,12 +797,15 @@ class MainActivity : ComponentActivity() {
 
     // ================================================================ defi du jour
     private var chosen: java.time.LocalDate? = null
+    /** Le jour qu'il est : releve a chaque retour et a chaque ecran, pour qu'une nuit passee en memoire ne laisse pas le defi d'hier. */
+    private var date by mutableStateOf(java.time.LocalDate.now())
+    private fun dated() { val n = java.time.LocalDate.now(); if (n != date) { date = n; chosen = null } }
     /** Cinq semaines de defis. Le jour touche montre sa ville et sa regle ; un jour manque se rattrape. */
     @Composable private fun Challenge() {
-        val today = remember { java.time.LocalDate.now().also { store.tidy(it) } }
-        var day by remember { mutableStateOf(chosen?.takeIf { it <= today } ?: today) }
+        val today = date; remember(today) { store.tidy(today) }
+        var day by remember(today) { mutableStateOf(chosen?.takeIf { it <= today } ?: today) }
         val d = remember(day) { Daily(day) }; val best = store.best(d); val wide = broad()
-        val top = remember(day) { store.hasTop(d) }; val mine = remember(day) { store.has(d) }; val streak = remember { store.streak(today) }
+        val top = remember(day) { store.hasTop(d) }; val mine = remember(day) { store.has(d) }; val streak = remember(today) { store.streak(today) }
         val name = remember(day) { day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH)).replaceFirstChar { it.uppercase() } }
         @Composable fun Facts() = Column(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(face(d.game), 30.dp, Dark); Text(name, fontSize = 19.sp, fontFamily = Heavy, color = Dark) }
@@ -806,7 +815,9 @@ class MainActivity : ComponentActivity() {
                 Icon(sign(d.twist.gift), 36.dp, hue(2)); Text(d.twist.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text(d.twist.boon, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).heightIn(min = 46.dp), fontSize = 17.sp, lineHeight = 22.sp, color = Dark)
             Row(Modifier.padding(start = 22.dp, top = 6.dp).height(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Medals(if (best < 0) 0 else d.stars(best), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark) }
+                Medals(if (best < 0) 0 else d.stars(best), 26.dp, Dark.copy(alpha = .2f), Dark); if (best >= 0) Text("$best", fontSize = 24.sp, fontFamily = Heavy, color = Dark)
+                // Ce que demande chaque etoile.
+                Text(d.aims.joinToString(" · "), Modifier.padding(start = 4.dp), fontSize = 16.sp, color = Dark.copy(alpha = .75f), maxLines = 1, softWrap = false) }
         }
         Stage {
             if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Facts() }; Box(Modifier.weight(.8f).padding(end = 24.dp), Alignment.Center) { Weeks(today, day, 33.dp) { day = it; chosen = it } } }
@@ -817,7 +828,7 @@ class MainActivity : ComponentActivity() {
                 val a = if (wide) 60.dp else 72.dp; val b = if (wide) 94.dp else 124.dp
                 Stop(Sign.CLOSE, "Fermer", a, Dark, hue(2), note = 57) { show(Panel.HOME) }
                 Stop(Sign.PLAY, if (mine) "Reprendre le défi" else "Jouer le défi", b, Dark, hue(2), note = 69) { chosen = day; play(store.load(d) ?: d.start().state) }
-                if (mine) Twice(Sign.AGAIN, "Recommencer le défi", a, Dark, hue(2), note = 62) { chosen = day; play(d.start().state) }
+                if (mine) Twice(Sign.AGAIN, "Recommencer le défi", a, Dark, hue(2), note = 62) { chosen = day; store.load(d)?.let(store::keep); play(d.start().state) }
                 else if (top) Stop(Sign.POSTER, "Revoir le défi", a, Dark, hue(2), note = 62) { store.top(d)?.let { poster(it, Panel.DAILY) } } else Spacer(Modifier.width(a))
             }
         }
@@ -880,11 +891,11 @@ class MainActivity : ComponentActivity() {
     }
     /** Un jour, une station : la forme dit les etoiles gagnees, rond pour aucune, triangle, carre, puis etoile. */
     @Composable private fun Weeks(today: java.time.LocalDate, day: java.time.LocalDate, cell: Dp, pick: (java.time.LocalDate) -> Unit) {
-        val days = remember { Daily.weeks(today) }
-        val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else q.stars(it) } } }
+        val days = remember(today) { Daily.weeks(today) }
+        val won = remember(days) { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else q.stars(it) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
-        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val u = minOf(size.width / 7f, size.height / 5f); val i = (p.y / u).toInt().coerceIn(0, 4) * 7 + (p.x / u).toInt().coerceIn(0, 6); if (days[i] <= today) { game.conductor.menu(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
+        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(days) { this.detectTapGestures { p -> val u = minOf(size.width / 7f, size.height / 5f); val i = (p.y / u).toInt().coerceIn(0, 4) * 7 + (p.x / u).toInt().coerceIn(0, 6); if (days[i] <= today) { game.conductor.menu(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
             val u = minOf(size.width / 7f, size.height / 5f); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
             // Chaque semaine est une ligne ; seule la partie deja passee est tracee.
             for (r in 0..4) { val n = (0..6).count { days[r * 7 + it] <= today }; if (n > 1) drawLine(Dark, spot(r * 7), spot(r * 7 + n - 1), u * .11f); if (n < 7) drawLine(Dark.copy(alpha = .18f), spot(r * 7 + maxOf(0, n - 1)), spot(r * 7 + 6), u * .11f) }
@@ -995,6 +1006,8 @@ class MainActivity : ComponentActivity() {
                     CITIES.filter { it.unlock > store.total() && s.state.daily == 0 && !s.state.hard }.minByOrNull { it.unlock }?.let { Triple(Sign.LOCK, it.unlock - store.total() + maxOf(0, store.best(s.state) - d), "pour ouvrir ${it.name}") }).filter { it.second <= maxOf(12, d / 4) }.minByOrNull { it.second } } }
             if (fresh != null) band(face(fresh), "Routes") else if (expert) band(Sign.FLAME, "Expert") else if (gate != null) band(Sign.STOPS, gate.name) else if (s.crowned) band(Sign.CROWN, "Record")
             else if (near != null) Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(near.first, 30.dp, hue(2)); Text("Encore ${near.second} ${near.third}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) }
+            // Rien d'autre a viser de pres : l'exploit de la ville, s'il reste a faire.
+            else if (s.featOpen && !s.honored && !s.state.feat) s.feat?.let { f -> Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Badge(f, 34.dp, Cream, Dark); Text("À tenter ici : ${f.title.lowercase()} · ${s.featGoal}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) } }
             // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
             val past = remember { store.past(s.state) }
             val keepable = !s.state.free && s.state.daily == 0; val spare = remember { !store.hasFree(s.state.city, s.state.game) }
@@ -1008,7 +1021,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
                 // La ville continue au calme ; si une partie libre y attend deja, il faut confirmer.
-                if (keepable && !spare) Twice(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
+                if (keepable && !spare) Twice(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60, lost = "remplacer ta ville libre de ${city(s.state.city).name}") { store.freed(s.state)?.let(::play) }
                 else if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
                 if (wide) chance()
                 Spacer(Modifier.weight(1f))

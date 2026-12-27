@@ -17,6 +17,14 @@ fun Sim.verdict(): Verdict? {
 /** En pause : le geste le plus utile a cet instant. Rien quand la ville va bien, ni en partie libre ou experte. */
 fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || state.hard) null else if (state.road) unblock() else relieve()
 
+/** Un exploit annonce et encore en jeu : la pause ne conseille pas ce qui le ferait perdre. */
+private fun Sim.vowed(f: Feat) = feat == f && featOpen && !honored && !state.feat && !featLost
+private fun Sim.wagonsIdle() = if (vowed(Feat.LEGER)) 0 else wagonsFree()
+private fun Sim.highways(live: Boolean = true) = if (live && vowed(Feat.RUES)) 0 else highwaysFree()
+private fun Sim.rounds(live: Boolean = true) = if (live && vowed(Feat.FLUIDE)) 0 else roundsFree()
+private fun Sim.lights(live: Boolean = true) = if (live && vowed(Feat.FLUIDE)) 0 else lightsFree()
+private fun Sim.lineIdle() = lineFree().takeIf { !vowed(Feat.TRIO) || state.network.count { it.id < TRAMS } < 3 }
+
 // ------------------------------------------------------------ rails
 
 /** Une ligne qui prend les rames et les wagons de la reserve. */
@@ -46,9 +54,9 @@ private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     val worst = rails.maxByOrNull(::long)!!; val pull = rails.filter(::takes).maxByOrNull(::long); val hook = rails.filter { l -> takes(l) && state.fleet.any { it.line == l.id && room(it) } }.maxByOrNull(::long)
     // L'anneau tourne : la grande gare l'arrete tout de suite, une rame de plus mettrait un tour a venir.
     if (live && s.overload > 0f && hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, 14 places au lieu de 6", "")
-    if (live && lineFree() != null && tramsFree() > 0 && rails.size == 1) return say(Gift.LIGNE, "Une ligne et sa locomotive attendent : fais-la passer ici", "")
+    if (live && lineIdle() != null && tramsFree() > 0 && rails.size == 1) return say(Gift.LIGNE, "Une ligne et sa locomotive attendent : fais-la passer ici", "")
     if (tramsFree() > 0 && (!live || pull != null)) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), if (live) pull!!.id else -1)
-    if (wagonsFree() > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
+    if ((if (live) wagonsIdle() else wagonsFree()) > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
     if (hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, 14 places au lieu de 6", "Une grande gare restait en réserve : elle offre 14 places au lieu de 6")
     if (metroFree() != null) return say(Gift.METRO, "Un métro attend d'être tracé : fais-le passer ici", "Un métro restait à tracer")
     rare()?.takeIf { id -> state.stations.any { it.id != s.id && fits(id, s.id, it.id) } }?.let { return say(special!!, "Un autre moyen de transport attend d'être tracé : fais-le passer ici", "Un autre moyen de transport restait à tracer") }
@@ -77,13 +85,13 @@ private fun Sim.relieve(): Verdict? {
     fun need(l: Line) = (l.stops.sumOf { station(it).waiting.size } + l.stops.size) / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.filter(::takes).maxByOrNull(::need)
     if (worst != null) { val p = station(worst.stops.maxBy { station(it).waiting.size }).pos
-        if (tramsFree() > 0 && lineFree() != null && rails.size < 3) return Verdict(Gift.LIGNE, "Une ligne et sa locomotive attendent : trace-la depuis cette station", -1, p)
+        if (tramsFree() > 0 && lineIdle() != null && rails.size < 3) return Verdict(Gift.LIGNE, "Une ligne et sa locomotive attendent : trace-la depuis cette station", -1, p)
         if (tramsFree() > 0) return Verdict(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", worst.id, p)
-        if (wagonsFree() > 0 && state.fleet.any { it.line == worst.id && room(it) }) return Verdict(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", worst.id, p) }
+        if (wagonsIdle() > 0 && state.fleet.any { it.line == worst.id && room(it) }) return Verdict(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", worst.id, p) }
     if (hubsFree() > 0) st.filter { !it.hub }.maxByOrNull { s -> s.waiting.size + 2 * state.network.count { s.id in it.stops } }?.let { return Verdict(Gift.POLE, "Une grande gare attend en réserve : cette station est la plus chargée", -1, it.pos) }
     if (metroFree() != null) return Verdict(Gift.METRO, "Un métro attend d'être tracé : relie deux quartiers éloignés")
     rare()?.let { return Verdict(special!!, "Un autre moyen de transport attend d'être tracé") }
-    if (planesFree() > 0 && airFree() > 0) return Verdict(Gift.TERMINAL, "Un aéroport attend en réserve : pose-le loin des autres")
+    if (planesFree() > 0 && airFree() > 0 && !vowed(Feat.TERRE)) return Verdict(Gift.TERMINAL, "Un aéroport attend en réserve : pose-le loin des autres")
     return null
 }
 
@@ -98,23 +106,31 @@ private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     if (loose.isNotEmpty() && (loose.size * 2 >= tied.size || tied.size < 4)) return say(Gift.ROUTE, some(loose.size, "Une maison de sa couleur n'est pas reliée", "maisons de sa couleur ne sont pas reliées"), some(loose.size, "Une maison de sa couleur n'était pas reliée", "maisons de sa couleur n'étaient pas reliées"))
     val ids = tied.map { it.id }.toSet(); val out = state.cars.filter { !it.bike && !it.stopped && it.home in ids }
     val packed = out.size >= 4 && out.count { it.v < 14f } * 2 > out.size; val far = tied.map { net.length(it.cell, b.cell) }.average(); val busy = state.cars.none { !it.bike && it.home in ids && atHome(it) }
+    // Ce que la ville a de particulier, quand c'est lui qui a fait deborder.
+    state.habit?.takeIf { manners != null }?.let { q ->
+        if (q.shop == b.id) return say(Gift.ROUTE, "Il est en fête, la foule y double presque : garde-lui une rue à part", "Il était en fête, la foule y double presque : garde-lui une rue à part")
+        if (q.color == b.color) return say(Gift.ROUTE, "C'est l'heure de pointe de sa couleur : garde-lui une rue à part", "C'était l'heure de pointe de sa couleur : garde-lui une rue à part") }
     // L'autoroute de la reserve ne vaut que si le trajet est long, bouche, ou s'il manque des bras.
-    if (highwaysFree() > 0 && (packed || far > 420 || busy)) return say(Gift.AUTOROUTE, "Une autoroute attend en réserve : amène-la jusqu'ici", some(highwaysFree(), "Une autoroute restait en réserve", "autoroutes restaient en réserve"))
+    if (highways(live) > 0 && (packed || far > 420 || busy)) return say(Gift.AUTOROUTE, "Une autoroute attend en réserve : amène-la jusqu'ici", some(highwaysFree(), "Une autoroute restait en réserve", "autoroutes restaient en réserve"))
+    // La neige ou l'eau, quand elles couvrent vraiment son trajet.
+    val mine = tied.flatMapTo(HashSet()) { h -> net.path(h.cell, b.cell)?.zipWithNext { x, y -> Cell.key(x, y) } ?: emptyList() }
+    if (!live || !vowed(Feat.RUES)) state.habit?.let { q ->
+        if (mine.count { (q.cover[it] ?: 0f) > .5f } * 3 > mine.size) return say(Gift.AUTOROUTE, "Ses rues sont enneigées, on y roule moitié moins vite : une autoroute reste dégagée", "Ses rues étaient enneigées : une autoroute reste dégagée")
+        if (q.flood > .5f && mine.count { it in manners?.low.orEmpty() } * 4 > mine.size) return say(Gift.AUTOROUTE, "Ses rues sont inondées, on y roule bien moins vite : une autoroute reste au sec", "Ses rues étaient inondées : une autoroute reste au sec") }
     // Des voitures arretees en route : la rue est pleine.
     if (packed) {
         val mixed = out.flatMap { c -> c.way.zipWithNext { x, y -> Cell.key(x, y) } }.toSet().let { mine -> state.cars.any { c -> !c.stopped && !c.bike && c.home !in ids && c.way.zipWithNext { x, y -> Cell.key(x, y) }.any { it in mine } } }
-        if (mixed) return say(Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
+        if (mixed) return say(if (live && vowed(Feat.RUES)) Gift.ROUTE else Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
         // Le carrefour ou elles attendent le plus, s'il peut recevoir ce qui dort en reserve.
-        val knot = out.filter { it.v < 14f }.flatMap { it.way }.groupingBy { it }.eachCount().filterKeys { net.crossing(it) && (lightsFree() > 0 || roomy(it)) }.maxByOrNull { it.value }?.key
-        if (roundsFree() + lightsFree() == 0 || live && knot == null) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
-        val round = roundsFree() > 0 && (knot == null || roomy(knot)) || lightsFree() == 0; val what = if (round) "un rond-point" else "un feu"
+        val knot = out.filter { it.v < 14f }.flatMap { it.way }.groupingBy { it }.eachCount().filterKeys { net.crossing(it) && (lights(live) > 0 || roomy(it)) }.maxByOrNull { it.value }?.key
+        if (rounds(live) + lights(live) == 0 || live && knot == null) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
+        val round = rounds(live) > 0 && (knot == null || roomy(knot)) || lights(live) == 0; val what = if (round) "un rond-point" else "un feu"
         if (live) return Verdict(if (round) Gift.ROND else Gift.FEU, "Les voitures attendent à ce carrefour : pose-y $what", -1, Cell.pos(knot!!))
         return say(if (round) Gift.ROND else Gift.FEU, "", "Les voitures attendaient aux carrefours : $what restait en réserve")
     }
-    if (far > 620) return say(Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
+    if (far > 620) return say(if (live && vowed(Feat.RUES)) Gift.ROUTE else Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
     // Personne ne reste a la maison : il manque des bras, ou des trajets plus courts.
     if (busy) return say(Gift.ROUTE, "Toutes ses voitures sont déjà en route : raccourcis leurs trajets", "Toutes ses voitures étaient déjà en route : raccourcis leurs trajets")
-    val mine = tied.flatMapTo(HashSet()) { h -> net.path(h.cell, b.cell)?.zipWithNext { x, y -> Cell.key(x, y) } ?: emptyList() }
     if (strain.streets().any { it.value >= .45f && it.key in mine }) return "Trop de voitures au même carrefour : ouvre une rue à côté".let { say(Gift.ROND, it, it) }
     return say(Gift.ROUTE, "Ses voitures peinent à sortir : donne une autre rue à leur quartier", "Ses voitures peinaient à sortir : donne une autre rue à leur quartier")
 }
@@ -126,9 +142,9 @@ private fun Sim.unblock(): Verdict? {
     // La rue la plus chargee, si quelque chose en reserve peut l'aider.
     val (e, heat) = strain.streets().maxByOrNull { it.value }?.toPair() ?: return null; if (heat < .45f) return null
     val (a, b) = Cell.ends(e); val mid = (Cell.pos(a) + Cell.pos(b)) * .5f
-    if (highwaysFree() > 0) return Verdict(Gift.AUTOROUTE, "Une autoroute attend en réserve : elle passerait au-dessus de ce bouchon", -1, mid)
+    if (highways() > 0) return Verdict(Gift.AUTOROUTE, "Une autoroute attend en réserve : elle passerait au-dessus de ce bouchon", -1, mid)
     val node = listOf(a, b).firstOrNull { net.meets(it) && it !in state.rounds && it !in state.lights } ?: return null
-    if (roundsFree() > 0 && roomy(node)) return Verdict(Gift.ROND, "Un rond-point attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
-    if (lightsFree() > 0) return Verdict(Gift.FEU, "Un feu attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
+    if (rounds() > 0 && roomy(node)) return Verdict(Gift.ROND, "Un rond-point attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
+    if (lights() > 0) return Verdict(Gift.FEU, "Un feu attend en réserve : ce carrefour en a besoin", -1, Cell.pos(node))
     return null
 }

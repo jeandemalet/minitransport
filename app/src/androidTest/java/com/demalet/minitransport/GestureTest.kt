@@ -40,7 +40,7 @@ class GestureTest {
     @Test fun gestures() {
         scene { act ->
             ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.bridges = 9 }) }
-            Thread.sleep(2500)
+            rest(2500)
             ui(act) { a ->
                 // L'image attend le son : le retard de la sortie audio est mesure, pas suppose.
                 val late = (MainActivity::class.java.getDeclaredField("synth").apply { isAccessible = true }.get(a) as Synth).latency
@@ -98,7 +98,7 @@ class GestureTest {
     /** Poignee ou troncon ramene sur un arret deja relie : il se decroche, et le doigt garde la ligne en main. */
     @Test fun backOverAStop() = scene { act ->
         ui(act) { a -> a.game.start(Sim("bordeaux", 5).apply { state.stations.clear(); state.stations += listOf(Station(900, Place.ROND, 520f, 300f, 0f), Station(901, Place.CARRE, 800f, 300f, 0f), Station(902, Place.TRIANGLE, 1080f, 300f, 0f), Station(903, Place.ROND, 1080f, 560f, 0f)); state.bridges = 99; state.nextStation = 1e9f }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -152,7 +152,7 @@ class GestureTest {
                 // Toute la carte a l'ecran.
                 s.state.time = Sim.DAY * 9; s.state.day = 9
             }
-            Thread.sleep(9000)
+            rest(9000)
             ui(act) { a ->
                 val v = a.game
                 v.covered = false; v.hidden = false; v.speed = 0
@@ -172,7 +172,7 @@ class GestureTest {
                 val p = s.state.fleet.single { flies(it.line) }
                 assertEquals(0, s.planesFree())
             }
-            Thread.sleep(600)
+            rest(600)
             ui(act) { a ->
                 val v = a.game; val s = v.sim!!; val dp = v.resources.displayMetrics.density
                 val p = s.state.fleet.single { flies(it.line) }
@@ -184,7 +184,7 @@ class GestureTest {
                 assertTrue("nouvelle destination", other in s.line(p.line)!!.stops)
                 v.speed = 1
             }
-            Thread.sleep(1500)
+            rest(1500)
         }
     }
 
@@ -196,7 +196,7 @@ class GestureTest {
             s.state.bullets = 1; s.state.cables = 1; s.state.bridges = 9; s.state.nextStation = 1e9f; s.state.time = Sim.DAY * 9; s.state.day = 9
             a.game.start(s)
         }
-        Thread.sleep(9000)
+        rest(9000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(id: Int) = s.station(id).let { v.cam.sx(it.pos) to v.cam.sy(it.pos) }
@@ -216,7 +216,7 @@ class GestureTest {
             assertEquals("le telepherique s'ouvre", listOf(901, 902), s.line(BULLET + 1)?.stops)
             v.speed = 1
         }
-        Thread.sleep(1500)
+        rest(1500)
     }
 
     /** Metro, telepherique et ferry : le vehicule tire dans la barre rentre en reserve. */
@@ -229,12 +229,12 @@ class GestureTest {
                 val (p, q) = s.shores().first(); s.addPort(p); s.addPort(q)
                 a.game.start(s)
             }
-            Thread.sleep(9000)
+            rest(9000)
             for (kind in listOf(SEA, BULLET + 1, TRAMS)) {
                 ui(act) { a -> a.game.covered = false; a.game.hidden = false; a.game.speed = 1 }
                 // Attend qu'il soit en route, loin des stations.
                 var done = false; var n = 0
-                while (!done && n++ < 80) { Thread.sleep(100); ui(act) { a ->
+                while (!done && n++ < 80) { rest(100); ui(act) { a ->
                     val v = a.game; val s = v.sim!!
                     val t = s.state.fleet.firstOrNull { it.line == kind && !it.stopped && s.car(it, 0).first.let { p -> s.state.stations.all { x -> x.pos.dist(p) > 70f } } } ?: return@ui
                     v.speed = 0; val p = s.car(t, 0).first
@@ -257,12 +257,12 @@ class GestureTest {
                 s.open(900, 901); s.open(903, 904); s.open(902, 905, TRAMS); s.addWagon(s.state.fleet[0]); s.state.fleet[0].wagons = 2
                 a.game.start(s)
             }
-            Thread.sleep(6000)
+            rest(6000)
             // Rang de la rame, ligne visee, prise (0 motrice, 1 entre motrice et wagon), pose (0 la voiture vise, 1 le doigt vise).
             for ((k, to, how) in listOf(Triple(0, 1, 0), Triple(0, 0, 3), Triple(1, TRAMS, 1), Triple(2, 0, 2), Triple(0, TRAMS, 0))) {
                 ui(act) { a -> a.game.covered = false; a.game.hidden = false; a.game.speed = 1 }
                 var done = false; var n = 0
-                while (!done && n++ < 120) { Thread.sleep(100); ui(act) { a ->
+                while (!done && n++ < 120) { rest(100); ui(act) { a ->
                     val v = a.game; val s = v.sim!!; val t = s.state.fleet[k]
                     if (t.stopped || s.state.fleet.any { o -> o !== t && (0 until o.cars).any { i -> (0 until t.cars).any { j -> s.car(o, i).first.dist(s.car(t, j).first) < 90f } } } || (0 until t.cars).any { i -> s.state.stations.any { x -> x.pos.dist(s.car(t, i).first) < 60f } }) return@ui
                     v.speed = 0; val l = s.line(to)!!; val riders = t.riders.size; val wagons = t.wagons
@@ -289,20 +289,20 @@ class GestureTest {
     /** Carte agrandie : la station qui deborde hors de l'ecran a son repere au bord, il y emmene ; un trait tenu au bord fait defiler. */
     @Test fun beacon() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { station(902).let { it.overload = .55f; repeat(14) { _ -> it.waiting += Place.ROND } } }) }
-        Thread.sleep(3000)
+        rest(3000)
         fun look(v: GameView, p: V2) { v.zoom = 3.4f; v.panX = p.x - v.sim!!.land.center.x; v.panY = p.y - v.sim!!.land.center.y }
         fun photo(name: String) = ui(act) { a -> val shot = android.graphics.Bitmap.createBitmap(a.game.width, a.game.height, android.graphics.Bitmap.Config.ARGB_8888); a.game.draw(android.graphics.Canvas(shot)); java.io.File(a.filesDir, name).outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
         ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; assertEquals("tout se voit", null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
-        Thread.sleep(1500); photo("phare_0.png")
+        rest(1500); photo("phare_0.png")
         ui(act) { a -> val v = a.game; val m = v.beacon.spot(902); assertNotNull("repere", m); stroke(v, TOOL_TYPE_FINGER, listOf(m!!)); assertTrue("rien trace", v.sim!!.state.network.isEmpty()) }
-        Thread.sleep(3200); photo("phare_1.png")
+        rest(3200); photo("phare_1.png")
         ui(act) { a -> val v = a.game; val p = V2(860f, 600f); assertTrue("la carte y va", v.cam.sx(p) in 0f..v.width.toFloat() && v.cam.sy(p) in v.top..v.height - v.dock); assertEquals(null, v.beacon.spot(902)); look(v, V2(560f, 340f)) }
-        Thread.sleep(1200); var x0 = 0f; var y0 = 0f; lateinit var f: P
+        rest(1200); var x0 = 0f; var y0 = 0f; lateinit var f: P
         ui(act) { a -> val v = a.game; x0 = v.panX; y0 = v.panY; val p = V2(560f, 340f); f = P(0, TOOL_TYPE_FINGER, v.cam.sx(p), v.cam.sy(p)); send(v, ACTION_DOWN, listOf(f))
             // Vers la station 901 : a droite telephone couche, vers le haut ou le bas debout.
             val q = v.cam.sx(V2(860f, 340f)) - f.x; val r = v.cam.sy(V2(860f, 340f)) - f.y; val tx = if (abs(q) > abs(r)) (if (q > 0) v.width - 8f else 8f) else f.x; val ty = if (abs(q) > abs(r)) f.y else if (r > 0) v.height - v.dock - 8f else v.top + 8f
             val sx = f.x; val sy = f.y; for (i in 1..12) { f.x = sx + (tx - sx) * i / 12; f.y = sy + (ty - sy) * i / 12; send(v, ACTION_MOVE, listOf(f)) } }
-        Thread.sleep(2600); photo("phare_2.png")
+        rest(2600); photo("phare_2.png")
         ui(act) { a -> val v = a.game; assertTrue("la carte defile", hypot(v.panX - x0, v.panY - y0) > 90f); send(v, ACTION_UP, listOf(f)); assertEquals("le trait a trouve l'autre station", listOf(900, 901), v.sim!!.state.network.single().stops) }
     }
 
@@ -314,16 +314,16 @@ class GestureTest {
         fun call(name: String, type: Class<*>, arg: Any) = MainActivity::class.java.getDeclaredMethod(name, type).apply { isAccessible = true }.invoke(main, arg)
         val panel = Class.forName("com.demalet.minitransport.Panel"); val none = panel.enumConstants!!.first { it.toString() == "NONE" }
         fun live(days: Float) = ui(act) { a -> val s = a.game.sim!!; val end = s.state.time + days * Sim.DAY; while (s.state.phase == Phase.PLAY && s.state.time < end) { for (x in s.state.stations) { x.overload = 0f; x.waiting.clear() }; s.step(1 / 60f) } }
-        fun pick() { Thread.sleep(1500); ui(act) { a -> val s = a.game.sim!!; assertEquals(Phase.CHOICE, s.state.phase); s.choose(s.state.gifts[0]); call("show", panel, none) }; Thread.sleep(800) }
-        fun lose() { ui(act) { a -> val s = a.game.sim!!; for (x in s.state.stations.take(1)) { x.overload = 1f; repeat(20) { x.waiting += Place.entries.first { k -> k != x.kind } } }; a.game.speed = 1; repeat(30) { if (s.state.phase == Phase.PLAY) s.step(1 / 60f) }; assertEquals("perdu", Phase.OVER, s.state.phase) }; Thread.sleep(6500) }
+        fun pick() { rest(1500); ui(act) { a -> val s = a.game.sim!!; assertEquals(Phase.CHOICE, s.state.phase); s.choose(s.state.gifts[0]); call("show", panel, none) }; rest(800) }
+        fun lose() { ui(act) { a -> val s = a.game.sim!!; for (x in s.state.stations.take(1)) { x.overload = 1f; repeat(20) { x.waiting += Place.entries.first { k -> k != x.kind } } }; a.game.speed = 1; repeat(30) { if (s.state.phase == Phase.PLAY) s.step(1 / 60f) }; assertEquals("perdu", Phase.OVER, s.state.phase) }; rest(6500) }
         fun photo(name: String) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { b -> java.io.File(main.filesDir, name).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
-        ui(act) { a -> call("play", GameState::class.java, Sim.of(Game.RAIL, "budapest", 5).state) }; Thread.sleep(2500)
+        ui(act) { a -> call("play", GameState::class.java, Sim.of(Game.RAIL, "budapest", 5).state) }; rest(2500)
         repeat(4) { live(1.2f); pick() }
         live(.4f); lose(); photo("past_0.png")
         ui(act) { a -> val s = a.game.sim!!; assertEquals("le soir d'avant", 3, store.past(s.state)); assertEquals("proposee aussi a l'accueil", 3, store.lost(Game.RAIL, "budapest")?.second); val lost = s.state.fatal
             call("play", GameState::class.java, store.rewind(s.state, 3)!!)
             val n = a.game.sim!!.state; assertEquals(3, n.day); assertEquals(Phase.CHOICE, n.phase); assertTrue(n.again); assertEquals(lost, n.omen); assertEquals("reprise, elle ne l'est plus", null, store.lost(Game.RAIL, "budapest")) }
-        Thread.sleep(2500); photo("past_1.png"); pick(); Thread.sleep(1500); photo("past_2.png")
+        rest(2500); photo("past_1.png"); pick(); rest(1500); photo("past_2.png")
         ui(act) { a -> assertEquals("montre une fois", -1, a.game.sim!!.state.omen); assertEquals("gardee", 3, store.load(Game.RAIL, "budapest")!!.day) }
         live(1.2f); pick(); live(.8f); lose()
         ui(act) { a -> assertEquals("une seule chance", null, store.past(a.game.sim!!.state)) }
@@ -331,7 +331,7 @@ class GestureTest {
 
     @Test fun lasting() = scene { act ->
         ui(act) { a -> a.game.start(Sim("bordeaux", 5, hard = true).apply { val o = three().state; state.stations.clear(); state.stations += o.stations; state.bridges = 99; state.nextStation = 1e9f }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -346,13 +346,13 @@ class GestureTest {
             assertEquals("la pastille non plus", listOf(900, 901, 902), s.state.network.single().stops)
             stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(710f, 340f)), at(V2(710f, 470f))))
         }
-        Thread.sleep(900)
+        rest(900)
         ui(act) { a -> val shot = android.graphics.Bitmap.createBitmap(a.game.width, a.game.height, android.graphics.Bitmap.Config.ARGB_8888); a.game.draw(android.graphics.Canvas(shot))
             java.io.File(a.filesDir, "over.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
         var h = 0; var b = 0
         ui(act) { a -> val s = Sim("bordeaux", 5, road = true, hard = true); s.state.nextHouse = 1e9f; s.state.roadStock = 60; s.state.bridges = 9; s.state.highwayStock = 1
             h = s.state.houses[0].cell; b = s.state.shops.first { it.color == s.state.houses[0].color }.cell; a.game.start(s) }
-        Thread.sleep(3500)
+        rest(3500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(c: Int) = Cell.pos(c).let { v.cam.sx(it) to v.cam.sy(it) }
@@ -367,10 +367,10 @@ class GestureTest {
     @Test fun atelier() = scene { act ->
         for (game in Game.entries) {
             ui(act) { a -> a.game.start(Sim.of(game, "paris", 5, free = true).apply { state.nextStation = 1e9f; state.nextHouse = 1e9f }) }
-            Thread.sleep(4000)
+            rest(4000)
             fun knob(v: GameView) = v.button(4) to 92 * v.dp
             ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; stroke(v, TOOL_TYPE_FINGER, listOf(knob(v))); assertTrue("ouverte", v.atelier.open) }
-            Thread.sleep(7000)
+            rest(7000)
             ui(act) { a ->
                 val v = a.game; val s = v.sim!!; val g = s.state; val m = s.mason; val dp = v.dp; val k = knob(v); val rail = game == Game.RAIL; val cols = if (rail) 4 else 5
                 fun spot(i: Int) = k.first - 44 * dp * (cols - i % cols) to k.second + 44 * dp * (i / cols)
@@ -394,18 +394,35 @@ class GestureTest {
                 if (rail) { val (x, y) = g.stations.filter { z -> seen(z.pos) && g.network.none { z.id in it.stops } }.let { it[0] to (it.getOrNull(1) ?: g.stations[0]) }; stroke(v, TOOL_TYPE_FINGER, listOf(at(x.pos), at(y.pos))); assertEquals("une ligne de plus", 2, g.network.size) }
                 assertEquals(n, count()); repeat(1200) { s.step(1 / 60f) }; assertEquals("rien ne pousse", n, count()); v.speed = 1
             }
-            Thread.sleep(500)
+            rest(500)
         }
+    }
+
+    /** Un coup de gomme se reprend : la ville revient telle qu'elle etait, sans que la vue bouge. */
+    @Test fun undone() = scene { act ->
+        ui(act) { a -> a.game.start(Sim.of(Game.RAIL, "paris", 5, free = true).apply { state.nextStation = 1e9f }) }
+        rest(4000)
+        fun knob(v: GameView) = v.button(4) to 92 * v.dp
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; stroke(v, TOOL_TYPE_FINGER, listOf(knob(v))); assertFalse("ouvrir ne change rien", v.sim!!.state.vast) }
+        rest(1500); var n = 0; var id = 0; var zoom = 0f
+        ui(act) { a -> val v = a.game; val s = v.sim!!; val k = knob(v); val dp = v.dp
+            val x = s.state.stations.first(); id = x.id; n = s.state.stations.size; zoom = v.cam.scale
+            stroke(v, TOOL_TYPE_FINGER, listOf(k.first - 220 * dp to k.second + 22 * dp)); assertTrue(v.atelier.armed!!.erase)
+            stroke(v, TOOL_TYPE_FINGER, listOf(v.cam.sx(x.pos) to v.cam.sy(x.pos))); assertEquals("gommee", n - 1, s.state.stations.size) }
+        rest(700); 
+        ui(act) { a -> val v = a.game; val k = knob(v); val dp = v.dp
+            stroke(v, TOOL_TYPE_FINGER, listOf(k.first - 220 * dp to k.second + 128 * dp)); assertEquals("revenue", n, v.sim!!.state.stations.size); assertTrue(v.sim!!.state.stations.any { it.id == id }); assertTrue("palette ouverte", v.atelier.open); assertEquals(zoom, v.cam.scale, .01f) }
+        rest(800)
     }
 
     /** Appareil photo de la maquette : une copie de la ville pose, la photo arrive dans la galerie, la vraie partie n'a pas bouge. */
     @Test fun finder() = scene { act ->
         fun shots() = act.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("width", "height"), "_display_name LIKE 'Mini Transport %'", null, "_id DESC")!!.use { c -> List(c.count) { c.moveToNext(); c.getInt(0) to c.getInt(1) } }
         ui(act) { a -> a.game.start(Sim.of(Game.ROAD, "paris", 5)); a.game.solid(true); a.game.covered = false; a.game.hidden = false }
-        for (i in 0..80) { Thread.sleep(1500); var deep = false; ui(act) { deep = it.game.depth >= 1f }; if (deep) break }
-        Thread.sleep(2500); val had = shots().size; var time = 0f; var truth: Sim? = null
+        for (i in 0..200) { Thread.sleep(1500); var deep = false; ui(act) { deep = it.game.depth >= 1f }; if (deep) break }
+        rest(2500); val had = shots().size; var time = 0f; var truth: Sim? = null
         ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; assertTrue("maquette", v.depth >= 1f); truth = v.sim; time = v.sim!!.state.time; stroke(v, TOOL_TYPE_FINGER, listOf(v.button(3) to 86 * v.dp)); assertTrue("sorti", v.finder.on); assertNotSame(truth, v.sim); assertSame(truth, v.played); time = truth!!.state.time }
-        Thread.sleep(3000)
+        rest(3000)
         fun knob(v: GameView, name: String): Pair<Float, Float> { val m = Finder::class.java.getDeclaredMethod("get" + name).apply { isAccessible = true }; @Suppress("UNCHECKED_CAST") return m.invoke(v.finder) as Pair<Float, Float> }
         fun dial(v: GameView, i: Int): Pair<Float, Float> { val m = Finder::class.java.getDeclaredMethod("dialSpot", Int::class.java).apply { isAccessible = true }; @Suppress("UNCHECKED_CAST") return m.invoke(v.finder, i) as Pair<Float, Float> }
         ui(act) { a -> val v = a.game; val f = v.finder
@@ -423,21 +440,21 @@ class GestureTest {
     @Test fun aboard() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { open(900, 901); open(901, 902) }); a.game.solid(true); a.game.covered = false; a.game.hidden = false }
         for (i in 0..240) { Thread.sleep(1500); var deep = false; ui(act) { it.game.covered = false; it.game.hidden = false; deep = it.game.depth >= 1f }; if (deep) break }
-        Thread.sleep(2500); var was = 0f to 0f; var size = 0f; var id = -1
+        rest(2500); var was = 0f to 0f; var size = 0f; var id = -1
         ui(act) { a -> val v = a.game; val s = v.sim!!; assertTrue("maquette", v.depth >= 1f); v.speed = 1; was = v.panX to v.panY; size = v.cam.scale; stroke(v, TOOL_TYPE_FINGER, listOf(v.button(2) to 86 * v.dp)); assertTrue("a bord", v.ride.on) }
-        for (k in 0..4) { Thread.sleep(3000); ui(act) { a -> val v = a.game; id = v.sim!!.state.fleet.first { v.ride.isOn(it.id) }.id; val p = v.poses[id]!!; if (k > 0) { assertTrue("de pres ${v.cam.scale / size}", v.cam.scale > size * 2.5f); assertTrue("au milieu ${v.x(p) / v.width} ${v.y(p) / v.height}", v.x(p) / v.width in .3f..(.7f) && v.y(p) / v.height in .3f..(.8f)) } } }
+        for (k in 0..4) { rest(3000); ui(act) { a -> val v = a.game; id = v.sim!!.state.fleet.first { v.ride.isOn(it.id) }.id; val p = v.poses[id]!!; if (k > 0) { assertTrue("de pres ${v.cam.scale / size}", v.cam.scale > size * 2.5f); assertTrue("au milieu ${v.x(p) / v.width} ${v.y(p) / v.height}", v.x(p) / v.width in .3f..(.7f) && v.y(p) / v.height in .3f..(.8f)) } } }
         ui(act) { a -> val v = a.game; val n = v.sim!!.state.network.size; stroke(v, TOOL_TYPE_FINGER, listOf(v.width * .12f to v.height * .5f, v.width * .3f to v.height * .6f)); assertFalse("descendu", v.ride.on); assertEquals("rien n'est trace", n, v.sim!!.state.network.size) }
         for (i in 0..60) { Thread.sleep(500); var still = true; ui(act) { still = it.game.ride.live }; if (!still) break }
         ui(act) { a -> val v = a.game; assertFalse(v.ride.live); assertEquals("la vue d'avant", was.first, v.panX, 2f); assertEquals(was.second, v.panY, 2f); assertEquals(size, v.cam.scale, size * .02f); assertEquals(0f, v.yaw, .02f); assertEquals(Camera.TILT, v.pitch, .02f)
             // Deux touchers sur la rame y montent aussi.
             v.speed = 0; val p = v.poses[id]!!; repeat(2) { stroke(v, TOOL_TYPE_FINGER, listOf(v.x(p) to v.y(p))) }; assertTrue("deux touchers", v.ride.on); v.ride.leave() }
-        Thread.sleep(3000); ui(act) { a -> a.game.solid(false) }
+        rest(3000); ui(act) { a -> a.game.solid(false) }
     }
 
     /** Telepherique : la croix de la legende, le cable lache dans le vide, le cable repose ailleurs. */
     @Test fun cable() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.day = 9; state.time = Sim.DAY * 9.2f }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val id = BULLET + 1
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -453,7 +470,7 @@ class GestureTest {
     /** Un troncon tire dans le vide change de forme et garde ses arrets ; la forme survit a une reprise. */
     @Test fun reshape() = scene { act ->
         ui(act) { a -> a.game.start(three(Station(903, Place.ROND, 1160f, 480f, 0f)).apply { state.stations.removeAll { it.id in 901..902 } }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -469,7 +486,7 @@ class GestureTest {
     /** Un cable ne se decroche pas d'un geste a cote, et une ligne rangee par erreur se reprend. */
     @Test fun regrets() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.cables = 1; state.taxis = 1 }) }
-        Thread.sleep(4000)
+        rest(4000)
         var spot = 0f to 0f
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
@@ -478,7 +495,7 @@ class GestureTest {
             stroke(v, TOOL_TYPE_FINGER, listOf(m, off(20f))); assertEquals("a cote, le cable tient", 1, s.state.network.size)
             stroke(v, TOOL_TYPE_FINGER, listOf(m, off(70f))); assertEquals("tire franchement, il part", 0, s.state.network.size)
         }
-        Thread.sleep(700)
+        rest(700)
         ui(act) { a -> val v = a.game; spot = v.backSpot() ?: error("pas de fleche"); stroke(v, TOOL_TYPE_FINGER, listOf(spot)); assertEquals("repris", BULLET + 1, v.sim!!.state.network.single().id) }
     }
 
@@ -486,7 +503,7 @@ class GestureTest {
     @Test fun brushed() = scene { act ->
         var side = V2(0f, 0f); val f = P(0, TOOL_TYPE_FINGER, 0f, 0f)
         ui(act) { a -> a.game.start(three().apply { state.stations.removeAll { it.id == 902 } }) }
-        Thread.sleep(4000)
+        rest(4000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -499,7 +516,7 @@ class GestureTest {
             for (i in 1..12) { at(V2(560f + 150f * i / 12, 340f)).let { f.x = it.first; f.y = it.second }; send(v, ACTION_MOVE, listOf(f)) }
             assertTrue("pas encore", s.state.network.isEmpty())
         }
-        Thread.sleep(1200)
+        rest(1200)
         ui(act) { a -> val v = a.game; send(v, ACTION_CANCEL, listOf(f)); assertEquals("arretee dessus", listOf(900, 904), v.sim!!.state.network.single().stops) }
     }
 
@@ -515,7 +532,7 @@ class GestureTest {
             s.state.shops += Shop(500, 0, Cell.of(o + V2(120f, 0f)), 0, 0f)
             a.game.start(Sim(s.state))
         }
-        Thread.sleep(2500)
+        rest(2500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -526,7 +543,7 @@ class GestureTest {
             s.state.roads.toList().forEach { k -> Cell.ends(k).let { (x, y) -> s.dropRoad(x, y) } }; s.state.shops.clear()
             val t = Sim(s.state); a.game.start(t)
         }
-        Thread.sleep(1500)
+        rest(1500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -550,7 +567,7 @@ class GestureTest {
             for (i in 0..2) s.state.houses += House(510 + i, 0, Cell.of(o + V2(80f + 80f * i, 40f)), 0f)
             a.game.start(Sim(s.state))
         }
-        Thread.sleep(2500)
+        rest(2500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -580,7 +597,7 @@ class GestureTest {
             for (i in 0..1) s.state.houses += House(510 + i, 0, Cell.of(o + V2(80f + 160f * i, 40f)), 0f)
             a.game.start(Sim(s.state))
         }
-        Thread.sleep(2500)
+        rest(2500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -597,7 +614,7 @@ class GestureTest {
 
     @Test fun carry() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.trams = 4; state.wagons = 2 }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val up = 30 * v.dp
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -619,7 +636,7 @@ class GestureTest {
     /** L'aeroport se retire par sa piste, le pole en maintenant sa station puis en tirant. */
     @Test fun gear() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.airports = 2; state.hubs = 1; state.planes = 1 }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
             fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
@@ -631,7 +648,7 @@ class GestureTest {
         // Maintenir la station, puis tirer.
         var hold: P? = null
         ui(act) { a -> val v = a.game; val q = v.sim!!.station(902).pos; hold = P(0, TOOL_TYPE_FINGER, v.cam.sx(q), v.cam.sy(q)); send(v, ACTION_DOWN, listOf(hold!!)) }
-        Thread.sleep(4000)
+        rest(4000)
         ui(act) { a -> val v = a.game; val p = hold!!; val (x, y) = dot(v, 0); repeat(10) { p.x += (x - p.x) * .4f; p.y += (y - p.y) * .4f; send(v, ACTION_MOVE, listOf(p)) }; send(v, ACTION_UP, listOf(p))
             assertFalse("pole retire", v.sim!!.station(902).hub); assertEquals(1, v.sim!!.hubsFree()) }
     }
@@ -639,11 +656,11 @@ class GestureTest {
     /** L'avion avance toujours dans le sens de son nez, au sol comme en l'air, et ne tourne pas d'un coup. */
     @Test fun planes() = scene { act ->
         ui(act) { a -> a.game.start(three(Station(903, Place.ETOILE, 1360f, 560f, 0f)).apply { state.airports = 3; state.planes = 2; state.stations.first { it.id == 902 }.let { state.stations -= it; state.stations += Station(902, Place.TRIANGLE, 900f, 760f, 0f) } }) }
-        Thread.sleep(5000)
+        rest(5000)
         val bad = ArrayList<String>(); val last = HashMap<Int, Pair<V2, V2>>()
         ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 1; val s = v.sim!!; for (id in listOf(900, 902, 903)) assertTrue(s.addAirport(s.station(id))); assertEquals(2, s.state.fleet.count { flies(it.line) }) }
         val end = SystemClock.uptimeMillis() + 40_000; var flown = 0; var k = 0
-        while (SystemClock.uptimeMillis() < end) { Thread.sleep(16); if (++k == 900) ui(act) { a -> val s = a.game.sim!!; s.state.fleet.firstOrNull { flies(it.line) && !it.stopped }?.let { t -> s.divert(t, listOf(900, 902, 903).first { it !in s.line(t.line)!!.stops }.let(s::station)) } }
+        while (SystemClock.uptimeMillis() < end) { rest(16); if (++k == 900) ui(act) { a -> val s = a.game.sim!!; s.state.fleet.firstOrNull { flies(it.line) && !it.stopped }?.let { t -> s.divert(t, listOf(900, 902, 903).first { it !in s.line(t.line)!!.stops }.let(s::station)) } }
             ui(act) { a -> val v = a.game; val s = v.sim!!; for (t in s.state.fleet) if (flies(t.line)) { val p = v.cam.turn(v.plane(s, t).first); val w = v.turns[t.id] ?: continue; val d = V2(kotlin.math.cos(w), kotlin.math.sin(w)); if (!t.stopped) flown++; if (k < 90) continue
                 last[t.id]?.let { (q, e) -> val m = p - q; if (m.len > .6f && (m.x * d.x + m.y * d.y) / m.len < .3f) bad += "recule ${"%.1f".format(m.len)} arret=${t.stopped} s=${t.s.toInt()}"
                     if (d.x * e.x + d.y * e.y < .5f && m.len > .6f) bad += "tourne d'un coup s=${t.s.toInt()}" }
@@ -654,10 +671,10 @@ class GestureTest {
     /** Le ferry avance dans le sens de sa proue : il fait demi-tour a quai, pas en marche arriere au milieu de l'eau. */
     @Test fun ferries() = scene { act ->
         ui(act) { a -> a.game.start(Sim("budapest", 5).apply { state.ports = 3; state.nextStation = 1e9f }) }
-        Thread.sleep(5000)
+        rest(5000)
         ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 2; val s = v.sim!!; val (p, q) = s.shores().first(); s.addPort(p); s.addPort(q) }
         val bad = ArrayList<String>(); var far = 0f; var back = 0f; var last: V2? = null; var k = 0; val end = SystemClock.uptimeMillis() + 120_000; var legs = 0; var from = -1
-        while (SystemClock.uptimeMillis() < end && legs < 5) { Thread.sleep(16); k++
+        while (SystemClock.uptimeMillis() < end && legs < 5) { rest(16); k++
             ui(act) { a -> val v = a.game; val s = v.sim!!; s.state.stations.forEach { it.overload = 0f }; val t = s.state.fleet.first { it.line == SEA }; if (t.from != from) { from = t.from; legs++ }
                 val p = v.cam.turn(v.carAt(s, t, 0).first); val w = v.turns[t.id] ?: return@ui; val d = V2(kotlin.math.cos(w), kotlin.math.sin(w))
                 last?.let { q -> val m = p - q; if (m.len > .2f && legs > 1 && !t.stopped) { far += m.len; if (m.x * d.x + m.y * d.y < 0f) { back += m.len; bad += "s=${t.s.toInt()}/${t.path?.length?.toInt()} de ${m.len.toInt()} arret=${t.stopped} k=$k" } } }
@@ -668,13 +685,13 @@ class GestureTest {
     /** Tourner le telephone en plein geste, carte deplacee et agrandie : la ville revient entiere, et rien ne reste en main. */
     @Test fun turned() = scene { act ->
         ui(act) { a -> a.game.start(three()) }
-        Thread.sleep(3000)
+        rest(3000)
         var wide = false; ui(act) { wide = it.game.width > it.game.height }
         val ways = listOf(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         for (way in if (wide) ways.reversed() + ways[1] else ways + ways[0]) {
             ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; v.zoom = 2.2f; v.panX = 400f; v.panY = -250f; v.camera(v.sim!!, 0f)
                 val p = P(0, TOOL_TYPE_FINGER, v.cam.sx(v.sim!!.station(900).pos), v.cam.sy(v.sim!!.station(900).pos)); send(v, ACTION_DOWN, listOf(p)); p.x += 120f; send(v, ACTION_MOVE, listOf(p)); a.requestedOrientation = way }
-            Thread.sleep(3500)
+            rest(3500)
             ui(act) { a -> val v = a.game; assertEquals(way == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, v.width > v.height)
                 assertNull("geste fini", GameView::class.java.getDeclaredField("drag").apply { isAccessible = true }.get(v)); assertEquals("recadre", 1f, v.zoom, .01f)
                 for (st in v.sim!!.state.stations) { val x = v.cam.sx(st.pos); val y = v.cam.sy(st.pos); assertTrue("station hors de l'ecran $x $y", x > 0 && x < v.width && y > 0 && y < v.height) }
@@ -700,7 +717,7 @@ class GestureTest {
                 s.state.shops += Shop(500, 0, b, 0, 0f, pins = 4); s.state.houses += House(510, 0, h, 0f); s.state.cars += Car(511, 510)
                 a.game.start(Sim(s.state))
             }
-            Thread.sleep(2500)
+            rest(2500)
             ui(act) { a ->
                 val v = a.game; v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!; val dp = v.resources.displayMetrics.density
@@ -738,7 +755,7 @@ class GestureTest {
                 assertTrue("demande emportee", s.state.delivered >= 1)
                 v.speed = 1
             }
-            Thread.sleep(1500)
+            rest(1500)
         }
     }
 
@@ -746,7 +763,7 @@ class GestureTest {
     @Test fun train() {
         scene { act ->
             ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.trams = 4; state.wagons = 2 }) }
-            Thread.sleep(2500)
+            rest(2500)
             ui(act) { a ->
                 val v = a.game; v.covered = false; v.hidden = false; v.speed = 0
                 val s = v.sim!!; val dp = v.resources.displayMetrics.density
@@ -764,7 +781,7 @@ class GestureTest {
                 assertFalse("le tram est parti sur la ligne", s.bare(l)); assertEquals(free - 1, s.tramsFree())
                 v.speed = 1
             }
-            Thread.sleep(2500)
+            rest(2500)
         }
     }
 
@@ -774,7 +791,7 @@ class GestureTest {
             val look = MainActivity::class.java.declaredMethods.first { it.name.startsWith("setLook") }.apply { isAccessible = true }
             for (k in listOf(2, 1, 2)) {
                 ui(act) { look.invoke(it, k) }
-                Thread.sleep(700)
+                rest(700)
                 ui(act) { assertEquals("theme $k", k == 2, it.game.dark) }
             }
             ui(act) { look.invoke(it, 0) }
@@ -787,6 +804,11 @@ class GestureTest {
         try { block(act) } finally { ui(act) { it.game.visibility = android.view.View.GONE } }
     }
 
+    private var live: MainActivity? = null
+    /** Attend ce temps a l'horloge du jeu : une machine chargee dessine moins d'images, et la ville y vit plus lentement. */
+    private fun rest(ms: Int) { val v = live?.game; val c0 = v?.clock ?: 0f; val t0 = System.currentTimeMillis(); Thread.sleep(ms.toLong())
+        while (v != null && v.clock - c0 < ms * .0009f && System.currentTimeMillis() - t0 < ms * 7L) Thread.sleep(60) }
+
     /** Ecran ouvert, trouve sans attendre l'inactivite. Argument « couche » : la meme serie, telephone couche. */
     private fun open(): MainActivity {
         val i = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -794,12 +816,12 @@ class GestureTest {
         i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
         if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("couche") != null) {
             ui(a!!) { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            Thread.sleep(2500)
+            rest(2500)
             ui(a!!) { assertTrue("couche", it.game.width > it.game.height) }
         }
         // Argument « maquette » : les memes gestes, camera penchee.
-        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maquette") != null) { ui(a!!) { it.game.leaning = true }; Thread.sleep(500) }
-        return a!!
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("maquette") != null) { ui(a!!) { it.game.leaning = true }; rest(500) }
+        live = a; return a!!
     }
 
     /** Sur le fil d'affichage, sans attendre l'inactivite : un jeu anime n'est jamais inactif. */
@@ -814,7 +836,7 @@ class GestureTest {
     @Test fun wagonAndOver() {
         scene { act ->
             ui(act) { it.game.start(Sim("bordeaux", 5).apply { state.bridges = 9; state.wagons = 1; state.nextStation = 1e9f; state.delivered = 137 }) }
-            Thread.sleep(2500)
+            rest(2500)
             ui(act) { a ->
                 val v = a.game
                 v.covered = false; v.hidden = false; v.speed = 0
@@ -834,7 +856,7 @@ class GestureTest {
                 for (x in s.state.stations) { repeat(30) { x.waiting += Place.LOSANGE }; x.overload = .99f }
                 v.speed = 1
             }
-            Thread.sleep(9000)
+            rest(9000)
             val shot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             ui(act) { a ->
                 assertEquals(Phase.OVER, a.game.sim!!.state.phase)
@@ -846,7 +868,7 @@ class GestureTest {
     /** En maquette : deux doigts font tourner la carte, l'inclinent, et le point tenu reste sous les doigts. */
     @Test fun orbit() = scene { act ->
         ui(act) { it.game.start(Sim("bordeaux", 5)); it.game.leaning = true }
-        Thread.sleep(2500)
+        rest(2500)
         ui(act) { a ->
             val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val x = v.width / 2f; val y = v.height / 2f; val r = v.width.coerceAtMost(v.height) * .3f
             fun two(at: (Float) -> List<Pair<Float, Float>>) {
@@ -882,7 +904,7 @@ class GestureTest {
             assertTrue("gestes mal compris : $bad", bad.isEmpty())
             v.yaw = .5f; v.homing = true
         }
-        Thread.sleep(3000)
+        rest(3000)
         ui(act) { a -> assertEquals("retour au nord", 0f, a.game.yaw, 0f); assertEquals(Camera.TILT, a.game.pitch, 0f) }
     }
 }

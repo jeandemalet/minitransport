@@ -171,6 +171,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         invalidate()
     }
 
+    /** La meme ville, telle qu'elle etait un instant plus tot : la vue et l'allure ne bougent pas. */
+    internal fun restore(s: Sim) {
+        val v = floatArrayOf(zoom, panX, panY, yaw, pitch); val pace = speed; start(s)
+        zoom = v[0]; panX = v[1]; panY = v[2]; yaw = v[3]; pitch = v[4]; speed = pace; opened = clock - 9f; entry = clock - 9f; unveil = clock - 9f
+    }
+
     // ================================================================ boucle
     /** Ecran tourne ou redimensionne : le geste en cours se termine proprement et la ville se recadre. */
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -196,10 +202,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (drag != null || gesture != null || homing || finder.k > 0f || ride.live) stirred = clock
         val led = s.ahead
         if (!covered && clock >= wakes && dawn.isNotEmpty()) { s.events += dawn; dawn.clear() }
-        if (!covered && speed > 0 && clock >= wakes) {
+        // La ville s'arrete et repart en douceur, sauf quand une alerte la fige.
+        if (covered || halted) gait = 0f else if (gait < .04f && speed == 0) gait = 0f
+        if (!covered && (speed > 0 || gait > 0f) && clock >= wakes) {
             // En rapide, le temps reprend son pas normal tant qu'on trace ou qu'on tient une piece.
             val busy = moved && drag.let { it != null && it !is Drag.Hud && it !is Drag.Pan && it !is Drag.Hold && it !is Drag.Tool }
-            gait += ((if (speed == 2 && !busy) 2.2f else 1f) - gait) * min(1f, dt * 9f); acc += dt * gait
+            gait += ((if (speed == 0) 0f else if (speed == 2 && !busy) 2.2f else 1f) - gait) * min(1f, dt * if (speed == 0) 16f else 9f); acc += dt * gait
             s.gripped = when (val d = drag) { is Drag.Seg -> d.line; is Drag.End -> d.line; is Drag.Rope -> d.line; else -> -1 }
             while (acc >= STEP) { s.step(STEP); acc -= STEP }
         }
@@ -738,9 +746,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         drawRings(c)
         for (st in s.state.stations) drawStation(c, st)
         // Sous une colline, la rame disparait : le relief decoupe son dessin.
+        var holes: List<Path>? = null
         for (t in s.state.fleet) if (laid(t.line) && !lofty(t.line)) {
             val near = s.line(t.line)?.dug?.any { it.isNotEmpty() } == true && (0 until t.cars).any { s.land.hill(carAt(s, t, it).first, 34f) }
-            if (near) { c.save(); for (h in s.land.hills) c.clipOutPath(trace(h, true)) }
+            if (near) { c.save(); for (h in holes ?: s.land.hills.map { Path(trace(it, true)) }.also { holes = it }) c.clipOutPath(h) }
             for (k in t.cars - 1 downTo 0) { val (p, d) = carAt(s, t, k); drawCar(c, t, k, p, d) }
             if (near) c.restore()
         }
@@ -1500,14 +1509,16 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             if (r == null) { fill.color = alpha(INK, .3f); c.drawCircle(x(q), y(q), 1.4f * u, fill) } else glyph(c, r, x(q), y(q), 4.2f * u, INK) }
     }
     internal fun seat(s: Sim, t: Tram, i: Int): V2 {
-        if (hauls(t.line)) { val (p, d) = carAt(s, t, 0); return p + d * (if (t.line == TUK) 1.6f - i * 9.4f else 7f - i * 9.4f) }
-        if (t.line == KITE) { val (p, d) = carAt(s, t, 0); return p + d.perp() * (4.8f - i * 9.6f) + d * 3f }
         if (t.line == BALLOON) return carAt(s, t, 0).first + basketSeat(i)
         if (t.line == BLIMP) return carAt(s, t, 0).first + blimpSeat(i).rot((turns[t.id] ?: 0f) + cam.angle)
-        val (p, d) = carAt(s, t, i / Tram.SEATS)
-        val j = i % Tram.SEATS
+        val (p, d) = carAt(s, t, if (hauls(t.line) || t.line == KITE) 0 else i / Tram.SEATS); return seatAt(t, i, p, d)
+    }
+    /** La place i, quand la voiture qui la porte est en p, tournee vers d. */
+    private fun seatAt(t: Tram, i: Int, p: V2, d: V2): V2 {
+        if (hauls(t.line)) return p + d * (if (t.line == TUK) 1.6f - i * 9.4f else 7f - i * 9.4f)
+        if (t.line == KITE) return p + d.perp() * (4.8f - i * 9.6f) + d * 3f
         // Dans une motrice, les places reculent derriere le pare-brise.
-        val back = if (hangs(t.line) || !t.engine(i / Tram.SEATS)) 0f else if (i < Tram.SEATS) -2.5f else 2.5f
+        val j = i % Tram.SEATS; val back = if (hangs(t.line) || !t.engine(i / Tram.SEATS)) 0f else if (i < Tram.SEATS) -2.5f else 2.5f
         return p + d * (back + 6f - (j / 2) * 12f) + d.perp() * (if (j % 2 == 0) -4.6f else 4.6f)
     }
 
@@ -1670,9 +1681,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Locomotive : pleine couleur, nez effile, pare-brise sombre.
             if (k > 0) c.scale(-1f, 1f)
             val dark = mix(tint(t.line), INK, .12f).let { if (gone) alpha(it, .3f) else it }
-            fun nose(m: Float) { val e = m * u; path.rewind(); path.moveTo(-18.5f * u - e, -11f * u - e); path.lineTo(10f * u, -11f * u - e); path.quadTo(24f * u + e, -9f * u, 24f * u + e, 0f); path.quadTo(24f * u + e, 9f * u, 10f * u, 11f * u + e); path.lineTo(-18.5f * u - e, 11f * u + e); path.close() }
-            fill.color = ground; nose(1.8f); c.drawPath(path, fill)
-            fill.color = dark; nose(0f); c.drawPath(path, fill)
+            c.save(); c.scale(u, u); fill.color = ground; c.drawPath(NOSES[1], fill); fill.color = dark; c.drawPath(NOSES[0], fill); c.restore()
             if (!gone) {
                 fill.color = INK; c.drawRoundRect(12.5f * u, -7.4f * u, 17f * u, 7.4f * u, 2f * u, 2f * u, fill)
             }
@@ -1692,9 +1701,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val j = k * Tram.SEATS + i
             val r = t.riders.getOrNull(j)
             // Place libre : un point. On voit d'un coup d'oeil ce qu'une rame peut encore prendre.
-            if (r == null) { sim?.let { seat(it, t, j) }?.let { q -> fill.color = if (engine && !pale) alpha(PAPER, .5f) else alpha(INK, .3f); c.drawCircle(x(q), y(q), 1.5f * u, fill) }; continue }
+            if (r == null) { val q = seatAt(t, j, p, d); fill.color = if (engine && !pale) alpha(PAPER, .5f) else alpha(INK, .3f); c.drawCircle(x(q), y(q), 1.5f * u, fill); continue }
             if (walks.any { it.way == 1 && it.tram == t.id && it.seat == j }) continue
-            val q = sim?.let { seat(it, t, j) } ?: break
+            val q = seatAt(t, j, p, d)
             glyph(c, r, x(q), y(q), 4.5f * u, if (engine && !pale) -1 else INK)
         }
     }
@@ -1950,7 +1959,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Partie expert : une flamme au bout des etoiles.
         if (g.hard) starAt(3).let { (px, py) -> Picto.draw(c, Sign.FLAME, px, py - .5f * dp, 17 * dp, LINE_COLORS[0]) }
         // Exploit de la ville : son insigne se cercle a mesure, clignote quand on y manque, s'efface s'il est perdu.
-        s.feat?.takeIf { s.featOpen }?.let { f -> if (pinned > 1e8f) pinned = clock
+        s.feat?.takeIf { badged(s) }?.let { f -> if (pinned > 1e8f) pinned = clock
             val (px, y0) = starAt(if (g.hard) 4 else 3); val py = y0 + 1.5f * dp; val won = s.honored || g.feat; if (won && clock - honor < 2.2f) return@let
             val z = 17 * dp * spring((clock - pinned) / .5f).coerceAtLeast(0f) * (1f + (if (honor > 0f) .5f * bounce(clock - honor - 2.2f) else 0f) + .4f * bounce(clock - flunk)); val x0 = px + 3 * dp
             val dull = ease(0f, .5f, if (s.featLost) (if (flunk > 0f) clock - flunk else 9f) else 0f)
@@ -1959,9 +1968,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             if (!won && dull < 1f) { stroke.color = alpha(ink, 1f - dull); stroke.strokeWidth = 1.6f * dp; c.drawArc(x0 - z * .59f, py - z * .59f, x0 + z * .59f, py + z * .59f, -90f, 360f * (shownScore / s.featGoal.toFloat()).coerceIn(0f, 1f), false, stroke) }
         }
         // Le record approche : sa couronne se remplit au bout de la rangee, et passe au jaune quand il tombe.
-        s.rival?.let { v -> val near = shownScore / v.total.toFloat(); if (near < .75f) return@let; val (px, py) = starAt(crownSlot(s)); val x0 = px + 3 * dp; val won = s.crowned; val r = 15 * dp * (1f + if (won && crown > 0f) .5f * bounce(clock - crown - 2.2f) else 0f)
-            val k = if (won && clock - crown < 2.2f) 0f else if (won) 1f else ((near - .75f) / .25f).coerceIn(0f, 1f)
-            Picto.draw(c, Sign.CROWN, x0, py, r, alpha(ink, .17f * ease(.75f, .77f, near)))
+        s.rival?.let { v -> val base = s.aims.last(); val past = base < v.total && shownScore >= base; val near = shownScore / v.total.toFloat(); if (near < .75f && !past) return@let; val (px, py) = starAt(crownSlot(s)); val x0 = px + 3 * dp; val won = s.crowned; val r = 15 * dp * (1f + if (won && crown > 0f) .5f * bounce(clock - crown - 2.2f) else 0f)
+            val k = if (won && clock - crown < 2.2f) 0f else if (won) 1f else if (base < v.total) ((shownScore - base) / (v.total - base).toFloat()).coerceIn(0f, 1f) else ((near - .75f) / .25f).coerceIn(0f, 1f)
+            Picto.draw(c, Sign.CROWN, x0, py, r, alpha(ink, .17f))
             if (k > 0f) { c.save(); c.clipRect(x0 - r, py + r * .4f - r * .85f * k, x0 + r, py + r); Picto.draw(c, Sign.CROWN, x0, py, r, if (won) LINE_COLORS[2] else ink); c.restore() } }
         // Trois etoiles a gagner ; la prochaine se remplit.
         if (!g.free) s.aims.let { all -> all.forEachIndexed { i, goal ->
@@ -2205,7 +2214,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Instant ou le record est tombe. */
     private var crown = -9f
-    private fun crownSlot(s: Sim) = 3 + (if (s.state.hard) 1 else 0) + (if (s.feat != null && s.featOpen) 1 else 0)
+    /** L'insigne se montre des que l'exploit est annonce, sauf s'il etait deja manque : on ne montre pas ce qu'on vient de perdre sans le savoir. */
+    private fun badged(s: Sim) = s.feat != null && s.featOpen && (!s.featLost || flunk > 0f || s.honored)
+    private fun crownSlot(s: Sim) = 3 + (if (s.state.hard) 1 else 0) + (if (badged(s)) 1 else 0)
     /** Etoile gagnee : elle surgit au milieu de l'ecran, tourne, puis file se ranger sous le compteur. Une couronne pour le record. */
     internal fun drawMedal(c: Canvas) { prize(c, Sign.STAR, clock - medal, rank - 1, 0f); sim?.let { prize(c, Sign.CROWN, clock - crown, crownSlot(it), 3 * dp) } }
     private fun prize(c: Canvas, sign: Sign, t: Float, slot: Int, dx: Float) {
@@ -2475,7 +2486,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
         /** Route en cours : carreaux deja parcourus par ce trait. */
-        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Ce qu'il reste du tour d'un batiment ; refus deja dit. */ val round = ArrayList<Int>(); var told = false; var balked = false; /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
+        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Ce qu'il reste du tour d'un batiment ; refus deja dit. */ val round = ArrayList<Int>(); var told = false; var balked = ""; /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
         data object Dig : Drag
         data object Tool : Drag
         /** Toucher simple : aucune ligne libre a tracer. */
@@ -3008,7 +3019,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val had = s.net.has(a, b)
             // Refuse : on le dit une fois, et le trait reprend des que le doigt revient ou l'on peut.
             val n = s.events.size
-            if (!s.addRoad(a, b)) { if (g.balked) while (s.events.size > n) s.events.removeAt(s.events.size - 1); g.balked = true; g.round.clear(); return }
+            if (!s.addRoad(a, b)) { val why = (s.events.lastOrNull() as? Event.Refused)?.why.orEmpty(); if (g.balked == why) while (s.events.size > n) s.events.removeAt(s.events.size - 1); g.balked = why; g.round.clear(); return }
             g.way += b; g.own += !had && s.net.has(a, b)
             tick()
             // Arrivee a une maison ou a un batiment : la route est finie.
@@ -3096,6 +3107,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Formes de rayon 1, et les quatre pans d'un toit : un seul trace chacun, mis a l'echelle au moment de dessiner. */
         private fun shut(q: List<V2>) = Path().apply { for ((i, v) in q.withIndex()) if (i == 0) moveTo(v.x, v.y) else lineTo(v.x, v.y); close() }
         internal val FIGURES = Array(Place.entries.size) { shut(Glyphs.of(Place.entries[it])) }
+        /** Nez d'une locomotive, a l'echelle de la carte ; le second deborde pour son lisere. */
+        private val NOSES = listOf(0f, 1.8f).map { e -> Path().apply { moveTo(-18.5f - e, -11f - e); lineTo(10f, -11f - e); quadTo(24f + e, -9f, 24f + e, 0f); quadTo(24f + e, 9f, 10f, 11f + e); lineTo(-18.5f - e, 11f + e); close() } }
         internal val ROOF = listOf(listOf(V2(12f, -15f), V2(12f, 15f), V2(0f, 5f), V2(0f, -5f)), listOf(V2(12f, 15f), V2(-12f, 15f), V2(0f, 5f)),
             listOf(V2(-12f, 15f), V2(-12f, -15f), V2(0f, -5f), V2(0f, 5f)), listOf(V2(-12f, -15f), V2(12f, -15f), V2(0f, -5f))).map(::shut)
         /** Une bretelle quitte la chaussee a cette distance du carrefour. */
