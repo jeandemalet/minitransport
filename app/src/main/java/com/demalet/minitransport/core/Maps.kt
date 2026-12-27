@@ -213,7 +213,7 @@ val PEAKS_6 = mapOf("lyon" to 2, "geneve" to 3, "budapest" to 1, "montreal" to 1
 /** Le moyen de transport propre a chaque ville, en plus du tram et de l'avion : un seul, pour que la carte reste lisible. */
 val SPECIAL = mapOf("paris" to Gift.TAXI, "bordeaux" to Gift.FERRY, "londres" to Gift.METRO, "lyon" to Gift.CABLE, "geneve" to Gift.FERRY, "budapest" to Gift.METRO, "montreal" to Gift.METRO,
     "berlin" to Gift.DIRIGEABLE, "newyork" to Gift.TAXI, "lasvegas" to Gift.MONORAIL, "lecaire" to Gift.MONTGOLFIERE, "jaipur" to Gift.CERFVOLANT, "bangkok" to Gift.TUKTUK, "sanfrancisco" to Gift.CABLE, "osaka" to Gift.SHINKANSEN, "petersbourg" to Gift.FERRY,
-    "rome" to Gift.METRO, "sydney" to Gift.FERRY, "rio" to Gift.CABLE, "istanbul" to Gift.FERRY, "tokyo" to Gift.SHINKANSEN, "hongkong" to Gift.CABLE)
+    "rome" to Gift.TUKTUK, "sydney" to Gift.FERRY, "rio" to Gift.CABLE, "istanbul" to Gift.FERRY, "tokyo" to Gift.SHINKANSEN, "hongkong" to Gift.CABLE)
 
 /** Villes arrivees avec la 7.0, hors des anciennes listes de records. */
 val ADDED = setOf("lasvegas", "jaipur", "bangkok", "rome", "sydney", "rio")

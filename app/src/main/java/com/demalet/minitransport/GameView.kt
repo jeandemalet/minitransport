@@ -683,6 +683,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Note qu'une maquette est a l'ecran, tant qu'elle y est (Store.deep). */
     internal var awake = false; private var sunk = false
     internal fun dive() { val b = awake && solid && !hidden && !demo; if (b != sunk) { sunk = b; store.deep = b } }
+    /** Partie perdue : les anneaux des autres lieux se referment, celui de la cause reste seul. */
+    private fun hush(s: Sim, p: V2) = if (s.state.phase != Phase.OVER || s.fatalPos()?.let { it.dist(p) < 30f } != false) 1f else 1f - ease(0f, .12f, focus)
     private fun scene(c: Canvas, s: Sim, ns: Long) {
         val d = diorama; dive()
         // Revenue au plan, la maquette ne garde ni ecran ni tampons.
@@ -710,14 +712,14 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             if (gripK > .02f) for (k in s.state.highways) if ((drag as? Drag.Way)?.old != k || !moved) flown(s, k).pts.let { listOf(it.first(), it.last()) }.forEach { q -> fill.color = mix(LINE_COLORS[2], INK, .35f); c.drawCircle(x(q), y(q), 12f * cam.scale * gripK, fill); fill.color = PAPER; c.drawCircle(x(q), y(q), 6.5f * cam.scale * gripK, fill) }
             (drag as? Drag.Road)?.let { w -> val p = Cell.pos(w.way.last()); stroke.color = LINE_COLORS[0]; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p), (17f + 2f * sin(clock * 9f)) * cam.scale, stroke) }
             if (gridK > .02f) { stroke.color = alpha(ink, .3f * gridK); stroke.strokeWidth = 3f * cam.scale; c.drawPoints(dots2, stroke) }
-            for (b in s.state.shops) if (b.overload > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()); val px = x(b.body); val py = y(b.body)
+            for (b in s.state.shops) if (b.overload > 0f && hush(s, b.body) > 0f) { val o = 47f * cam.scale * (1f + .05f * beat()) * hush(s, b.body); val px = x(b.body); val py = y(b.body)
                 stroke.strokeWidth = 7f * cam.scale; stroke.color = alpha(ALERT, .22f * ease(0f, .012f, b.overload)); c.drawOval(px - o, py - o * .8f, px + o, py + o * .8f, stroke)
                 stroke.strokeWidth = 5f * cam.scale; stroke.color = ALERT; c.drawArc(px - o, py - o * .8f, px + o, py + o * .8f, -90f, 360f * b.overload.coerceIn(0f, 1f), false, stroke) }
         } else { for (l in ghosts) { val z = 1f - (clock - l.t0) / .28f; stroke.color = l.color; band(c, l.pts, LINE_W * z * z) }; drawIdle(c, s); drawDrag(c, s) }
         if (s.state.road) habits.above(c, s)
         drawRings(c)
         s.state.fleet.firstOrNull { it.id == couple }?.let { t -> val p = carAt(s, t, 0).first; stroke.color = ink; stroke.strokeWidth = 3f * cam.scale; c.drawCircle(x(p), y(p) - 8f * cam.scale, (28f + 2f * sin(clock * 10f)) * cam.scale, stroke) }
-        if (!s.state.road) { for (st in s.state.stations) if (st.overload > 0f) alert(c, x(st.pos), y(st.pos), (if (st.hub) 46f else 38f) * cam.scale, st.overload); drawHeld(c, s) }
+        if (!s.state.road) { for (st in s.state.stations) if (st.overload > 0f && hush(s, st.pos) > 0f) alert(c, x(st.pos), y(st.pos), (if (st.hub) 46f else 38f) * cam.scale * hush(s, st.pos), st.overload); drawHeld(c, s) }
         (drag as? Drag.Plane)?.takeIf { moved }?.let { g -> s.state.fleet.firstOrNull { it.id == g.id } }?.let { drawPlane(c, s, it) }
         habits.drift(c, s)
     }

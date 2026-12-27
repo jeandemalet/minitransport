@@ -14,7 +14,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private val hard = rank.pow(.6f)
     val peaks = if (state.crests) PEAKS[state.city] ?: 0 else if (state.road && state.peaks) PEAKS_6[state.city] ?: 0 else 0
     /** Moyen de transport propre a la ville ; les parties d'avant la 7.0 gardent tous ceux qu'elles ont. */
-    val special = if (state.road) null else SPECIAL[state.city]
+    /** Rome est passee du metro aux tuk-tuks en 11.16 : une partie qui a deja son metro le garde. */
+    val special = if (state.road) null else SPECIAL[state.city]?.let { if (it == Gift.TUKTUK && state.metros > 0) Gift.METRO else it }
     val land = given ?: city.terrain(state.layout, if (state.road && !state.peaks && rank > .1f) 1 + (rank * 2.4f).toInt() else 0, peaks)
     val events = ArrayList<Event>()
     private var cost: Map<Int, FloatArray> = emptyMap()
