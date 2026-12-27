@@ -487,6 +487,41 @@ class GestureTest {
         ui(act) { a -> val v = a.game; send(v, ACTION_CANCEL, listOf(f)); assertEquals("arretee dessus", listOf(900, 904), v.sim!!.state.network.single().stops) }
     }
 
+    /** Tiree a travers un batiment, la rue en fait le tour ; un rond-point ne se colle pas a un autre, et revient a sa place s'il est mal lache. */
+    @Test fun roundTheShop() = scene { act ->
+        var o = V2(0f, 0f)
+        ui(act) { a ->
+            val s = Sim("bordeaux", 5, road = true).apply { state.nextHouse = 1e9f; state.roadStock = 60; state.roundStock = 2; state.shops.clear(); state.houses.clear(); state.cars.clear() }
+            val c = s.land.center; var h = -1
+            search@ for (y in -4..4) for (x in -14..6) { val p = V2(c.x + x * 40f, c.y + y * 40f)
+                if ((0..9).all { k -> (-3..3).all { l -> !s.land.water(p + V2(k * 40f, l * 40f), 30f) && !s.land.hill(p + V2(k * 40f, l * 40f)) } }) { h = Cell.of(p); break@search } }
+            assertTrue("place trouvee", h >= 0); o = Cell.pos(h)
+            s.state.shops += Shop(500, 0, Cell.of(o + V2(120f, 0f)), 0, 0f)
+            a.game.start(Sim(s.state))
+        }
+        Thread.sleep(2500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            val b = s.state.shops[0]; val mid = Cell.pos(Cell.of(b.body)); val from = Cell.of(mid + b.way * -80f)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(Cell.pos(from)), at(mid), at(b.pos)))
+            assertTrue("contourne : ${s.state.roads.map { Cell.ends(it).let { (x, y) -> Cell.pos(x) - o to Cell.pos(y) - o } }}, refus ${s.events.filterIsInstance<Event.Refused>().map { it.why }}", s.net.length(from, b.cell) < 1e8f)
+            assertTrue("jamais dessous", s.state.roads.none { k -> Cell.ends(k).toList().any(s::shut) })
+            s.state.roads.toList().forEach { k -> Cell.ends(k).let { (x, y) -> s.dropRoad(x, y) } }; s.state.shops.clear()
+            val t = Sim(s.state); a.game.start(t)
+        }
+        Thread.sleep(1500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            for (i in 0..4) assertTrue(s.addRoad(Cell.of(o + V2(40f * i, 0f)), Cell.of(o + V2(40f * i + 40f, 0f))))
+            for (i in 2..3) assertTrue(s.addRoad(Cell.of(o + V2(40f * i, 0f)), Cell.of(o + V2(40f * i, if (i == 2) -40f else 40f))))
+            val p = Cell.of(o + V2(80f, 0f)); val q = Cell.of(o + V2(120f, 0f))
+            assertTrue(s.addRound(p)); assertFalse("pas colle", s.addRound(q)); assertFalse(s.roomy(q))
+            assertFalse("deja la", s.putBack(Gift.ROND, p)); s.state.rounds.remove(p); assertTrue("revient", s.putBack(Gift.ROND, p)); assertEquals(1, s.roundsFree())
+        }
+    }
+
     /** Une rue relie en passant les maisons qu'elle longe ; pincer pour agrandir ne laisse ni rue ni trou. */
     @Test fun alongTheHouses() = scene { act ->
         var o = V2(0f, 0f)

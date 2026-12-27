@@ -265,6 +265,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Demandes par seconde d'un batiment : ce que ses maisons peuvent servir par une route directe, fois la pression. */
     private fun orders(s: Shop): Float {
+        // Personne de sa couleur n'habite encore la ville.
+        if (state.houses.none { it.color == s.color }) return 0f
         // Une maison neuve ne pese qu'une fois reliee, ou au bout d'un moment : la relier rapporte, sa naissance ne punit pas.
         val homes = state.houses.count { it.color == s.color && (net.touches(it.cell) || state.time - it.born > SETTLE) }.coerceAtLeast(1)
         // Une seule entree par batiment : au-dela d'un quartier normal, elle sature avant les voitures.
@@ -431,7 +433,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val before = bridgesUsed(); val dug = net.tunnels; net.add(a, b)
             if (bridgesUsed() > state.bridges && bridgesUsed() > before || net.tunnels > state.tunnels && net.tunnels > dug) net.drop(a, b) } } while (state.roads.size > had)
         for (k in w.highways) if (k !in state.highways && highwaysFree() > 0) { val (a, b) = Cell.ends(k); if (ramp(a) && ramp(b) && !net.walled(a, b)) net.addFast(a, b) }
-        for (c in w.rounds) if (c !in state.rounds && c !in state.lights && roundsFree() > 0 && roomy(c)) state.rounds += c
+        for (c in w.rounds) if (c !in state.rounds && c !in state.lights && roundsFree() > 0 && net.meets(c)) state.rounds += c
         for (c in w.lights) if (c !in state.lights && c !in state.rounds && lightsFree() > 0 && net.meets(c)) state.lights += c
         tidy(); return !lacks(w)
     }
@@ -448,7 +450,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (!ramp(a) || !ramp(b)) { refuse("Autoroute : pas de place ici"); return false }
         if (Cell.pos(a).dist(Cell.pos(b)) < HIGHWAY_MIN) { refuse("Autoroute trop courte"); return false }
         if (!back && net.walled(a, b)) { refuse("Autoroute : une maison barre le passage"); return false }
+        // Posee au pied d'une autre, elle en change la courbe : jamais jusqu'a la faire passer sur une maison.
+        val near = if (back) emptyList() else state.highways.map(Cell::ends).filter { (x, y) -> (x == a || x == b || y == a || y == b) && !flown(x, y) }
         net.addFast(a, b)
+        if (near.any { (x, y) -> flown(x, y) }) { net.dropFast(Cell.key(a, b)); refuse("L'autoroute voisine passerait sur une maison"); return false }
         return true
     }
     /** La bretelle d'une maison ou d'un batiment se pose sur sa route, tracee au besoin du cote ou l'on va. */
@@ -472,6 +477,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
     fun addRound(c: Int): Boolean {
         if (c in state.rounds || c in state.lights) return false
+        if (roundsFree() > 0 && net.meets(c) && tight(c)) { refuse("Un rond-point n'a pas la place ici"); return false }
         if (roundsFree() <= 0 || !roomy(c)) { refuse("Un rond-point se pose sur un carrefour"); return false }
         state.rounds += c
         return true
@@ -480,8 +486,15 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     // ---------------------------------------------------------------- quartiers
     fun house(id: Int) = state.houses.firstOrNull { it.id == id }
     fun shop(id: Int) = state.shops.firstOrNull { it.id == id }
-    /** Carrefour ou un rond-point tient. */
-    fun roomy(c: Int) = net.meets(c)
+    /** Carrefour ou un rond-point tient : ni contre un autre, ni contre le flanc d'un parking. */
+    fun roomy(c: Int) = net.meets(c) && !tight(c)
+    private fun tight(c: Int) = (-1..1).any { y -> (-1..1).any { x -> (x != 0 || y != 0) && c + y * 64 + x in state.rounds } } || Cell.pos(c).let { p -> state.shops.any { val d = p - it.pos; d.len < 41f && abs(d.x * it.way.x + d.y * it.way.y) < 1f } }
+    /** Un rond-point ou un feu repris sur la carte et mal lache revient a son carrefour. */
+    fun putBack(k: Gift, c: Int): Boolean {
+        if (!net.meets(c) || c in state.rounds || c in state.lights) return false
+        if (k == Gift.ROND && roundsFree() > 0) state.rounds += c else if (k == Gift.FEU && lightsFree() > 0) state.lights += c else return false
+        return true
+    }
     fun shut(c: Int) = c in blocked
     private fun mapTown() {
         blocked = state.shops.flatMapTo(HashSet()) { it.covers }
@@ -598,7 +611,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val color = (0 until TOWN.size).filter { it !in kinds }.minOrNull() ?: kinds.maxBy(::crowd)
             if (buildShop(color) != null) { repeat(if (color in kinds) 1 else 2) { buildHouse(color) }; return }
         }
-        if (state.houses.size >= mostHouses) return
+        // Pleine, la ville loge encore la couleur qui n'a aucune maison.
+        if (state.houses.size >= mostHouses && kinds.all { k -> state.houses.any { it.color == k } }) return
         // La couleur la moins bien servie d'abord.
         kinds.minByOrNull { k -> crowd(k) + rng.nextFloat() }?.let(::buildHouse)
     }
@@ -655,10 +669,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private fun walled(from: Int, to: Int): Boolean { val g = net.gate ?: return false; if (net.around(from).none { g.shut(from, it) }) return false; return net.path(from, to)?.let { it.size > 1 && g.shut(it[0], it[1]) } == true }
     internal fun launch(c: Car, from: Int, to: Int) = send(c, from, to)
     /** Une voiture vient de partir par la meme rue : la suivante attend qu'elle ait laisse la place. */
-    private fun queued(c: Car, from: Int, to: Int): Boolean {
-        if (c.bike) return false
-        val w = net.path(from, to) ?: return false; if (w.size < 2) return false
-        return state.cars.any { o -> o !== c && !o.stopped && !o.bike && o.way.size > o.i + 1 && o.way[o.i] == from && o.way[o.i + 1] == w[1] && o.s < START }.also { if (it) strain.hold(from, w[1]) }
+    private fun queued(c: Car, from: Int, to: Int): Car? {
+        if (c.bike) return null
+        val w = net.path(from, to) ?: return null; if (w.size < 2) return null
+        return state.cars.firstOrNull { o -> o !== c && !o.stopped && !o.bike && o.way.size > o.i + 1 && o.way[o.i] == from && o.way[o.i + 1] == w[1] && o.s < START }.also { if (it != null) strain.hold(from, w[1]) }
     }
     private fun rest(c: Car, t: Float) { c.stopped = true; c.to = -1; c.loaded = false; c.timer = t }
 
@@ -674,7 +688,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (!c.loaded) {
                 c.loaded = true; s.pins = max(0, s.pins - 1); c.timer = .45f
                 arrived(); if (manners?.double(s) == true) arrived(); events += Event.Picked(s.id, s.body.x, c.id)
-            } else { val h = house(c.home); if (h != null && (queued(c, s.cell, h.cell) || walled(s.cell, h.cell))) c.timer = .1f else if (h == null || !send(c, s.cell, h.cell)) rest(c, 1f) else c.to = -1 }
+            } else { val h = house(c.home); if (h != null && (queued(c, s.cell, h.cell) != null || walled(s.cell, h.cell))) c.timer = .1f else if (h == null || !send(c, s.cell, h.cell)) rest(c, 1f) else c.to = -1 }
         }
         // Chaque demande sans voiture appelle la plus proche de sa couleur.
         watch -= dt
@@ -690,7 +704,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             while (calls.isNotEmpty()) {
                 val w = calls.maxBy { it.s.overload * 20f + it.due }; val c = w.near.removeFirstOrNull(); if (c == null) { calls.remove(w); continue }
                 if (!atHome(c) || !gone.add(c.home * 2 + if (c.bike) 1 else 0)) continue
-                val home = house(c.home)!!.cell; if (!queued(c, home, w.s.cell)) {
+                val home = house(c.home)!!.cell; val ahead = queued(c, home, w.s.cell)
+                // Une voiture arretee bouche la sortie, derriere une bete ou un bouchon : la demande passe a une autre maison.
+                if (ahead != null && ahead.v < 4f) continue
+                if (ahead == null) {
                     // Sortie barree pour un moment : une autre voiture, meme plus loin, prend la demande.
                     if (walled(home, w.s.cell)) continue
                     if (send(c, home, w.s.cell)) c.to = w.s.id }

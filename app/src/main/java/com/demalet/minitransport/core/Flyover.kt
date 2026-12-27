@@ -48,7 +48,11 @@ class Flyover(private val near: (Int) -> List<Int>?) {
                     val t = bend(p, d, q, e, SWAY[g] * l, SWAY[h] * l); more += price(t, l, sd - out[0].second, se - back[0].second) + harm(t, a, b, others, 1e9f) to t }
                 more.sortBy { it.first }; more.take(24).firstOrNull { clean(it.second, a, b) }?.let { best = it.second } }
         }
-        return Track(ample(best)).also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
+        val new = Track(ample(best))
+        // Une rue effacee a son pied ne la pousse jamais sur une maison : elle garde alors sa courbe.
+        if (key >= 0) memos[key]?.let { m -> if (m.from.containsAll(from) && m.to.containsAll(to) && m.track.pts.first().dist(p) < 1f && m.track.pts.last().dist(q) < 1f && hits(new, a, b) && !hits(m.track, a, b)) {
+            memos[key] = Memo(from, to, m.track, harm(m.track.pts, a, b, others, 1e9f)); return m.track } }
+        return new.also { if (key >= 0) memos[key] = Memo(from, to, it, harm(best, a, b, others, 1e9f)) }
     }
     /** Un virage plus serre que le tablier n'est large le replierait sur lui-meme : il s'ouvre jusqu'a tenir. Les bouts, dans l'axe des rues, ne bougent pas. */
     private fun ample(l: List<V2>): List<V2> {

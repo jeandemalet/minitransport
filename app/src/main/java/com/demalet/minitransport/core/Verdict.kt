@@ -92,23 +92,25 @@ private fun Sim.relieve(): Verdict? {
 /** Le batiment qui a deborde, ou qui va deborder (live). */
 private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     fun say(g: Gift, now: String, past: String) = Verdict(g, if (live) now else past, -1, b.body)
-    val homes = state.houses.filter { it.color == b.color }; val (tied, loose) = homes.partition { net.length(it.cell, b.cell) < 1e8f }
+    // Une maison toute neuve n'est pas une faute.
+    val (tied, loose) = state.houses.filter { it.color == b.color }.partition { net.length(it.cell, b.cell) < 1e8f }.let { (t, l) -> t to l.filter { state.time - it.born > 6f } }
     if (tied.isEmpty()) return say(Gift.ROUTE, "Aucune maison de sa couleur ne lui est reliée", "Aucune maison de sa couleur ne lui était reliée")
-    if (loose.size > 1 || loose.size == 1 && tied.size < 4) return say(Gift.ROUTE, some(loose.size, "Une maison de sa couleur n'est pas reliée", "maisons de sa couleur ne sont pas reliées"), some(loose.size, "Une maison de sa couleur n'était pas reliée", "maisons de sa couleur n'étaient pas reliées"))
-    if (highwaysFree() > 0) return say(Gift.AUTOROUTE, "Une autoroute attend en réserve : amène-la jusqu'ici", some(highwaysFree(), "Une autoroute restait en réserve", "autoroutes restaient en réserve"))
+    if (loose.isNotEmpty() && (loose.size * 2 >= tied.size || tied.size < 4)) return say(Gift.ROUTE, some(loose.size, "Une maison de sa couleur n'est pas reliée", "maisons de sa couleur ne sont pas reliées"), some(loose.size, "Une maison de sa couleur n'était pas reliée", "maisons de sa couleur n'étaient pas reliées"))
     val ids = tied.map { it.id }.toSet(); val out = state.cars.filter { !it.bike && !it.stopped && it.home in ids }
+    val packed = out.size >= 4 && out.count { it.v < 14f } * 2 > out.size; val far = tied.map { net.length(it.cell, b.cell) }.average(); val busy = state.cars.none { !it.bike && it.home in ids && atHome(it) }
+    // L'autoroute de la reserve ne vaut que si le trajet est long, bouche, ou s'il manque des bras.
+    if (highwaysFree() > 0 && (packed || far > 420 || busy)) return say(Gift.AUTOROUTE, "Une autoroute attend en réserve : amène-la jusqu'ici", some(highwaysFree(), "Une autoroute restait en réserve", "autoroutes restaient en réserve"))
     // Des voitures arretees en route : la rue est pleine.
-    if (out.size >= 4 && out.count { it.v < 14f } * 2 > out.size) {
+    if (packed) {
         val mixed = out.flatMap { c -> c.way.zipWithNext { x, y -> Cell.key(x, y) } }.toSet().let { mine -> state.cars.any { c -> !c.stopped && !c.bike && c.home !in ids && c.way.zipWithNext { x, y -> Cell.key(x, y) }.any { it in mine } } }
         if (mixed) return say(Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
         if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
         val round = roundsFree() > 0; val what = if (round) "un rond-point" else "un feu"
         return say(if (round) Gift.ROND else Gift.FEU, "Ses voitures attendent aux carrefours : $what y aiderait", "Les voitures attendaient aux carrefours : $what restait en réserve")
     }
-    val far = tied.map { net.length(it.cell, b.cell) }.average()
     if (far > 620) return say(Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
     // Personne ne reste a la maison : il manque des bras, ou des trajets plus courts.
-    if (state.cars.none { !it.bike && it.home in ids && atHome(it) }) return say(Gift.ROUTE, "Toutes ses voitures sont déjà en route : raccourcis leurs trajets", "Toutes ses voitures étaient déjà en route : raccourcis leurs trajets")
+    if (busy) return say(Gift.ROUTE, "Toutes ses voitures sont déjà en route : raccourcis leurs trajets", "Toutes ses voitures étaient déjà en route : raccourcis leurs trajets")
     val mine = tied.flatMapTo(HashSet()) { h -> net.path(h.cell, b.cell)?.zipWithNext { x, y -> Cell.key(x, y) } ?: emptyList() }
     if (strain.streets().any { it.value >= .45f && it.key in mine }) return "Trop de voitures par le même carrefour : multiplie les entrées de la ville".let { say(Gift.ROND, it, it) }
     return say(Gift.ROUTE, "Ses voitures peinent à sortir : donne une autre rue à leur quartier", "Ses voitures peinaient à sortir : donne une autre rue à leur quartier")

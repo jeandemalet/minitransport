@@ -2015,6 +2015,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             val st = s.state.stations.firstOrNull { it.id == hover }; val why = st?.let { s.whyNot(g.kind, it) }
             if (why != null) { denied = g.kind; most = why; deniedAt = clock - .4f; denyX = touchX; denyY = touchY - lift() }
         }
+        // Rond-point ou feu en main : les carrefours qui le recoivent s'entourent, celui qu'il vise se remplit.
+        (drag as? Drag.Item)?.takeIf { (it.kind == Gift.ROND || it.kind == Gift.FEU) && touchY < height - dock }?.let { g -> val round = g.kind == Gift.ROND
+            val at = knot(s, cam.world(touchX, touchY - lift()), round)
+            for (n in s.net.nodes) if (s.net.crossing(n) && (!round || s.roomy(n))) { val p = Cell.pos(n); val r = (if (n == at) 30f else 20f + 2f * sin(clock * 5f)) * cam.scale
+                if (n == at) { fill.color = alpha(LINE_COLORS[3], .4f); c.drawCircle(x(p), y(p), r, fill) }
+                stroke.color = alpha(LINE_COLORS[3], .85f); stroke.strokeWidth = 3 * dp; c.drawCircle(x(p), y(p), r, stroke) } }
         val since = clock - deniedAt
         if (since < 2.6f) denied?.let { k ->
             val a = 1f - ease(2.3f, 2.6f, since); val z = spring(since / .3f); val r = 19 * dp
@@ -2410,7 +2416,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Cable de telepherique : tire, il se decroche de la station free et reste tenu a from. set : il vient d'y etre pose. */
         class Rope(val line: Int, val from: Int, val free: Int, val set: Boolean = false) : Drag
         /** back : repris sur la carte, il attend de rentrer. */
-        class Item(val kind: Gift, val back: Boolean = false) : Drag
+        class Item(val kind: Gift, val back: Boolean = false, /** Carrefour d'ou il vient. */ val home: Int = -1) : Drag
         /** Piece de la palette. fresh : elle en sort tout juste ; away : elle l'a quittee. */
         class Brick(val brick: Atelier.Brick, val fresh: Boolean) : Drag { var away = !fresh }
         /** Embarcadere, aeroport ou pole sous le doigt : il se detache des qu'on tire. */
@@ -2421,7 +2427,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
         /** Route en cours : carreaux deja parcourus par ce trait. */
-        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
+        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Ce qu'il reste du tour d'un batiment ; refus deja dit. */ val round = ArrayList<Int>(); var told = false; /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
         data object Dig : Drag
         data object Tool : Drag
         /** Toucher simple : aucune ligne libre a tracer. */
@@ -2510,7 +2516,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         // Appui long sur un rond-point ou un feu : il se reprend, et se pose ailleurs.
         if (g is Drag.Road && !moved && clock - pressAt > .45f) sim?.let { s ->
             fun take(l: MutableList<Int>, k: Gift): Boolean { val n = l.minByOrNull { Cell.pos(it).dist(g.p) }?.takeIf { Cell.pos(it).dist(g.p) < 18f } ?: return false; if (s.state.hard) { s.refuse(Sim.LASTING); drag = Drag.Hud; return true }
-                l.remove(n); drag = Drag.Item(k, true); heldX = x(Cell.pos(n)); heldY = y(Cell.pos(n)); heldK = 1f; heldA = 0f; buzz(HapticFeedbackConstants.LONG_PRESS); return true }
+                l.remove(n); drag = Drag.Item(k, true, n); heldX = x(Cell.pos(n)); heldY = y(Cell.pos(n)); heldK = 1f; heldA = 0f; buzz(HapticFeedbackConstants.LONG_PRESS); return true }
             if (take(s.state.rounds, Gift.ROND) || take(s.state.lights, Gift.FEU)) return
         }
         val h = drag as? Drag.Hold ?: return
@@ -2584,10 +2590,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private var lent = false
     private fun again(line: Int, from: Int) { picked = line; lent = true; drag = Drag.New(from) }
 
+    /** Rond-point ou feu repris puis lache ailleurs : il se repose d'ou il vient. */
+    private fun sit(g: Drag.Item) = g.home >= 0 && sim?.putBack(g.kind, g.home) == true && true.also { rings += Ring(Cell.pos(g.home), clock, LINE_COLORS[4], 60f) }
     /** Geste interrompu : l'objet tenu rentre seul. */
     internal fun giveBack() {
         when (val g = drag) {
-            is Drag.Item -> flies += Fly(g.kind, heldX, heldY, ink, clock)
+            is Drag.Item -> if (!sit(g)) flies += Fly(g.kind, heldX, heldY, ink, clock)
             is Drag.Car -> if (moved) sim?.state?.fleet?.firstOrNull { it.id == g.id }?.let { land(it.id) }
             is Drag.Plane -> if (moved) land(g.id)
             else -> Unit
@@ -2842,9 +2850,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 Gift.AVION -> spot(s, p, px, py)?.let { st -> s.addPlane(st)?.let { hit(st.id, clock, .25f); rings += Ring(st.pos, clock, LINE_COLORS[it.line], 110f); put(p) } }
                 Gift.FEU -> knot(s, p)?.let { n -> if (s.addLight(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } } ?: if (py < height - dock) s.refuse("Un feu se pose sur un carrefour", Gift.FEU) else Unit
                 Gift.FERRY -> spot(s, p, px, py)?.let { st -> if (s.addPort(st)) { hit(st.id, clock, .25f); rings += Ring(st.pos, clock, LINE_COLORS[SEA], 110f); put(p) } }
-                Gift.ROND -> knot(s, p)?.let { n -> if (s.addRound(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } } ?: if (py < height - dock) s.refuse("Un rond-point se pose sur un carrefour", Gift.ROND) else Unit
+                Gift.ROND -> knot(s, p, true)?.let { n -> if (s.addRound(n)) { rings += Ring(Cell.pos(n), clock, LINE_COLORS[4], 60f); put(p) } } ?: if (py < height - dock) s.refuse(if (knot(s, p) != null) "Un rond-point n'a pas la place ici" else "Un rond-point se pose sur un carrefour", Gift.ROND) else Unit
                 else -> Unit
-            }.also { if (!placed) {
+            }.also { if (!placed && py < height - dock && sit(g)) s.events += Event.Back else if (!placed) {
                 // Lache hors de sa cible, sans autre refus : ce qui le recoit. Remis dans la barre, ou repris de la carte, rien a dire.
                 if (!g.back && py < height - dock && s.events.none { it is Event.Refused }) when (g.kind) {
                     Gift.TRAM, Gift.WAGON -> s.refuse(if (g.kind == Gift.TRAM) "Une locomotive se pose sur une ligne" else "Un wagon s'accroche à un train", g.kind)
@@ -2931,8 +2939,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         while (g.way.last() != goal) {
             val a = g.way.last(); var b = Cell.toward(a, goal)
             
+            // Un batiment barre le passage : le trait le contourne, au plus court.
+            if (g.round.isEmpty() && s.shut(b)) { if (s.shut(goal) || snap == null && Cell.pos(goal).dist(p) > 17f) return
+                g.round += detour(s, a, goal) ?: run { if (!g.told) { g.told = true; s.refuse("Un bâtiment barre le passage", Gift.ROUTE) }; return } }
+            if (g.round.isNotEmpty()) b = g.round.removeAt(0)
             // Une diagonale deja la : on la rejoint par un coin.
-            if (s.crosses(a, b)) b = s.corners(a, b).toList().firstOrNull { !s.shut(it) && it !in s.net.dead } ?: return
+            else if (s.crosses(a, b)) b = s.corners(a, b).toList().firstOrNull { !s.shut(it) && it !in s.net.dead } ?: return
             // Au dernier carreau, on attend que le doigt y soit vraiment : pas de zigzag.
             if (b == goal && snap == null && Cell.pos(b).dist(p) > 17f || s.shut(b)) return
             if (b == g.home) { drag = Drag.Hud; return }
@@ -2950,13 +2962,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
         }
     }
+    /** Petit tour d'un batiment, sur la terre ferme et de six carreaux au plus. */
+    private fun detour(s: Sim, a: Int, to: Int) = s.way(listOf(a), to, 1f)?.drop(1)?.takeIf { w -> w.size <= 6 && w.all { c -> Cell.pos(c).let { !s.land.water(it, 4f) && !s.land.hill(it) } } }
     /** Toucher un tram : il sonne et sursaute. */
     internal val hops = HashMap<Int, Float>()
     internal fun cheer(t: Tram) { hops[t.id] = clock; sim?.events?.add(Event.Bell(sim!!.car(t, 0).first.x)) }
 
     internal fun spot(s: Sim, p: V2, px: Float, py: Float) = near(s, p, reach() * 1.4f) ?: near(s, cam.world(px, py), reach())
     /** Carrefour nu le plus proche. */
-    internal fun knot(s: Sim, p: V2) = s.net.nodes.filter { s.net.crossing(it) }.minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < reach() * 1.6f }
+    internal fun knot(s: Sim, p: V2, round: Boolean = false) = s.net.nodes.filter { s.net.crossing(it) && (!round || s.roomy(it)) }.minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < reach() * 1.6f }
 
     // ---------------------------------------------------------------- deux doigts
     internal class Gesture(e: MotionEvent) {

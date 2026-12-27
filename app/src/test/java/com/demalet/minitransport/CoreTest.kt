@@ -96,9 +96,9 @@ open class CoreTest {
             }
             for (x in st.shops) if (!s.net.touches(x.cell)) st.houses.filter { it.color == x.color }.minByOrNull { it.pos.dist(x.pos) }?.let { s.link(it.cell, x.cell, .5f) }
             if (s.highwaysFree() > 0 && vow != Feat.RUES) st.shops.maxByOrNull { it.pins }?.let { b -> st.houses.filter { it.color == b.color && it.pos.dist(b.pos) > 200f }.maxByOrNull { s.net.length(it.cell, b.cell).let { l -> if (l > 1e8f) 0f else l } }?.let { s.addHighway(it.cell, b.cell) } }
-            fun knot() = s.net.nodes.filter { s.net.crossing(it) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
+            fun knot(round: Boolean = false) = s.net.nodes.filter { s.net.crossing(it) && (!round || s.roomy(it)) }.maxByOrNull { n -> st.cars.count { !it.stopped && n in it.way } }
             if (vow == Feat.FLUIDE) return
-            while (s.roundsFree() > 0) if (!s.addRound(knot() ?: break)) break
+            while (s.roundsFree() > 0) if (!s.addRound(knot(true) ?: break)) break
             while (s.lightsFree() > 0) if (!s.addLight(knot() ?: break)) break
         }
 
