@@ -12,7 +12,7 @@ enum class Feat(val game: Game, val title: String, val reach: Float, val bare: B
     TERRE(Game.RAIL, "Sans avion", 2f),
     SEREIN(Game.RAIL, "Sans une seule alerte", .8f),
     RUES(Game.ROAD, "Sans autoroute", 1.3f),
-    FLUIDE(Game.ROAD, "Sans feu ni rond-point", 1.4f),
+    FLUIDE(Game.ROAD, "Sans rond-point", 1.7f),
     CALME(Game.ROAD, "Sans une seule alerte", .9f);
 
     /** La facilite est en service en ce moment. */

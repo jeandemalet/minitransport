@@ -21,7 +21,7 @@ fun sign(g: Gift) = when (g) {
 }
 
 fun sign(t: Trait) = when (t) { Trait.VELO -> Sign.BIKE; Trait.LEVIS -> Sign.LIFT; Trait.PENTE -> Sign.SLOPE; Trait.NEIGE -> Sign.FROST; Trait.CARAVANE -> Sign.CAMEL; Trait.MOUSSON -> Sign.RAIN; Trait.TAXI -> Sign.TAXI; Trait.FETE -> Sign.PARTY; Trait.VACHE -> Sign.COW; Trait.CHAT -> Sign.CAT; Trait.POINTE -> Sign.PEAK }
-fun sign(f: Feat) = when (f) { Feat.TRIO -> Sign.TRIO; Feat.LEGER -> Sign.WAGON; Feat.RONDE -> Sign.LOOP; Feat.TERRE -> Sign.PLANE; Feat.RUES -> Sign.HIGHWAY; Feat.FLUIDE -> Sign.LIGHT; Feat.SEREIN, Feat.CALME -> Sign.ALARM }
+fun sign(f: Feat) = when (f) { Feat.TRIO -> Sign.TRIO; Feat.LEGER -> Sign.WAGON; Feat.RONDE -> Sign.LOOP; Feat.TERRE -> Sign.PLANE; Feat.RUES -> Sign.HIGHWAY; Feat.FLUIDE -> Sign.ROUND; Feat.SEREIN, Feat.CALME -> Sign.ALARM }
 
 
 /** Tous les pictogrammes du jeu et des menus, sur une meme grille de 24 : meme trait, memes angles, vides decoupes. */

@@ -133,7 +133,7 @@ class Manners(private val s: Sim, private val net: Roads, val kind: Trait, val q
         if (!awake || q.shop < 0 && q.color < 0) return 1f
         // La foule grossit de jour en jour ; ailleurs, c'est plus calme pendant ce temps.
         val z = ((g.day - 1) / 6f).coerceIn(0f, 1f)
-        return if (q.shop == b.id) lerp(1.35f, 1.9f, z) else if (q.color == b.color) lerp(1.3f, 1.8f, z) else .78f
+        return if (q.shop == b.id) lerp(1.35f, 1.9f, z) else { val k = max(s.swell(MORNING), s.swell(EVENING)); if (q.color >= 0) lerp(1f, if (q.color == b.color) lerp(1.3f, 1.8f, z) else .78f, k) else .78f }
     }
     /** Une visite y compte double. */
     fun double(b: Shop) = q.shop == b.id

@@ -247,7 +247,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Ce que la regle ajoute a la foule. */
     private val crowdFactor = when (state.twist) { Twist.EXPRESS -> 1.75f; Twist.QUATRE -> 1.35f; Twist.GARES -> 1.3f; Twist.AFFLUENCE -> 1.2f; Twist.MOSAIQUE -> .85f; Twist.BOLIDES -> 1.15f; Twist.VIADUCS -> .95f; Twist.PALETTE -> .88f; else -> 1f }
     /** Matin et soir charges, creux entre les deux. */
-    private fun rush() = crowdFactor * if (on(Twist.AFFLUENCE) || RUSH.any { dayPart in it }) 1.3f else .85f
+    private fun rush() = crowdFactor * if (on(Twist.AFFLUENCE)) 1.3f else lerp(.9f, 1.33f, RUSH.maxOf(::swell))
+    /** Montee et descente d'une heure chargee, six secondes chacune : la foule enfle, elle ne bondit pas. */
+    internal fun swell(r: ClosedFloatingPointRange<Float>) = (min(dayPart - r.start, r.endInclusive - dayPart) / .067f).coerceIn(0f, 1f)
 
     /**
      * Voyageurs par seconde pour tout le reseau. Une rame de vitesse v dessert un arret toutes les 2Ns/(vT) secondes
@@ -568,6 +570,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         val apart = manners?.kind?.takeIf { state.houses.size % 3 == 2 }; val across = lerp(420f, 120f, rank)
         val steep = apart == Trait.PENTE && manners?.climbs == true
         fun over(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> if (apart == Trait.LEVIS) land.water(q) else steep && land.hill(q) } }
+        // Reserve vide : une maison ne nait pas de l'autre cote de l'eau ou d'une colline, sauf si une rue y mene deja.
+        val wet = bridgesFree() <= 0; val high = tunnelsFree() <= 0; val roots = if (apart == null && (wet || high)) shops.map { it.pos } + kin.map { it.pos } else emptyList()
+        fun stranded(q: V2) = roots.isNotEmpty() && roots.all { barred(it, q, wet, high) } && net.nodes.minByOrNull { Cell.pos(it).dist(q) }?.let { barred(Cell.pos(it), q, wet, high) } != false
         repeat(120) {
             // Souvent pres d'une maison de la meme couleur : un quartier se forme.
             val near = if (kin.isNotEmpty() && rng.nextFloat() < .7f) kin.random(rng).pos else null
@@ -575,7 +580,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val c = Cell.of((near ?: shop.pos) + V2(cos(a), sin(a)) * if (near != null) 40f + rng.nextFloat() * 50f else 150f + rng.nextFloat() * 260f)
             if (!vacant(c, steep)) return@repeat
             val q = Cell.pos(c)
-            val score = -abs(q.dist(shop.pos) - 230f) - (if (apart != null && over(q, shop.pos)) -260f else if (crossed(q, shop.pos)) across else 0f) + rng.nextFloat() * 90f
+            val score = -abs(q.dist(shop.pos) - 230f) - (if (apart != null && over(q, shop.pos)) -260f else if (crossed(q, shop.pos)) across else 0f) - (if (stranded(q)) 400f else 0f) + rng.nextFloat() * 90f
             if (score > top && airy(c) > before) { top = score; best = c }
         }
         if (best < 0) return null
@@ -601,7 +606,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (state.nextHouse > 0) return
         val age = state.day - (state.shops.minOfOrNull { (it.born / DAY).toInt() } ?: state.day)
         val kinds = state.shops.map { it.color }.distinct()
-        state.nextHouse = (if (!state.free && state.houses.size >= CALM_HOUSES) 45f else max(9f, 18f - age * .8f)) * (.8f + rng.nextFloat() * .4f)
+        state.nextHouse = (if (!state.free && state.houses.size >= CALM_HOUSES) 45f else max(9f, 18f - age * .8f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
         // Une couleur de plus tous les jours et demi, puis un second batiment pour les anciennes.
         fun crowd(k: Int) = state.houses.count { it.color == k } / state.shops.count { it.color == k }.toFloat()
         val full = kinds.isNotEmpty() && kinds.all { crowd(it) >= QUARTER }
@@ -739,12 +744,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
 
     /** Qui a deja une etoile ici n'attend pas la quatrieme station. */
-    fun quicken() { if (!state.road && !state.free && state.daily == 0 && state.time < 1f) { state.brisk = true; state.nextStation = 8f } }
+    fun quicken() { if (!state.free && state.daily == 0 && state.time < 1f) { state.brisk = true; if (state.road) { state.nextHouse = 8f; state.roadStock += 8 } else state.nextStation = 8f } }
     /** Ce qui dort deja en reserve ne s'offre pas, tant qu'il reste de quoi choisir. */
     private fun awake(pool: List<Gift>): MutableList<Gift> {
-        // Part de reserve deja dormante : au-dela de 1, l'offre attend ; il en reste toujours trois, les moins fournies d'abord.
+        // Part de reserve deja dormante : au-dela de 1, l'offre attend ; il en reste toujours deux, les moins fournies d'abord, et trois si ces deux-la sont celles de la veille.
         fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.TRAM -> 3f; Gift.WAGON -> 4f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> 99f }
-        val n = max(3, pool.count { sleep(it) < 1f }); return pool.sortedBy(::sleep).take(n).sortedBy(pool::indexOf).toMutableList()
+        val l = pool.sortedBy(::sleep); val n = max(if (l.take(2).toSet() == state.eve.toSet()) 3 else 2, l.count { sleep(it) < 1f }); return l.take(n).sortedBy(pool::indexOf).toMutableList()
     }
     /** Second cadeau : jamais deux soirs de suite la meme paire, s'il y a autre chose a offrir. */
     private fun other(first: Gift, pool: List<Gift>): Gift { val rest = pool - first; return rest.filter { setOf(first, it) != state.eve.toSet() }.ifEmpty { rest }.random(rng) }
@@ -755,6 +760,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Ce que chaque soir offre d'office : rues ou locomotives. */
     val nightly get() = if (state.road) (if (on(Twist.VIADUCS)) ROADS_DAILY / 2 else ROADS_DAILY) else if (on(Twist.QUATRE)) 2 else 1
 
+    /** Une eau qu'on ne contourne pas : un fleuve, un bras de mer. Un petit lac ne demande aucun pont. */
+    private val broad = land.rivers.isNotEmpty() || land.lakes.any { l -> max(l.maxOf { it.x } - l.minOf { it.x }, l.maxOf { it.y } - l.minOf { it.y }) > 200f }
     private fun roadNight() {
         state.roadStock += nightly
         // En montagne, un tunnel de plus un soir sur deux.
@@ -762,7 +769,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         
         // Pas de feu : mesure faite (CoreTest.crossings), il ne vaut jamais un carrefour nu. Il reste aux parties libres.
         var pool = mutableListOf(Gift.ROUTE, Gift.ROND)
-        if (land.rivers.isNotEmpty() || land.lakes.isNotEmpty()) pool += Gift.PONT
+        if (broad) pool += Gift.PONT
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 2) pool += Gift.AUTOROUTE
         pool = awake(pool)
@@ -792,7 +799,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         state.novelty?.let(::give)
         // Le materiel s'ouvre peu a peu : lignes, trams et ponts d'abord, wagons au deuxieme soir, poles au quatrieme.
         var pool = mutableListOf(Gift.TRAM, Gift.WAGON)
-        if (land.rivers.isNotEmpty() || land.lakes.size > 2) pool += Gift.PONT
+        if (broad || land.lakes.size > 2) pool += Gift.PONT
         if (state.day >= 4 && state.novelty != Gift.POLE) pool += Gift.POLE
         if (land.hills.isNotEmpty()) pool += Gift.TUNNEL
         if (state.day >= 7 && special != null && had(special) > 0 && more(special)) pool += special

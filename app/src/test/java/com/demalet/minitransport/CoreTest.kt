@@ -612,6 +612,8 @@ open class CoreTest {
         assertEquals(Twist.entries.toSet(), year.map { it.twist }.toSet()); assertTrue(year.all { it.twist.game == it.game && Daily.of(it.id).date == it.date })
         // Les defis d'avant le 28 decembre 2026 gardent leur jeu ; ensuite les deux alternent, et chacun passe par toutes les villes.
         val turns = year.filter { it.id >= 20261228 }; assertTrue(turns.zipWithNext().all { (a, b) -> a.game != b.game }); for (g in Game.entries) assertEquals(CITIES.map { it.id }.toSet(), turns.filter { it.game == g }.map { it.city }.toSet())
+        assertTrue(turns.zipWithNext().all { (a, b) -> a.city != b.city })
+        val two = List(800) { Daily(java.time.LocalDate.of(2026, 12, 28).plusDays(it.toLong())) }.groupBy { it.game to it.city }; for ((k, l) in two) assertEquals("$k", Twist.entries.count { it.game == k.first }, l.map { it.twist }.toSet().size)
         for (d in year.take(40)) { val a = d.start().state; val b = d.start().state; assertEquals(Json.encodeToString(a), Json.encodeToString(b)); assertEquals(d.id, a.daily) }
         val weeks = Daily.weeks(from); assertEquals(35, weeks.size); assertTrue(from in weeks.takeLast(7) && weeks[0].dayOfWeek == java.time.DayOfWeek.MONDAY)
         val problems = ArrayList<String>()
