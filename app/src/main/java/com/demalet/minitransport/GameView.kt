@@ -876,6 +876,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val airAt = HashMap<Int, Float>()
     /** Apparition d'une grande gare, d'un aeroport : la meme en plan et en maquette, comptee des la premiere image. */
     internal fun crowned(st: Station) = if (st.hub) spring((clock - hubAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .45f) else 0f
+    /** Un port qui pousse, de la berge a l'eau, sur le plan comme en maquette. */
+    internal fun docked(st: Station) = spring((clock - airAt.getOrPut(-st.id) { if (clock - opened < .1f) -9f else clock }) / .5f)
     internal fun landed(st: Station) = spring((clock - airAt.getOrPut(st.id) { if (clock - opened < .1f) -9f else clock }) / .5f)
     internal fun drawRunways(c: Canvas, s: Sim) {
         for (st in s.state.stations) if (st.air) {
@@ -1272,7 +1274,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun drawWater(c: Canvas, s: Sim) {
         val l = s.line(SEA)
         for (st in s.state.stations) if (st.port) s.quay(st)?.let { q ->
-            val k = spring((clock - airAt.getOrPut(-st.id) { if (clock - opened < .1f) -9f else clock }) / .5f)
+            val k = docked(st)
             val b = s.shore(st)!!; val d = (q - st.pos).unit(); val far = b.dist(st.pos) > PATH; val root = if (far) b - d * 14f else st.pos
             stroke.strokeCap = Paint.Cap.ROUND
             if (far) {

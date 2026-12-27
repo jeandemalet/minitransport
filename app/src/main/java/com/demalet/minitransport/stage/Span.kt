@@ -236,12 +236,17 @@ class Slopes(private val net: Roads, private val land: Terrain, /** Hauteur d'un
     private val bits = if (pieces.isEmpty()) emptyList() else { val on = pieces.mapTo(HashSet()) { Cell.key(it.i, it.j) }
         val by = net.nodes.filter { c -> val p = Cell.pos(c); pieces.any { distToSegment(p, it.a, it.b) < 70f } }
         pieces.map { Bit(it.i, it.j, it) } + by.flatMap { c -> net.around(c).filter { !net.fast(c, it) }.map { Cell.key(c, it) } }.distinct().filter { it !in on }.map { k -> Cell.ends(k).let { (i, j) -> Bit(i, j, null) } } }
+    private val around = HashMap<Int, List<Bit>>()
     /** Hauteur d'un pont et de ses rampes. Pres d'un carrefour, les rues qui s'y rejoignent se fondent selon leur distance : la surface reste d'un seul tenant. */
     /** Appele a la fois par l'image et par le fil des maillages. */
     @Synchronized fun deck(p: V2): Float {
-        var best: Bit? = null; for (x in bits) { if (abs(x.a.x - p.x) > 90f || abs(x.a.y - p.y) > 90f) { x.e = 1e9f; continue }; x.meet(p); if (x.e < (best?.e ?: EDGE)) best = x }
+        if (bits.isEmpty()) return 0f
+        // Seules comptent les rues voisines : elles sont rangees une fois pour toutes par carre de quarante.
+        val gx = kotlin.math.floor(p.x / 40f).toInt(); val gy = kotlin.math.floor(p.y / 40f).toInt()
+        val here = around.getOrPut(gx * 4096 + gy) { val mx = gx * 40f + 20f; val my = gy * 40f + 20f; bits.filter { abs(it.a.x - mx) <= 111f && abs(it.a.y - my) <= 111f } }
+        var best: Bit? = null; for (x in here) { if (abs(x.a.x - p.x) > 90f || abs(x.a.y - p.y) > 90f) { x.e = 1e9f; continue }; x.meet(p); if (x.e < (best?.e ?: EDGE)) best = x }
         val o = best ?: return 0f; var sum = 0f; var all = 0f
-        for (x in bits) if (x.e < REACH && (x.i == o.i || x.j == o.j || x.i == o.j || x.j == o.i)) { val w = ((1f - x.e / REACH) / (x.e + 2f)).let { it * it }; all += w; x.q?.let { sum += w * it.y(x.t) } }
+        for (x in here) if (x.e < REACH && (x.i == o.i || x.j == o.j || x.i == o.j || x.j == o.i)) { val w = ((1f - x.e / REACH) / (x.e + 2f)).let { it * it }; all += w; x.q?.let { sum += w * it.y(x.t) } }
         return sum / all
     }
     private val up = net.climbs.map { k -> Cell.ends(k).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } }

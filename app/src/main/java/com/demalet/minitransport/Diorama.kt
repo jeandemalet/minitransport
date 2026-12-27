@@ -13,7 +13,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
     private var sea = 0
     private var plantKey: Any? = null; private var plantAt = -9f
     /** Tout ce qui depend du terrain seul, prepare a l'ecart. */
-    private class Scenery(val id: Int, val relief: Relief, val patches: List<Relief.Patch>, val plants: List<Plant>, val mills: List<V2>, val huts: Mesh.() -> Unit, val woods: Mesh.() -> Unit, val towns: Mesh.() -> Unit, val fields: Mesh.(Map<Int, Mesh>) -> Unit, val clime: Clime)
+    private class Scenery(val id: Int, val relief: Relief, val patches: List<Relief.Patch>, val plants: List<Plant>, val mills: List<V2>, val huts: Mesh.() -> Unit, val woods: Mesh.() -> Unit, val towns: Mesh.() -> Unit, val fields: Mesh.(Map<Int, Mesh>) -> Unit, val clime: Clime) { /** Sol sous chaque moulin. */ val tall by lazy { mills.map { relief.height(it) } } }
     @Volatile private var sown: Scenery? = null
     private var here: Scenery? = null
     private fun smooth(x: Float) = Relief.smooth(x)
@@ -92,7 +92,7 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
         (n > .5f).let { late -> stage.later("fields", made to late, -1, .95f, 0f, 3, false, 1f) { e.fields(this, if (late) floraLate else flora) } }
         stage.later("towns", made, g.mix(0xFFFFFFFF.toInt(), 0xFF9A9CA8.toInt(), n), .85f, n * 1.6f, 3, false, make = e.towns)
         for ((i, p) in e.mills.withIndex()) {
-            val y = e.relief.height(p) - lift(p.x, p.y); val a = .5f + i; stage.put("mill", p.x, p.y, y, a, 1.25f, g.mix(-1, 0xFF9A9CA8.toInt(), n), n * 1.5f, make = Kit.mill)
+            val y = e.tall[i] - lift(p.x, p.y); val a = .5f + i; stage.put("mill", p.x, p.y, y, a, 1.25f, g.mix(-1, 0xFF9A9CA8.toInt(), n), n * 1.5f, make = Kit.mill)
             stage.put("sails", p.x - sin(a) * 10f, p.y + cos(a) * 10f, y + 32.5f, a, 1.25f, pitch = g.clock * .5f + i, make = Kit.sails)
         }
     }
@@ -448,16 +448,17 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             stage.put("terminal", at.x, at.y, 0f, f.axis.yaw(), g.landed(x).coerceAtLeast(.02f), glow = .1f + n * 1.4f, make = Kit.terminal)
         }
         if (x.port) s.quay(x)?.let { q -> val b = s.shore(x)!!; val d = (q - x.pos).unit(); val far = b.dist(x.pos) > g.PATH; val r = if (far) b - d * 14f else x.pos + d * 20f; val l = q.dist(r)
+            val z = g.docked(x).coerceAtLeast(.08f); val k = z.coerceAtMost(1f); val step = listOf(x.pos, (k * 24).toInt())
             // Loin de l'eau, un chemin de terre mene au port et a sa cabane, sur la berge.
             if (far) {
                 val a = x.pos + d * 18f; val m = max(1, ceil(a.dist(r) / 12f).toInt())
-                fix("lane${x.id}", x.pos, rough = .96f, cast = false) { ribbon((0..m).map { a + (r - a) * (it / m.toFloat()) }, 9f, 1.4f, Kit.own(0xD6C4A0), ends = false) { 1.2f }
-                    for (i in 1 until m) if (i % 3 == 0) for (e in intArrayOf(-1, 1)) (a + (r - a) * (i / m.toFloat()) + d.perp() * (e * 6.4f)).let { ball(it.x, .8f, it.y, 1.5f, Kit.own(0xB9AE98), .8f, 7) } }
-                val h = r + d.perp() * 17f; stage.put("harbor", h.x, h.y, 0f, d.yaw(), 1f, 0xFF4F86A6.toInt(), glow = n * .5f, make = Kit.hut)
+                fix("lane${x.id}", step, rough = .96f, cast = false) { ribbon((0..m).map { a + (r - a) * (k * it / m) }, 9f, 1.4f, Kit.own(0xD6C4A0), ends = false) { 1.2f }
+                    for (i in 1 until m) if (i % 3 == 0 && i <= m * k) for (e in intArrayOf(-1, 1)) (a + (r - a) * (i / m.toFloat()) + d.perp() * (e * 6.4f)).let { ball(it.x, .8f, it.y, 1.5f, Kit.own(0xB9AE98), .8f, 7) } }
+                val h = r + d.perp() * 17f; stage.put("harbor", h.x, h.y, 0f, d.yaw(), z, 0xFF4F86A6.toInt(), glow = n * .5f, make = Kit.hut)
             }
             // Embarcadere : un plancher de bois sur ses pieux, jusqu'a l'eau.
-            fix("quay${x.id}", x.pos, rough = .8f) { ribbon(listOf(r, q + d * 5f), 13f, 2.2f, Kit.WOOD, ends = false) { 1.9f }; var m = 6f; while (m < l + 5f) { val o = r + d * m; beam(o.x - d.y * 6.3f, 2f, o.y + d.x * 6.3f, o.x + d.y * 6.3f, 2f, o.y - d.x * 6.3f, .7f, Kit.own(0x6E5439)); m += 6f }
-                for (o in listOf(q + d * 4f, r + d * ((l + 4f) / 2))) for (e in intArrayOf(-1, 1)) (o + d.perp() * (e * 7f)).let { lathe(it.x, it.y, listOf(1.5f to -16f, 1.5f to 6f, 0f to 7.4f), 8) { Kit.own(0x6E5439) } } } }
+            fix("quay${x.id}", step, rough = .8f) { ribbon(listOf(r, r + (q + d * 5f - r) * k), 13f, 2.2f, Kit.WOOD, ends = false) { 1.9f }; var m = 6f; while (m < (l + 5f) * k) { val o = r + d * m; beam(o.x - d.y * 6.3f, 2f, o.y + d.x * 6.3f, o.x + d.y * 6.3f, 2f, o.y - d.x * 6.3f, .7f, Kit.own(0x6E5439)); m += 6f }
+                for (o in listOf(q + d * 4f, r + d * ((l + 4f) / 2)).filter { it.dist(r) <= (l + 5f) * k }) for (e in intArrayOf(-1, 1)) (o + d.perp() * (e * 7f)).let { lathe(it.x, it.y, listOf(1.5f to -16f, 1.5f to 6f, 0f to 7.4f), 8) { Kit.own(0x6E5439) } } } }
         val ample = s.ample(x); val size = x.waiting.size; val landing = g.walks.count { it.way == 0 && it.station == x.id }; val pop = g.spawns[x.id]?.let { (g.clock - it) / .3f } ?: 1f
         for (j in 0 until min(size - landing, 24)) {
             var p = slot(x, j, size)
