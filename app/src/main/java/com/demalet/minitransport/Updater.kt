@@ -45,6 +45,8 @@ class Updater(private val context: Context) {
     private var current: Pair<Manifest, File>? = null
     /** Question d'Android arrivee pendant que le jeu etait en arriere-plan : posee au retour. */
     private var asked: Intent? = null
+    /** La question d'Android est a l'ecran, ou l'a ete : on ne parle plus de silence. */
+    private var prompted = false
     private var front = false
 
     init { live = this }
@@ -82,14 +84,14 @@ class Updater(private val context: Context) {
                 try { from[0].get { k -> state.value = Update.Downloading(k) } } catch (e: java.io.IOException) { from[1].get { k -> state.value = Update.Downloading(k) } }
             } catch (e: Exception) {
                 android.util.Log.w("MiniMaj", "telechargement", e)
-                state.value = Update.Failed(if (e is java.net.UnknownHostException || e is java.net.ConnectException) "Pas de connexion" else "Connexion trop faible", m)
+                state.value = Update.Failed(if (e is java.net.UnknownHostException || e is java.net.ConnectException) "Pas de connexion" else if (context.filesDir.usableSpace < m.size + 20_000_000L) "Plus assez de place sur le téléphone" else "Connexion trop faible", m)
                 return@launch
             }
-            state.value = Update.Installing; current = m to f
+            prompted = false; state.value = Update.Installing; current = m to f
             try { commit(f, m.profile) } catch (e: Exception) { android.util.Log.w("MiniMaj", "installation", e); refused("Installation refusée") ; return@launch }
             // Android ne repond pas toujours : au bout d'une minute, on propose son installateur.
             delay(60_000)
-            if (state.value == Update.Installing && asked == null) refused("Android ne répond pas")
+            if (state.value == Update.Installing && asked == null && !prompted) refused("Android ne répond pas")
         }
     }
 
@@ -103,7 +105,7 @@ class Updater(private val context: Context) {
     internal fun answer(status: Int, message: String?, ask: Intent?) {
         android.util.Log.i("MiniMaj", "reponse $status $message")
         when (status) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> { asked = ask; if (front) resumed() }
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> { prompted = true; asked = ask; if (front) resumed() }
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_ABORTED -> if (message?.contains("rejected", true) == true) state.value = current?.let { Update.Available(it.first) } ?: Update.Idle
                 else refused("Bloquée par Android")

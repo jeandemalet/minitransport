@@ -62,7 +62,7 @@ class Store(context: Context) {
     private val dir = java.io.File(context.filesDir, "parties").apply { mkdirs() }
     private fun file(g: Game, city: String, tag: String = "") = java.io.File(dir, "${g.name.lowercase()}_$city$tag.json")
     private fun write(f: java.io.File, s: GameState) = write(f, json.encodeToString(s))
-    private fun write(f: java.io.File, text: String) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); t.writeText(text); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } }
+    private fun write(f: java.io.File, text: String) { runCatching { val t = java.io.File(dir, f.name + ".tmp"); java.io.FileOutputStream(t).use { o -> o.write(text.toByteArray()); o.fd.sync() }; t.renameTo(f) } }
     private fun place(s: GameState) = if (s.daily > 0) challenge(s.daily) else file(s.game, s.city, if (s.free) FREE else if (s.hard) HARD else "")
     private val lock = Any(); @Volatile private var turn = 0
     /** Sauvegarde en cours de partie, ecrite hors du fil de l'image ; une sauvegarde plus recente l'annule. */
@@ -100,7 +100,7 @@ class Store(context: Context) {
     private fun read(t: String?): GameState? = t?.let { runCatching { json.decodeFromString<GameState>(it.replace("\"BUS\"", "\"WAGON\"")) }.getOrNull() }
         // Les parties d'un jeu retire ne se reprennent pas.
         ?.takeIf { CITIES.any { c -> c.id == it.city } }
-    private fun read(f: java.io.File) = if (f.exists()) read(runCatching { f.readText() }.getOrNull()) else null
+    private fun read(f: java.io.File) = if (f.exists()) runCatching { f.readText() }.getOrNull()?.let { t -> read(t).also { if (it == null) f.renameTo(java.io.File(dir, f.name + ".abime")) } } else null
     fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
     private fun tag(hard: Boolean) = if (hard) HARD else ""
     fun load(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard)))

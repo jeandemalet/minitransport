@@ -251,14 +251,6 @@ class Stage(context: Context) : SurfaceView(context) {
         n.paint.setParameter("tint", lin(tint shr 16), lin(tint shr 8), lin(tint), 1f); n.paint.setParameter("clock", clock)
         if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
     }
-    /** Piece qui bascule autour de son pied : la fleche d'une grue. up : angle au-dessus de l'horizontale. */
-    fun swing(key: String, x: Float, z: Float, h: Float, a: Float, up: Float, k: Float, tint: Int, make: Mesh.() -> Unit) {
-        put(key, x, z, h, a, k, tint, make = make)
-        val n = pools.getValue(key).let { it.nodes[it.used - 1] }; val c = cos(a); val cu = cos(up); val su = sin(up)
-        android.opengl.Matrix.setIdentityM(m, 0)
-        m[0] = c * k; m[5] = cu * k; m[6] = -su * c * k; m[9] = su * k; m[10] = cu * c * k; m[12] = x * U; m[13] = h * U; m[14] = z * U
-        engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
-    }
     /** Lumiere projetee au sol par une piece mobile : phares d'une voiture. */
     private val shines = HashMap<Any, Pool>()
     fun shine(key: String, x: Float, z: Float, h: Float, a: Float, pitch: Float, color: Int, power: Float, make: Mesh.() -> Unit) {
@@ -271,23 +263,8 @@ class Stage(context: Context) : SurfaceView(context) {
         n.paint.setParameter("tint", lin(color shr 16), lin(color shr 8), lin(color), power)
         if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
     }
-    /** Faisceau de lumiere, sans matiere. */
-    private val rays = Pool()
-    fun beam(i: Int, x: Float, z: Float, h: Float, a: Float, color: Int, power: Float) {
-        while (rays.nodes.size <= i) rays.nodes += node(models.getOrPut("ray") { upload(Mesh().apply {
-            for (sd in 0..11) { val t0 = 2 * PI.toFloat() * sd / 12; val t1 = 2 * PI.toFloat() * (sd + 1) / 12
-                val q = intArrayOf(vertex(4f, 0f, 0f, 0f, cos(t0), sin(t0), -1), vertex(4f, 0f, 0f, 0f, cos(t1), sin(t1), -1), vertex(420f, -20f + 34f * cos(t1), 60f * sin(t1), 0f, cos(t1), sin(t1), 0xFFFFFF), vertex(420f, -20f + 34f * cos(t0), 60f * sin(t0), 0f, cos(t0), sin(t0), 0xFFFFFF)); quad(q[0], q[1], q[2], q[3]) } }) }, clear, false)
-        val n = rays.nodes[i]; val c = cos(a); val s = sin(a)
-        android.opengl.Matrix.setIdentityM(m, 0); m[0] = c; m[2] = s; m[8] = -s; m[10] = c; m[12] = x * U; m[13] = h * U; m[14] = z * U
-        engine.transformManager.let { it.setTransform(it.getInstance(n.entity), m) }
-        n.paint.setParameter("tint", lin(color shr 16), lin(color shr 8), lin(color), power)
-        if (!n.shown) { n.shown = true; scene.addEntity(n.entity) }
-        rays.used = max(rays.used, i + 1)
-    }
     fun end() {
         for (p in pools.values + shines.values) for (i in p.used until p.nodes.size) p.nodes[i].let { if (it.shown) { it.shown = false; scene.removeEntity(it.entity) } }
-        for (i in rays.used until rays.nodes.size) rays.nodes[i].let { if (it.shown) { it.shown = false; scene.removeEntity(it.entity) } }
-        rays.used = 0
     }
 
     // ================================================================ lumiere et prise de vue
@@ -337,7 +314,7 @@ class Stage(context: Context) : SurfaceView(context) {
     fun close() {
         works.shutdownNow(); helper.detach()
         for (p in pools.values + shines.values) p.nodes.forEach(::free)
-        fixed.values.forEach { free(it.first); drop(it.first.model!!) }; rays.nodes.forEach(::free)
+        fixed.values.forEach { free(it.first); drop(it.first.model!!) }
         models.values.forEach(::drop); engine.destroy()
     }
 

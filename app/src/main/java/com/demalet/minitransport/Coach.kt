@@ -31,13 +31,13 @@ internal class Coach(private val g: GameView) {
         pen(); g.text.color = g.alpha(g.ground, z); words.forEachIndexed { i, w -> c.drawText(w, cx + r + 11 * d, cy + (5 + (i - (words.size - 1) / 2f) * 18) * d, g.text) }
         g.text.textAlign = Paint.Align.CENTER
     }
-    private fun halo(c: Canvas, p: V2, z: Float) { val x = g.x(p); val y = g.y(p)
+    fun halo(c: Canvas, p: V2, z: Float) { val x = g.x(p); val y = g.y(p)
         for (i in 0..1) { val q = (g.clock * .55f + i * .5f) % 1f; g.stroke.color = g.alpha(g.ink, z * .55f * (1f - q)); g.stroke.strokeWidth = 2.5f * g.dp; c.drawCircle(x, y, 22 * g.cam.scale + (4 + 22 * q) * g.dp, g.stroke) } }
     fun down(x: Float, y: Float): Boolean { val v = tip ?: return false; if (k < .5f || g.speed != 0) return false
         val y0 = place(tall()); if (abs(x - mid) > wide / 2 + 4 * g.dp || y !in y0 - 4 * g.dp..y0 + tall() + 4 * g.dp) return false
         seen = v.text; v.at?.let { p -> val m = 30 * g.dp; if (g.x(p) !in m..g.width - m || g.y(p) !in g.top + m..g.height - g.dock - m) g.beacon.go(p) }; return true }
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
-    private fun place(h: Float) = if (high) (if (!g.upright) 66 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
+    fun place(h: Float, high: Boolean = this.high) = if (high) (if (!g.upright) 66 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
     private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }
     private fun cut(t: String, room: Float): List<String> { val out = ArrayList<String>(); var line = ""
         for (w in t.split(" ")) { val l = if (line.isEmpty()) w else "$line $w"; if (line.isNotEmpty() && g.text.measureText(l) > room && w.length > 1) { out += line; line = w } else line = l }
@@ -47,10 +47,13 @@ internal class Coach(private val g: GameView) {
         val d = g.dp; pen(); var room = min(g.width - 24 * d, 430 * d) - 66 * d; words = cut(v.text, room)
         // Meme nombre de lignes, mais de longueurs voisines : pas de mot seul en dessous.
         if (words.size > 1) while (true) { room -= 4 * d; val t = cut(v.text, room); if (t.size > words.size) break; words = t }
-        wide = words.maxOf { g.text.measureText(it) } + 66 * d
-        val st = s.state; val all = st.stations.map { it.pos } + st.shops.map { it.body } + st.houses.map { it.pos }; val h = tall()
-        fun under(p: Pair<Boolean, Float>): Int { high = p.first; val y = place(h); return all.count { q -> abs(g.x(q) - p.second) < wide / 2 + 14 * d && g.y(q) in y - 24 * d..y + h + 14 * d } }
+        wide = words.maxOf { g.text.measureText(it) } + 66 * d; seat(s, wide, tall()).let { (top, x) -> high = top; mid = x }; laid = g.width
+    }
+    /** Place d'un cartouche, en bas ou en haut, a gauche, au milieu ou a droite : celle qui cache le moins de monde. */
+    fun seat(s: Sim, wide: Float, h: Float): Pair<Boolean, Float> {
+        val d = g.dp; val st = s.state; val all = st.stations.map { it.pos } + st.shops.map { it.body } + st.houses.map { it.pos }
+        fun under(p: Pair<Boolean, Float>): Int { val y = place(h, p.first); return all.count { q -> abs(g.x(q) - p.second) < wide / 2 + 14 * d && g.y(q) in y - 24 * d..y + h + 14 * d } }
         val w = g.width.toFloat(); val spots = listOf(false, true).flatMap { top -> listOf(w / 2, (if (top && !g.upright) 215 else 12) * d + wide / 2, w - 12 * d - wide / 2).map { top to it } }
-        spots.minBy(::under).let { high = it.first; mid = it.second }; laid = g.width
+        return spots.minBy(::under)
     }
 }

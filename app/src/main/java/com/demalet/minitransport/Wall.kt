@@ -78,8 +78,8 @@ class Wall : WallpaperService() {
         private fun halt() { on = false; Choreographer.getInstance().removeFrameCallback(this) }
         override fun doFrame(ns: Long) {
             if (!on) return
-            Choreographer.getInstance().postFrameCallback(this)
             val pace = if (getSystemService(PowerManager::class.java).isPowerSaveMode) 15 else 30
+            Choreographer.getInstance().postFrameCallbackDelayed(this, 1000L / pace - 8)
             if (ns - lastNs < 1_000_000_000L / pace - 4_000_000L) return
             came += if (lastNs == 0L) 0f else ((ns - lastNs) / 1e9f).coerceAtMost(.05f); lastNs = ns; at += (goal - at) * .2f; frame()
         }

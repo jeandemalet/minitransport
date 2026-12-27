@@ -55,6 +55,8 @@ class Car(
     @kotlinx.serialization.Transient internal var seen = -1
     @kotlinx.serialization.Transient internal var seenWay: List<Int>? = null
     @kotlinx.serialization.Transient internal var rest = 0f
+    /** Derniere fois qu'une barriere l'a retenue, elle ou celle qui la precede : on attend, on ne force pas. */
+    @kotlinx.serialization.Transient internal var bar = -9f
     /** Place de stationnement, gardee jusqu'au depart. */
     @kotlinx.serialization.Transient internal var slot = -1
 }
@@ -146,8 +148,6 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
     /** Longueur d'un troncon, et le sens dans lequel on quitte a vers b. */
     fun span(a: Int, b: Int) = if (fast(a, b)) fly(a, b).length else Cell.pos(a).dist(Cell.pos(b))
     fun lead(a: Int, b: Int) = if (fast(a, b)) fly(a, b).dir(0f) else (Cell.pos(b) - Cell.pos(a)).unit()
-    /** Sortie la plus proche quand on roule au milieu d'une autoroute. */
-    fun ramp(p: V2): Int? = highways.minByOrNull { val (a, b) = Cell.ends(it); distToSegment(p, Cell.pos(a), Cell.pos(b)) }?.let { val (a, b) = Cell.ends(it); if (Cell.pos(a).dist(p) < Cell.pos(b).dist(p)) a else b }
     fun add(a: Int, b: Int) { edges += Cell.key(a, b); refresh() }
     fun drop(a: Int, b: Int) { edges.remove(Cell.key(a, b)); refresh() }
 
@@ -349,14 +349,14 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
         val order = ArrayList<Car>(run.size); for (c in run) if (!c.stopped) { c.rest = left(c); order += c }; order.sortWith(NEAREST)
         for (c in order) {
             val rest = c.rest
-            var gap = 1e9f; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id)) gap = min(gap, o.s - c.s) }
+            var gap = 1e9f; var lead: Car? = null; lanes[lane(c.way[c.i], c.way[c.i + 1])]?.let { l -> for (o in l) if (o !== c && (o.s > c.s || o.s == c.s && o.id < c.id) && o.s - c.s < gap) { gap = o.s - c.s; lead = o } }
             var tight = gap
             if (c.i + 2 < c.way.size) {
-                val head = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])].orEmpty().minOfOrNull { it.s } ?: 1e9f
+                val next = lanes[lane(c.way[c.i + 1], c.way[c.i + 2])]?.minByOrNull { it.s }; val head = next?.s ?: 1e9f; if (lead == null) lead = next
                 if (gap > 1e8f) { gap = rest + head; tight = gap }
                 val node = c.way[c.i + 1]
                 val bar = gate?.let { rest < STOP + 10f && (it.shut(node, c.way[c.i + 2]) && !it.shut(c.way[c.i], node) || rest > 15f && it.held(node)) } == true
-                if (bar) { gap = min(gap, GAP + max(0f, rest - (if (gate!!.held(node)) 25f else 12f)) * .5f); c.stuck = min(c.stuck, 3f) }
+                if (bar) { gap = min(gap, GAP + max(0f, rest - (if (gate!!.held(node)) 25f else 12f)) * .5f); c.bar = clock }
                 // Au carrefour, on passe a plusieurs tant que les trajets ne se coupent pas ; sinon on attend a la ligne.
                 else if (rest < STOP + LINE - 9f && meets(node) && node !in rounds) {
                     val turn = lane(c.way[c.i], c.way[c.i + 2]); val on = held.getOrPut(node) { ArrayList() }; val past = rest < LINE - 2f
@@ -377,6 +377,8 @@ class Roads(private val edges: MutableList<Int>, private val land: Terrain, priv
                     else if (rest < t.before + 2f) join(c, Triple(node, t, 0f))
                 }
             }
+            // La file derriere une barriere attend avec elle ; l'heure se transmet sans se rafraichir, donc un vrai noeud finit par se defaire.
+            lead?.let { if (it.bar > c.bar && gap < 2 * GAP) c.bar = it.bar }; if (clock - c.bar < 1.2f) c.stuck = min(c.stuck, 3f)
             // Bouchon noue : au bout d'un moment on force le passage en se serrant, pare-chocs contre pare-chocs ; en dernier recours on passe quand meme.
             if (c.stuck > 7f) gap = if (c.stuck > LAST) 1e9f else tight + GAP - TIGHT
             val want = ((gap - GAP) * 4f).coerceIn(0f, if (fast(c.way[c.i], c.way[c.i + 1])) pace * FAST else pace * (pull?.at(c.way[c.i], c.way[c.i + 1]) ?: 1f))

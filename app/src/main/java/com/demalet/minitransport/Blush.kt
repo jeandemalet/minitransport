@@ -11,7 +11,7 @@ internal class Blush(private val g: GameView) {
     private class Spot(val pts: List<V2>, val heat: Float, val inner: List<V2> = pts)
     private var k = 0f; private var readAt = -9f; private var of: Sim? = null
     private var low = emptyList<Spot>(); private var high = emptyList<Spot>()
-    private var since = -9f
+    private var since = -9f; private var laidAt = -9f; private var laid = 0; private var seat = false to 0f
     /** La phrase des premieres pauses est a l'ecran. */
     var talking = false; private set
 
@@ -49,9 +49,12 @@ internal class Blush(private val g: GameView) {
         val top = (low + high).maxByOrNull { it.heat }?.takeIf { it.heat > .35f } ?: return; val a = g.clock - since; if (a > 6f) { g.store.tips = g.store.tips or SEEN; return }
         val z = g.ease(.5f, .8f, a) * (1f - g.ease(5.6f, 6f, a)); if (z <= 0f) return; talking = true
         val p = top.pts[top.pts.size / 2]; val t = g.text; val dp = g.dp; t.textSize = 13.5f * dp; t.textAlign = Paint.Align.CENTER
-        val words = listOf("En pause, la carte rougit où ça coince", if (s.state.road) "Ici, les voitures n'avancent plus" else "Ici, les trains partent pleins")
+        val words = listOf("En pause, la carte montre où ça coince", if (s.state.road) "En rouge, les voitures n'avancent plus" else "En rouge, les trains partent pleins")
         val w = words.maxOf { t.measureText(it) } / 2 + 14 * dp; val h = 50 * dp
-        val x = g.x(p).coerceIn(w + 8 * dp, max(w + 8 * dp, g.width - w - 8 * dp)); val y = (g.y(p) - 48 * dp).coerceIn(h + 118 * dp, max(h + 118 * dp, g.height - g.dock))
+        // Jamais sur l'endroit dont elle parle : elle prend la place des conseils, et l'endroit se cercle.
+        if (laidAt != since || laid != g.width) { laidAt = since; laid = g.width; seat = g.coach.seat(s, 2 * w, h) }
+        g.coach.halo(c, p, z)
+        val x = seat.second; val y = g.coach.place(h, seat.first) + h
         g.fill.color = g.alpha(g.ink, z); c.drawRoundRect(x - w, y - h, x + w, y, 10 * dp, 10 * dp, g.fill); t.color = g.alpha(g.ground, z); words.forEachIndexed { i, l -> c.drawText(l, x, y - h + (20 + 18 * i) * dp, t) }
     }
     companion object { const val SEEN = 268435456; private const val AMBER = 0xFFD98A3C.toInt() }

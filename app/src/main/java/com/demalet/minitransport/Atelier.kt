@@ -47,7 +47,7 @@ internal class Atelier(private val g: GameView) {
     fun ready(s: Sim) {
         if (of === s) return
         of = s; open = false; armed = null; k = 0f; lit = 0f; gone.clear()
-        bricks = if (s.state.game == Game.RAIL) Place.entries.filter { it != Place.QUAI }.sortedBy { it.rare }.map { Brick(it) }
+        bricks = if (s.state.game == Game.RAIL) Place.entries.sortedBy { it.rare }.map { Brick(it) }
             else Sim.TOWN.indices.map { Brick(color = it, tall = true) } + Sim.TOWN.indices.map { Brick(color = it) }
     }
     private fun live(s: Sim) = s.state.free && !g.demo && s.state.phase == Phase.PLAY

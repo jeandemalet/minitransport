@@ -11,7 +11,6 @@ fun beyond(p: V2, k: Float) = V2(beyond(p.x, -700f, 2300f, k), beyond(p.y, -700f
 private fun beyond(v: Float, lo: Float, hi: Float, k: Float) = if (v < lo) v + (v - lo) * k else if (v > hi) v + (v - hi) * k else v
 
 class River(private val points: List<V2>, val width: Float) {
-    fun atLeast(w: Float) = if (width < w) River(points, w) else this
     val pts = rounded(points, false, 60f)
     /** A dessiner : le meme cours, prolonge. */
     val open = pts.map { beyond(it, 4f) }
@@ -20,7 +19,7 @@ class River(private val points: List<V2>, val width: Float) {
 }
 
 /** Relief d'une partie, dessine comme un plan : pans a 0, 45 et 90 degres. */
-class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList(), /** Phares, au bord de la mer. */ val lights: List<V2> = emptyList()) {
+class Terrain(val center: V2, val rivers: List<River>, lakes: List<List<V2>>, hills: List<List<V2>> = emptyList()) {
     /** Collines : on les perce d'un tunnel. */
     val hills = hills.map { rounded(it, true, 60f) }
     fun hill(p: V2, margin: Float = 0f): Boolean { for ((i, l) in hills.withIndex()) if (brows[i].near(p, margin.coerceAtLeast(0f) + 1f) && (inside(p, l) || margin > 0 && l.indices.any { distToSegment(p, l[it], l[(it + 1) % l.size]) < margin })) return true; return false }
@@ -86,19 +85,17 @@ class City(
 class Pen {
     private val rivers = ArrayList<River>()
     private val lakes = ArrayList<List<V2>>()
-    private val lights = ArrayList<V2>()
     var middle = V2(800f, 450f)
     private fun p(vararg c: Int) = c.toList().chunked(2).map { V2(it[0].toFloat(), it[1].toFloat()) }
 
     fun river(w: Int, vararg c: Int) { rivers += River(p(*c), w.toFloat()) }
     fun sea(vararg c: Int) { lakes += p(*c) }
-    fun beacon(x: Int, y: Int) { lights += V2(x.toFloat(), y.toFloat()) }
     fun lake(x: Int, y: Int, w: Int, h: Int) {
         val c = minOf(w, h) / 40 * 20
         lakes += p(x - w + c, y - h, x + w - c, y - h, x + w, y - h + c, x + w, y + h - c, x + w - c, y + h, x - w + c, y + h, x - w, y + h - c, x - w, y - h + c)
     }
 
-    fun done() = Terrain(middle, rivers, lakes, lights = lights)
+    fun done() = Terrain(middle, rivers, lakes)
 }
 
 private fun c(v: Long) = v.toInt()

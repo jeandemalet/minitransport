@@ -7,8 +7,7 @@ import kotlin.math.max
 /** Formes de station. rare : une seule par partie, a partir du quatrieme jour. */
 enum class Place(val label: String, val rare: Boolean) {
     ROND("rond", false), CARRE("carré", false), TRIANGLE("triangle", false), LOSANGE("losange", false),
-    CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true),
-    /** Le large : ce qu'un quai charge sur les navires. */ QUAI("quai", false),
+    CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true)
 }
 
 /**

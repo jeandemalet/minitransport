@@ -79,7 +79,7 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
     private fun IntArray.pick() = this[r.nextInt(size)]
     private fun inside(p: V2, m: Float) = p.x in x0 + m..x1 - m && p.y in z0 + m..z1 - m
     /** Terre ferme, hors plage et hors phare. */
-    private fun solid(p: V2, m: Float) = inside(p, 20f) && e.dry(p) > max(e.strand(p) + 4f, 14f) + m && t.lights.none { it.dist(p) < 30f + m }
+    private fun solid(p: V2, m: Float) = inside(p, 20f) && e.dry(p) > max(e.strand(p) + 4f, 14f) + m
     private fun flat(p: V2, d: Float, most: Float) = abs(e.lift(p.x + d, p.y) - e.lift(p.x - d, p.y)) < most && abs(e.lift(p.x, p.y + d) - e.lift(p.x, p.y - d)) < most
     /** Aire de jeu des routes : ses maisons et ses magasins sont les seuls batiments. */
     private fun board(p: V2) = road && p.x in 0f..1600f && p.y in -20f..920f
@@ -149,7 +149,7 @@ class Country(private val e: Relief, private val t: Terrain, seed: Long, private
     private fun shoreline() {
         for (i in 0 until 5200) {
             val p = V2(x0 + 20f + r.nextFloat() * (x1 - x0 - 40f), z0 + 20f + r.nextFloat() * (z1 - z0 - 40f)); val d = e.dry(p); val w = e.strand(p)
-            if (d < 7f || d > w + 8f || t.lights.any { it.dist(p) < 46f }) continue
+            if (d < 7f || d > w + 8f) continue
             if (w > 20f && d < w - 5f) { if (e.noise(p.x / 90f, p.y / 90f + 7f) > .42f && free(p, 8f)) add(p, PARASOL + r.nextInt(4), 1f, 8f) }
             else if (w > 20f && d > w - 2f) { if (i % 3 == 0 && free(p, 10f)) add(p, if (clime == Clime.NORD) PINE else DATE, .85f + r.nextFloat() * .4f, 9f) }
             else if (w < 13f && i % 5 == 0 && free(p, 10f)) add(p, ROCK, .7f + r.nextFloat() * .7f, 6f)

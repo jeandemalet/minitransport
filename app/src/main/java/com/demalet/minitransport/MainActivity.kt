@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.*
@@ -82,6 +83,8 @@ private val Lexend = lexend(600)
 private val Heavy = lexend(850)
 /** Couleurs des menus : celles des lignes, en aplat. */
 private fun hue(i: Int) = apart.let { Color(LINE_COLORS[i]) }
+/** La meme en fond de menu, assombrie juste ce qu'il faut pour que le texte creme s'y lise. */
+private fun field(i: Int): Color { var c = hue(i); val top = Cream.luminance() + .05f; while (top / (c.luminance() + .05f) < 4.5f) c = Color.Black.copy(alpha = .04f).compositeOver(c); return c }
 /** Teintes ecartees : lu par chaque aplat, pour que tout se repeigne d'un coup. */
 private var apart by mutableStateOf(false)
 
@@ -122,10 +125,8 @@ class MainActivity : ComponentActivity() {
             wait()
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // 120 images par seconde quand l'ecran le permet.
-        val quick = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
-        fun hertz(k: Float) { if (window.attributes.preferredRefreshRate != k) window.attributes = window.attributes.apply { preferredRefreshRate = k } }
+        quick = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
         hertz(quick)
         synth.volume = store.volume * 1.6f
         look = store.theme; apart = store.apart; paint(apart)
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
         if (store.solid) game.post { game.solid(true) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
-        getSystemService(android.os.PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }
+        getSystemService(android.os.PowerManager::class.java)?.let { pm -> thermal = android.os.PowerManager.OnThermalStatusChangedListener { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }.also { pm.addThermalStatusListener(mainExecutor, it) } }
         game.onMenu = { show(Panel.PAUSE) }
         game.onPhase = {
             when (it) {
@@ -202,11 +203,23 @@ class MainActivity : ComponentActivity() {
         Shortcuts.DAILY -> { save(); show(Panel.DAILY) }
         Shortcuts.RESUME -> { save(); val g = store.game; store.last(g)?.let { store.load(g, it, store.hard(g, it)) }?.let(::play) } } }
 
+    private var quick = 60f
+    private fun hertz(k: Float) { if (window.attributes.preferredRefreshRate != k) window.attributes = window.attributes.apply { preferredRefreshRate = k } }
+    /** Un menu que personne ne touche se contente de 60 images par seconde : il reste aussi doux, et le telephone ne chauffe pas. */
+    private val doze = Runnable { if (panel != Panel.NONE && panel != Panel.ENDING) hertz(60f) }
+    private fun wake() { game.removeCallbacks(doze); if (panel == Panel.NONE) { game.repace(); return }; hertz(quick); game.postDelayed(doze, 2500) }
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { if (panel != Panel.NONE) wake(); return super.dispatchTouchEvent(e) }
+    override fun onDestroy() { thermal?.let { getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(it) }; studio.coroutineContext[kotlinx.coroutines.Job]?.cancel(); if (::game.isInitialized) game.shutDown(); super.onDestroy() }
+    private var thermal: android.os.PowerManager.OnThermalStatusChangedListener? = null
+
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
         // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
         if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) save()
         panel = p
+        // L'ecran ne reste allume que pendant qu'on joue ou qu'on regarde : un telephone oublie sur un menu s'eteint.
+        if (p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        wake()
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
 
@@ -243,7 +256,7 @@ class MainActivity : ComponentActivity() {
     private val ports = mutableStateMapOf<Pair<Panel, Sign>, Offset>()
     private val here = staticCompositionLocalOf<Pair<Panel, () -> androidx.compose.ui.layout.LayoutCoordinates?>?> { null }
     private class Trip(val from: Panel, val to: Panel)
-    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> hue(1); Panel.SETTINGS -> hue(3); Panel.GIFT -> hue(4); Panel.OVER -> hue(0); Panel.DAILY -> hue(2); Panel.LINES -> hue(4); else -> Color.Transparent }
+    private fun paint(p: Panel) = when (p) { Panel.PAUSE -> field(1); Panel.SETTINGS -> field(3); Panel.GIFT -> field(4); Panel.OVER -> field(0); Panel.DAILY -> hue(2); Panel.LINES -> field(4); else -> Color.Transparent }
     /** Ordre du plan, de haut en bas : reglages, villes, pause et bilans, partie. */
     private fun floor(p: Panel) = when (p) { Panel.SETTINGS, Panel.DAILY, Panel.LINES -> 0; Panel.HOME -> 1; Panel.PAUSE, Panel.GIFT, Panel.OVER -> 2; Panel.POSTER -> 3; else -> 4 }
     /** Arret de depart et arret d'arrivee, du haut vers le bas. */
@@ -483,9 +496,9 @@ class MainActivity : ComponentActivity() {
             // Ce que demande l'exploit, en grand le temps de le lire.
             var told by remember { mutableStateOf(false) }
             LaunchedEffect(told, live) { if (!live) told = false; if (told) { kotlinx.coroutines.delay(3600); told = false } }
-            androidx.compose.animation.AnimatedVisibility(told) { Text("${Feat.of(game, c.id).title} · ${Feat.goal(game, c.id)}", Modifier.padding(bottom = 3.dp), fontSize = 19.sp, fontFamily = Heavy, color = Ink, maxLines = 1, softWrap = false) }
+            androidx.compose.animation.AnimatedVisibility(told) { Text("${Feat.of(game, c.id).title} · ${Feat.goal(game, c.id)}", Modifier.padding(bottom = 3.dp), fontSize = 19.sp, lineHeight = 23.sp, fontFamily = Heavy, color = Ink, maxLines = 2) }
             // Toucher le record rejoue la partie qui l'a fait.
-            Row(Modifier.height(32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
                 else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
                     if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
@@ -669,7 +682,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             // Les deux noms ont la meme taille : celle que permet le plus long.
-            val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).sp
+            val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).div(androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { for (name in names)
                 Text(name, Modifier.width(big).padding(top = 6.dp), maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center) }
         }
@@ -687,7 +700,7 @@ class MainActivity : ComponentActivity() {
         @Composable fun Facts() = Column(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(face(d.game), 30.dp, Dark); Text(name, fontSize = 19.sp, fontFamily = Heavy, color = Dark) }
             val town = city(d.city).name
-            Text(town, Modifier.padding(horizontal = 24.dp), fontSize = (if (town.length > 14) 36 else if (town.length > 10) 44 else 54).sp, lineHeight = 60.sp, fontFamily = Heavy, color = Dark, maxLines = 1, softWrap = false)
+            Text(town, Modifier.padding(horizontal = 24.dp), fontSize = ((if (town.length > 14) 36 else if (town.length > 10) 44 else 54) / androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp, lineHeight = 60.sp, fontFamily = Heavy, color = Dark, maxLines = 1, softWrap = false)
             Row(Modifier.padding(top = 6.dp).background(Dark, RoundedCornerShape(topEnd = 40.dp, bottomEnd = 40.dp)).padding(start = 24.dp, end = 30.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Icon(sign(d.twist.gift), 36.dp, hue(2)); Text(d.twist.title, fontSize = 26.sp, fontFamily = Heavy, color = hue(2)) }
             Text(d.twist.boon, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).heightIn(min = 46.dp), fontSize = 17.sp, lineHeight = 22.sp, color = Dark)
@@ -726,7 +739,7 @@ class MainActivity : ComponentActivity() {
                 fun px(i: Int) = (34 + 22 * lane(i)) * u
                 fun py(i: Int) = s * (i + .5f)
                 fun way(a: Int, b: Int) = Path().apply { moveTo(px(a), py(a)); for (i in a + 1..b) { if (px(i) != px(i - 1)) { val m = (py(i - 1) + py(i)) / 2; val d = kotlin.math.abs(px(i) - px(i - 1)) / 2; lineTo(px(i - 1), m - d); lineTo(px(i), m + d) }; lineTo(px(i), py(i)) } }
-                val last = open.lastIndexOf(true); val dim = Cream.copy(alpha = .3f).compositeOver(hue(4))
+                val last = open.lastIndexOf(true); val dim = Cream.copy(alpha = .3f).compositeOver(field(4))
                 drawPath(way(0, all.lastIndex), dim, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
                 if (last > 0) drawPath(way(0, last), Cream, style = Stroke(9 * u, join = StrokeJoin.Round, cap = StrokeCap.Round))
                 if (tail > 0.dp) drawLine(if (last == all.lastIndex) Cream else dim, Offset(px(all.lastIndex), py(all.lastIndex)), Offset(px(all.lastIndex), size.height + tail.toPx()), 9 * u)
@@ -737,26 +750,26 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth().height(step).clickable { synth.play(Timbre.CORDE, 52f + i, .18f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM); store.game = g; aim = i; show(Panel.HOME) }.semantics { contentDescription = c.name + if (open[i]) "" else ", fermée"; role = Role.Button }.padding(start = (56 + 22 * lane(i)).dp, end = 18.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                     // Telephone couche, trois lignes de front : les etoiles passent sous le nom.
                     val n = stars(g, c.id, store.best(c.id, g))
-                    Column(Modifier.weight(1f)) { Text(c.name, fontSize = (if (wide) 16 else 17).sp, lineHeight = 19.sp, fontFamily = Heavy, color = Cream.copy(alpha = if (open[i]) 1f else .5f), maxLines = 1, softWrap = false)
+                    Column(Modifier.weight(1f)) { val big = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f).let { minOf(it, 1.12f) / it }; Text(c.name, fontSize = ((if (wide) 16 else 17) * big).sp, lineHeight = (19 * big).sp, fontFamily = Heavy, color = Cream.copy(alpha = if (open[i]) 1f else .72f), maxLines = 1, softWrap = false)
                         if (wide && n > 0) Medals(n, 13.dp, Cream.copy(alpha = .25f)) }
-                    if (open[i]) { if (!wide) Medals(n, 17.dp, Cream.copy(alpha = .25f)); val f = Feat.of(g, c.id); if (store.dared(g, c.id)) { val won = store.badge(g, c.id); Badge(f, 24.dp, if (won) hue(2) else Cream.copy(alpha = .25f), if (won) Dark else Cream, base = hue(4)) } else Spacer(Modifier.width(24.dp)) }
-                    else { Icon(Sign.LOCK, 15.dp, Cream.copy(alpha = .5f)); Text("${if (allowed) c.unlock else maxOf(c.unlock, g.need)}", fontSize = 14.sp, color = Cream.copy(alpha = .6f)) } } } }
+                    if (open[i]) { if (!wide) Medals(n, 17.dp, Cream.copy(alpha = .25f)); val f = Feat.of(g, c.id); if (store.dared(g, c.id)) { val won = store.badge(g, c.id); Badge(f, 24.dp, if (won) hue(2) else Cream.copy(alpha = .25f), if (won) Dark else Cream, base = field(4)) } else Spacer(Modifier.width(24.dp)) }
+                    else { Icon(Sign.LOCK, 15.dp, Cream.copy(alpha = .72f)); Text("${if (allowed) c.unlock else maxOf(c.unlock, g.need)}", fontSize = 14.sp, color = Cream.copy(alpha = .6f)) } } } }
         }
         CompositionLocalProvider(LocalContentColor provides Cream) {
             if (wide) Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(92.dp).fillMaxHeight().padding(bottom = 20.dp), Alignment.BottomCenter) { Stop(Sign.CLOSE, "Fermer", 64.dp, Cream, hue(4), note = 57) { show(Panel.HOME) } }
+                Box(Modifier.width(92.dp).fillMaxHeight().padding(bottom = 20.dp), Alignment.BottomCenter) { Stop(Sign.CLOSE, "Fermer", 64.dp, Cream, field(4), note = 57) { show(Panel.HOME) } }
                 Row(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 18.dp)) { for (g in Game.entries) Column(Modifier.weight(1f)) {
-                    Row(Modifier.padding(start = 16.dp, bottom = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Box(Modifier.size(38.dp).background(Cream, CircleShape), Alignment.Center) { Icon(face(g), 24.dp, hue(4)) }; Count(g) }
+                    Row(Modifier.padding(start = 16.dp, bottom = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Box(Modifier.size(38.dp).background(Cream, CircleShape), Alignment.Center) { Icon(face(g), 24.dp, field(4)) }; Count(g) }
                     Track(g, 40.dp, 0.dp) } }
             }
             else BoxWithConstraints(Modifier.fillMaxSize()) {
                 val step = ((maxHeight - 214.dp) / CITIES.size).coerceIn(27.dp, 38.dp); val pages = rememberPagerState(store.game.ordinal) { Game.entries.size }
                 Column(Modifier.fillMaxSize().padding(top = 46.dp)) {
                     Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        for (g in Game.entries) { val on = pages.targetPage == g.ordinal; Stop(face(g), listOf("Lignes de rails", "Lignes de routes")[g.ordinal], 52.dp, if (on) Cream else hue(4), if (on) hue(4) else Cream, Cream, 57 + 4 * g.ordinal, port = false) { scope.launch { pages.animateScrollToPage(g.ordinal) } } }
+                        for (g in Game.entries) { val on = pages.targetPage == g.ordinal; Stop(face(g), listOf("Lignes de rails", "Lignes de routes")[g.ordinal], 52.dp, if (on) Cream else field(4), if (on) field(4) else Cream, Cream, 57 + 4 * g.ordinal, port = false) { scope.launch { pages.animateScrollToPage(g.ordinal) } } }
                         Spacer(Modifier.weight(1f)); Count(Game.entries[pages.targetPage]) }
                     HorizontalPager(pages, Modifier.fillMaxWidth().weight(1f)) { Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Track(Game.entries[it], step, 60.dp) } }
-                    Box(Modifier.padding(start = 6.dp, bottom = 26.dp)) { Stop(Sign.CLOSE, "Fermer", 56.dp, Cream, hue(4), note = 57) { show(Panel.HOME) } }
+                    Box(Modifier.padding(start = 6.dp, bottom = 26.dp)) { Stop(Sign.CLOSE, "Fermer", 56.dp, Cream, field(4), note = 57) { show(Panel.HOME) } }
                 }
             }
         }

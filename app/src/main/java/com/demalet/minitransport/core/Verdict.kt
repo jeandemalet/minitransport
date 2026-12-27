@@ -26,7 +26,7 @@ private fun Sim.bare() = "Cette ligne n'a pas de train : " + if (tramsFree() > 0
 /** Stations que l'on peut rejoindre d'ici, elle comprise. */
 private fun Sim.within(s: Station): Set<Int> {
     val seen = hashSetOf(s.id); val todo = ArrayDeque(listOf(s.id))
-    while (todo.isNotEmpty()) { val c = todo.removeFirst(); for (l in state.network) if (c in l.stops) for (n in l.stops) if (seen.add(n)) todo += n }
+    while (todo.isNotEmpty()) { val c = todo.removeFirst(); for (l in state.network) if (c in l.stops && !bare(l)) for (n in l.stops) if (seen.add(n)) todo += n }
     return seen
 }
 /** Voyageurs d'une station que le reseau ne mene nulle part. */
@@ -36,6 +36,7 @@ private fun Sim.stranded(s: Station, seen: Set<Int> = within(s)): List<Place> { 
 private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     fun say(g: Gift, now: String, past: String, line: Int = -1) = Verdict(g, if (live) now else past, line, s.pos)
     val here = state.network.filter { s.id in it.stops }; val rails = here.filter { laid(it.id) }
+    if (rails.isEmpty() && here.isNotEmpty()) return say(Gift.LIGNE, "Trop de monde pour un seul moyen de transport : amène aussi une ligne ici", "Trop de monde ici sans aucune ligne de trains")
     if (rails.isEmpty()) return say(Gift.LIGNE, "Aucune ligne ne passe par cette station", "Aucune ligne ne passait par cette station")
     here.firstOrNull { l -> takes(l) && state.fleet.none { it.line == l.id } }?.let { return say(Gift.TRAM, bare(), "Cette ligne n'avait pas de train", it.id) }
     // Une ligne trop longue pour ses trains : on y attend trop.
@@ -92,13 +93,13 @@ private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     if (out.size >= 4 && out.count { it.v < 14f } * 2 > out.size) {
         val mixed = out.flatMap { c -> c.way.zipWithNext { x, y -> Cell.key(x, y) } }.toSet().let { mine -> state.cars.any { c -> !c.stopped && !c.bike && c.home !in ids && c.way.zipWithNext { x, y -> Cell.key(x, y) }.any { it in mine } } }
         if (mixed) return say(Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
-        if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : ouvre une deuxième rue vers ce bâtiment", "Les voitures se gênaient : ouvre une deuxième rue vers ce bâtiment")
+        if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : dédouble la rue juste avant ce bâtiment", "Les voitures se gênaient : dédouble la rue juste avant ce bâtiment")
         val round = roundsFree() > 0; val what = if (round) "un rond-point" else "un feu"
         return say(if (round) Gift.ROND else Gift.FEU, "Ses voitures attendent aux carrefours : $what y aiderait", "Les voitures attendaient aux carrefours : $what restait en réserve")
     }
     val far = tied.map { net.length(it.cell, b.cell) }.average()
     if (far > 620) return say(Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
-    if (tied.size < 4) return "Trop peu de maisons pour lui : relie les nouvelles dès qu'elles naissent".let { say(Gift.ROUTE, it, it) }
+    if (tied.size < 4) return "Ses voitures font trop de chemin : une rue plus directe les ramène plus vite".let { say(Gift.ROUTE, it, it) }
     return "Trop de voitures par le même carrefour : multiplie les entrées de la ville".let { say(Gift.ROND, it, it) }
 }
 

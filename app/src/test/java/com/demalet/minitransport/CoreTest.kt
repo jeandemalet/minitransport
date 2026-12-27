@@ -190,6 +190,59 @@ class CoreTest {
         assertTrue("des voitures se montent dessus : $hit sur $all", hit < all * .03f); assertTrue("meme voie : $same sur $all", same < all * .007f)
     }
 
+    /** Trois stations en ligne : decrocher celle du milieu contourne son rond, et la ligne retracee du meme geste retrouve ses rames. */
+    @Test fun redrawnLinesKeepTheirTrains() {
+        val s = Sim.of(Game.RAIL, "londres", 4L); val st = s.state; st.run { trams = 9; wagons = 9; bridges = 99; tunnels = 99 }
+        val (a, b) = st.stations.let { l -> l.flatMap { x -> l.map { x to it } }.filter { (x, y) -> x !== y && s.fits(0, x.id, y.id) }.first() }
+        val l = s.open(a.id, b.id)!!; val t = st.fleet.first { it.line == l.id }; assertTrue(s.addLoco(t)); repeat(2) { assertTrue(s.addWagon(t)) }
+        val free = s.tramsFree(); s.undo(l); assertEquals(free + 2, s.tramsFree());
+        val m = s.open(a.id, b.id, l.id)!!; val u = st.fleet.filter { it.line == m.id }; assertEquals(1, u.size); assertEquals(2, u[0].locos); assertEquals(2, u[0].wagons); assertEquals(free, s.tramsFree())
+        s.undo(m); s.lifted(); val n = s.open(a.id, b.id, l.id)!!; assertEquals("le doigt leve, une rame neuve", 0, st.fleet.first { it.line == n.id }.wagons)
+    }
+
+    /** Une rame garde sa voie quand la ligne change de forme sous elle. */
+    @Test fun trainsStayOnTheirTracks() {
+        var seen = 0; var far = 0f
+        for (c in listOf("paris", "londres", "berlin")) { val s = Sim.of(Game.RAIL, c, 6L); val b = Bot(s, true); var n = 0
+            while (s.state.phase != Phase.OVER && s.state.day < 6) { if (n++ % 45 == 0 || s.state.phase == Phase.CHOICE) { b.act()
+                    for (t in s.state.fleet) { val l = s.line(t.line) ?: continue; if (t.stopped || !laid(l.id) || l.stops.let { t.from !in it || t.to !in it }) continue; val p = t.path?.at(t.s) ?: continue; if (l.tracks.none { q -> q.pts.first().dist(t.path!!.pts.first()) < 3f && q.pts.last().dist(t.path!!.pts.last()) < 3f || q.pts.last().dist(t.path!!.pts.first()) < 3f && q.pts.first().dist(t.path!!.pts.last()) < 3f }) continue; seen++; far = max(far, l.tracks.minOf { it.dist(p) }) } }
+                s.step(dt); s.events.clear() } }
+        println("VOIES $seen rames, au pire $far"); assertTrue("$seen, $far", seen > 300 && far < 2f)
+    }
+
+    /** Une bete couchee que personne ne chasse : la file attend derriere, sans se monter dessus. */
+    @Test fun carsWaitBehindBeasts() {
+        var run = 0; var hit = 0
+        for ((c, k) in listOf("jaipur" to 3L, "jaipur" to 8L, "istanbul" to 3L, "rome" to 5L)) { val s = Sim.of(Game.ROAD, c, k); val b = Bot(s, true); var n = 0
+            while (s.state.phase != Phase.OVER && s.state.day < 6) { if (s.state.phase == Phase.CHOICE || n < 60 * 90 && n % 45 == 0) b.act(); n++; s.step(dt); s.events.clear(); s.state.shops.forEach { it.overload = 0f }; if (n % 30 != 0) continue
+                val l = s.state.cars.filter { !it.stopped && !it.bike && it.way.size > it.i + 1 }; run += l.size
+                for (x in l) for (y in l) if (x.id < y.id && x.way[x.i] == y.way[y.i] && x.way[x.i + 1] == y.way[y.i + 1] && abs(x.s - y.s) < 13f) hit++ } }
+        println("BETES $hit sur $run"); assertTrue("$hit sur $run", run > 5000 && hit < run * .004f)
+    }
+
+    /** Une diagonale remplacee puis effacee ne fait jamais revenir l'ancien angle, et un ouvrage defait rentre aussitot, meme en pause. */
+    @Test fun erasedRoadsStayErased() {
+        val s = Sim("paris", 9, road = true); s.state.run { roadStock = 40; bridges = 9; shops.clear(); houses.clear(); cars.clear() }; val r = Sim(s.state)
+        val o = (4..18).flatMap { y -> (4..34).map { y * 64 + it } }.first { c -> (-2..2).all { y -> (-2..2).all { x -> Cell.pos(c + y * 64 + x).let { !r.land.water(it, 9f) && !r.land.hill(it, 9f) } } } }
+        assertTrue(r.addRoad(o, o + 1) && r.addRoad(o + 1, o + 65)); assertTrue(r.addRoad(o, o + 65)); assertEquals(1, r.state.roads.size)
+        r.dropRoad(o, o + 65); assertEquals(0, r.state.roads.size); r.addRoad(o, o + 65); r.undoRoad(o, o + 65); assertEquals("l'angle efface ne revient pas", 0, r.state.roads.size)
+        for (d in listOf(1, -1, 64)) assertTrue("rue $d : " + r.events, r.addRoad(o, o + d)); r.state.roundStock = 1; assertTrue("${r.state.roads.map(Cell::ends)} ${r.events}", r.addRound(o)); assertEquals(0, r.roundsFree()); r.dropRoad(o, o + 64); assertEquals("rendu en pause", 1, r.roundsFree())
+    }
+
+    /** Deux batiments d'une meme couleur, trop peu de voitures : celui qui deborde est servi d'abord. */
+    @Test fun theMostPressedIsServedFirst() {
+        var first = 0; var all = 0
+        for (k in 1L..12L) for (c in listOf("paris", "bordeaux", "berlin")) { val s = Sim.of(Game.ROAD, c, k * 982_451_653L % 1_000_000_007L); val st = s.state; val b = Bot(s, true); var n = 0
+            fun twins() = st.shops.groupBy { it.color }.values.firstOrNull { l -> l.size > 1 && l.all { b -> s.net.touches(b.cell) } }
+            while (st.phase != Phase.OVER && st.day < 13 && (st.phase != Phase.PLAY || twins() == null)) { if (n++ % 45 == 0 || st.phase == Phase.CHOICE) b.act(); s.step(dt); s.events.clear() }
+            if (st.phase != Phase.PLAY) continue
+            val two = twins() ?: continue; val (old, young) = two.sortedBy { it.id }
+            val far = st.houses.filter { it.color == old.color && s.net.length(it.cell, old.cell) < 1e8f && s.net.length(it.cell, young.cell) < 1e8f }; if (far.size < 3) continue
+            st.cars.forEach { it.stopped = true; it.to = -1; it.loaded = false; it.timer = if (far.any { h -> h.id == it.home }) 0f else 99f }; st.shops.forEach { it.pins = 0 }; old.pins = 1; young.pins = 9; young.overload = .5f
+            repeat(60) { if (st.cars.none { !it.stopped && !it.loaded }) s.step(dt) }; val t = st.cars.filter { !it.stopped }.groupBy { it.to }; all++; if ((t[young.id]?.size ?: 0) > (t[old.id]?.size ?: 0)) first++ }
+        println("PRESSES $first sur $all"); assertTrue("$first sur $all", all >= 4 && first >= all - 1)
+    }
+
     /** Une rue effacee plus loin : les voitures en route changent de chemin sans sauter ; seules celles qui y roulaient en repartent. */
     @Test fun detours() {
         var tried = 0; var turned = 0; var far = 0f; var sum = 0f; var seen = 0
