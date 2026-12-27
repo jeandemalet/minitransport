@@ -887,12 +887,15 @@ class MainActivity : ComponentActivity() {
             else if (near != null) Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(near.first, 30.dp, hue(2)); Text("Encore ${near.second} ${near.third}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) }
             // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
             val past = remember { store.past(s.state) }
+            val keepable = remember { !s.state.free && s.state.daily == 0 && !store.hasFree(s.state.city, s.state.game) }
             @Composable fun chance() { if (past != null) {
                 Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
                 Column(Modifier.padding(start = 5.dp)) { Text("Reprendre au jour ${past + 1}", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = Cream); Text("Une seule fois par partie", fontSize = 15.sp, color = Cream.copy(alpha = .75f)) } } }
             if (!wide && past != null) Row(Modifier.enter(entrance(1.35f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { chance() }
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
+                // La ville continue au calme, si aucune partie libre n'y attend deja.
+                if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
                 if (wide) chance()
                 Spacer(Modifier.weight(1f))
                 Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)

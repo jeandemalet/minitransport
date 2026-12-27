@@ -210,6 +210,16 @@ class CoreTest {
         println("VOIES $seen rames, au pire $far"); assertTrue("$seen, $far", seen > 300 && far < 2f)
     }
 
+    /** Une ligne supprimee revient entiere ; un voyage annonce mene bien a la forme voulue ; une ville perdue continue en partie libre. */
+    @Test fun linesComeBackAndTripsLead() {
+        var back = 0; var trips = 0
+        for (k in 1L..6L) for (c in listOf("paris", "londres", "berlin")) { val s = play(c, k, true, 4); if (s.state.phase == Phase.CHOICE) s.choose(s.state.gifts[0]); if (s.state.phase != Phase.PLAY) { val free = Sim(Sim.freed(s.state, Json)); assertTrue(free.state.free); repeat(60 * 200) { free.step(dt); free.events.clear() }; assertEquals(Phase.PLAY, free.state.phase); assertTrue(free.state.stations.none { it.overload > 0f }) }
+            for (st in s.state.stations) for (p in st.waiting.distinct()) s.trip(st.id, p)?.let { t -> trips++; assertEquals(st.id, t.first().a); assertEquals(p, s.station(t.last().b).kind); t.zipWithNext { a, b -> assertEquals(a.b, b.a) }; for (l in t) assertNotNull(s.course(l)) }
+            for (l in s.state.network.filter { it.id < AIR }.toList()) { val stops = l.stops; val loop = l.loop; val gear = s.state.fleet.filter { it.line == l.id }.map { it.locos to it.wagons }.sortedBy { it.first * 100 + it.second }; val spans = s.bridgesUsed() to s.tunnelsUsed()
+                if (!s.close(l, true)) continue; assertTrue("$c $k ligne ${l.id} ${l.mode} ${l.stops} parmi ${s.state.network.map { it.id }} de ${s.state.lines} ${s.state.metros}", s.revive(l.id)); val n = s.line(l.id)!!; back++; assertEquals(stops, n.stops); assertEquals(loop, n.loop); assertEquals(gear, s.state.fleet.filter { it.line == n.id }.map { it.locos to it.wagons }.sortedBy { it.first * 100 + it.second }); assertFalse(s.revive(l.id)); repeat(30) { s.step(dt) }; s.events.clear() } }
+        println("RETOURS $back lignes, $trips voyages"); assertTrue(back > 30 && trips > 100)
+    }
+
     /** Rejouer la meme carte rend le meme depart ; deux soirs de suite n'offrent pas la meme paire ; un sauvetage se salue une fois. */
     @Test fun nightsAndRescues() {
         for (g in Game.entries) for (c in listOf("paris", "londres", "berlin")) {

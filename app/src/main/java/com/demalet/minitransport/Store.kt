@@ -103,6 +103,8 @@ class Store(context: Context) {
         // Les parties d'un jeu retire ne se reprennent pas.
         ?.takeIf { CITIES.any { c -> c.id == it.city } }
     private fun read(f: java.io.File) = if (f.exists()) runCatching { f.readText() }.getOrNull()?.let { t -> read(t).also { if (it == null) f.renameTo(java.io.File(dir, f.name + ".abime")) } } else null
+    fun freed(s: GameState) = runCatching { Sim.freed(s, json) }.getOrNull()
+    fun hasFree(city: String, g: Game) = file(g, city, FREE).exists()
     fun loadFree(city: String, g: Game) = read(file(g, city, FREE))
     private fun tag(hard: Boolean) = if (hard) HARD else ""
     fun load(g: Game, city: String, hard: Boolean = false) = read(file(g, city, tag(hard)))

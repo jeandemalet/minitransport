@@ -44,6 +44,35 @@ class PerfTest {
             ui { v.visibility = android.view.View.GONE }
         }
     }
+    /** Ce que coute au fil principal chaque carreau de rue trace en 3D, en plus de l'image ordinaire. Argument « trace ». */
+    @Test fun tracing() {
+        val i = InstrumentationRegistry.getInstrumentation(); val spec = InstrumentationRegistry.getArguments().getString("trace") ?: return
+        ActivityScenario.launch(MainActivity::class.java).use {
+            Thread.sleep(2500)
+            var a: MainActivity? = null
+            i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
+            val act = a!!; val v = act.game; val main = Looper.getMainLooper().thread
+            fun <T> ui(f: () -> T): T { val t = java.util.concurrent.FutureTask { f() }; act.runOnUiThread(t); return t.get() }
+            for (one in spec.split("_")) {
+                val s = Json { ignoreUnknownKeys = true }.decodeFromString<GameState>(File(act.filesDir, "perf/$one.json").readText()); s.roadStock = 900
+                ui { MainActivity::class.java.getDeclaredMethod("play", GameState::class.java).apply { isAccessible = true }.invoke(act, s); v.covered = false; v.speed = 0; v.solid(true) }
+                val t0 = System.currentTimeMillis(); while (v.depth != 1f && System.currentTimeMillis() - t0 < 70000) Thread.sleep(100)
+                Thread.sleep(4000)
+                fun span(f: () -> Unit): Float { ui(f); val n0 = ui { v.drawn }; val c0 = ui { android.os.SystemClock.currentThreadTimeMillis() }; Thread.sleep(400); val c = ui { android.os.SystemClock.currentThreadTimeMillis() } - c0; return c.toFloat() / (ui { v.drawn } - n0).coerceAtLeast(1) * 1f + c * 0f }
+                fun total(f: () -> Unit): Long { val c0 = ui { android.os.SystemClock.currentThreadTimeMillis() }; ui(f); Thread.sleep(400); return ui { android.os.SystemClock.currentThreadTimeMillis() } - c0 }
+                val idle = List(8) { total {} }.sorted()[4]; val image = span {}
+                val sim = v.sim!!; val all = HashMap<String, Int>(); var seen = 0; val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+                val spy = Thread { while (!stop.get()) { val tr = main.stackTrace; if (tr.any { it.methodName == "town" || it.methodName == "ways" || it.methodName == "begin" }) { seen++; for (m in tr.filter { "demalet" in it.className }.map { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }.toSet()) all.merge(m, 1, Int::plus) }; Thread.sleep(1) } }.apply { start() }
+                val cost = ArrayList<Long>(); var from = 12 * 64 + 6
+                ui { v.drag = GameView.Drag.Road(arrayListOf(from), com.demalet.minitransport.core.Cell.pos(from)) }
+                for (k in 0 until 200) { if (cost.size >= 16) break; val c = from + k; var ok = false; val t = total { ok = sim.addRoad(c, c + 1) }; if (ok) cost += t - idle }
+                stop.set(true); spy.join(); ui { v.drag = null }
+                android.util.Log.i("MiniPerf", "$one TRACE par carreau : ${cost.sorted()} ms en plus, repos $idle ms pour 0,4 s, image ${"%.1f".format(image)} ms")
+                android.util.Log.i("MiniPerf", "  dans : " + all.entries.sortedByDescending { it.value }.take(22).joinToString { "${it.key} ${it.value * 100 / seen.coerceAtLeast(1)}%" })
+            }
+            ui { v.visibility = android.view.View.GONE }
+        }
+    }
     /** Memoire et temps de chaque fonction de dessin, prise a part : toutes celles qui recoivent (Canvas, Sim) ou (Sim, Float). Argument « sonde ». */
     @Test fun probe() {
         val i = InstrumentationRegistry.getInstrumentation(); val spec = InstrumentationRegistry.getArguments().getString("sonde") ?: return

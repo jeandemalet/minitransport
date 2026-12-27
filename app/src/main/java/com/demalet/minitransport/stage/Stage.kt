@@ -131,11 +131,9 @@ class Stage(context: Context) : SurfaceView(context) {
     private fun shade(on: Boolean) { view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = on; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.MEDIUM; lowPassFilter = View.QualityLevel.MEDIUM; upsampling = View.QualityLevel.HIGH } }
 
     // ================================================================ modeles
-    private fun upload(g: Mesh): Model {
-        val vb = VertexBuffer.Builder().vertexCount(g.count).bufferCount(1)
-            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 24)
-            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.SHORT4, 12, 24).normalized(VertexBuffer.VertexAttribute.TANGENTS)
-            .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.UBYTE4, 20, 24).normalized(VertexBuffer.VertexAttribute.COLOR).build(engine)
+    /** Maillage mis en forme pour la carte graphique : ce travail se fait hors du fil de l'image quand la piece vient d'a cote. */
+    private class Pack(val count: Int, val size: Int, val points: ByteBuffer, val faces: ByteBuffer, val box: Box)
+    private fun pack(g: Mesh): Pack {
         val q = ByteBuffer.allocateDirect(g.count * 24).order(ByteOrder.nativeOrder())
         var ax = 1e9f; var ay = 1e9f; var az = 1e9f; var bx = -1e9f; var by = -1e9f; var bz = -1e9f
         for (i in 0 until g.count) { val j = i * 3
@@ -150,10 +148,19 @@ class Stage(context: Context) : SurfaceView(context) {
             q.putShort((qx / l * 32767).toInt().toShort()).putShort((qy / l * 32767).toInt().toShort()).putShort(0).putShort(max(1, (qw / l * 32767).toInt()).toShort())
             val c = g.c[i]; q.put((c shr 16).toByte()).put((c shr 8).toByte()).put(c.toByte()).put((c ushr 24).toByte())
         }
-        q.flip(); vb.setBufferAt(engine, 0, q)
-        val ib = IndexBuffer.Builder().indexCount(g.size).bufferType(IndexBuffer.Builder.IndexType.UINT).build(engine)
-        val t = ByteBuffer.allocateDirect(g.size * 4).order(ByteOrder.nativeOrder()); t.asIntBuffer().put(g.idx, 0, g.size); ib.setBuffer(engine, t)
-        return Model(vb, ib, g.size, Box((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, max(.001f, (bx - ax) / 2), max(.001f, (by - ay) / 2), max(.001f, (bz - az) / 2)))
+        q.flip()
+        val t = ByteBuffer.allocateDirect(g.size * 4).order(ByteOrder.nativeOrder()); t.asIntBuffer().put(g.idx, 0, g.size)
+        return Pack(g.count, g.size, q, t, Box((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, max(.001f, (bx - ax) / 2), max(.001f, (by - ay) / 2), max(.001f, (bz - az) / 2)))
+    }
+    private fun upload(g: Mesh) = upload(pack(g))
+    private fun upload(g: Pack): Model {
+        val vb = VertexBuffer.Builder().vertexCount(g.count).bufferCount(1)
+            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 24)
+            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.SHORT4, 12, 24).normalized(VertexBuffer.VertexAttribute.TANGENTS)
+            .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.UBYTE4, 20, 24).normalized(VertexBuffer.VertexAttribute.COLOR).build(engine)
+        vb.setBufferAt(engine, 0, g.points)
+        val ib = IndexBuffer.Builder().indexCount(g.size).bufferType(IndexBuffer.Builder.IndexType.UINT).build(engine); ib.setBuffer(engine, g.faces)
+        return Model(vb, ib, g.size, g.box)
     }
     private fun drop(x: Model) { engine.destroyVertexBuffer(x.vb); engine.destroyIndexBuffer(x.ib) }
     private fun node(x: Model, mat: Material, cast: Boolean): Node {
@@ -166,22 +173,28 @@ class Stage(context: Context) : SurfaceView(context) {
     // ================================================================ mise en scene
     fun begin() {
         for (p in pools.values) p.used = 0; for (p in shines.values) p.used = 0
-        while (true) { val d = done.poll() ?: break; if (wanted[d.name] != d.key) continue
+        // Le decor fini arrive par portions : jamais tout sur la meme image.
+        var left = SHARE; while (left > 0) { val d = done.poll() ?: break; val ask = wanted[d.name] ?: continue; if (ask != d.key && !(d.live && (ask as? Pair<*, *>)?.second == (d.key as? Pair<*, *>)?.second)) continue
+            left -= d.pack?.count ?: 0
             fixed.remove(d.name)?.let { free(it.first); drop(it.first.model!!) }
-            if (d.mesh.size == 0) blank[d.name] = d.key else blank.remove(d.name)
-            if (d.mesh.size > 0) fixed[d.name] = node(upload(d.mesh), if (d.kind == 1) soil else if (d.kind == 2) wave else solid, d.cast) to d.key }
+            if (d.pack == null) blank[d.name] = d.key else blank.remove(d.name)
+            if (d.pack != null) fixed[d.name] = node(upload(d.pack), if (d.kind == 1) soil else if (d.kind == 2) wave else solid, d.cast) to d.key }
     }
     // Les grands decors se construisent a cote, pour que l'image ne s'arrete jamais ; l'ancien reste en place d'ici la.
-    private class Built(val name: String, val key: Any, val mesh: Mesh, val kind: Int, val cast: Boolean)
+    private class Built(val name: String, val key: Any, val pack: Pack?, val kind: Int, val cast: Boolean, val live: Boolean)
     private val done = java.util.concurrent.ConcurrentLinkedQueue<Built>()
     private val wanted = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val works = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "maquette").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     fun aside(work: () -> Unit) { works.execute(work) }
-    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, leafy: Float = 0f, make: Mesh.() -> Unit) {
+    fun later(name: String, key: Any, tint: Int = -1, rough: Float = .85f, glow: Float = 0f, kind: Int = 0, cast: Boolean = true, leafy: Float = 0f, live: Boolean = false, make: Mesh.() -> Unit) {
+        // live : une version deja depassee se montre quand meme, si elle est du meme pays ; un trait continu ne fige pas les rues.
         // kind : 0 piece posee sur le relief, 1 terrain, 2 eau, 3 decor deja a sa hauteur. leafy : part de feuillage caduc.
-        if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make), kind, cast) } }
+                if (wanted[name] != key) { wanted[name] = key; val f = if (kind == 0) lift else null; works.execute { if (wanted[name] == key) done += Built(name, key, Mesh().also { it.lift = f }.apply(make).let { if (it.size > 0) pack(it) else null }, kind, cast, live) } }
         fixed[name]?.let { if (kind == 2) sea(it.first, tint) else { dress(it.first, tint, glow, rough, if (kind == 1) 1f - arid else 1f); turn(it.first, leafy, kind != 1) } }
     }
+    /** Cette piece vient d'etre posee sur place : celle qui se batissait a cote est perimee. */
+    fun settled(name: String, key: Any) { wanted[name] = key }
+    fun shown(name: String) = fixed[name]?.second ?: blank[name]
     fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
     private var fence: Fence? = null
@@ -321,6 +334,8 @@ class Stage(context: Context) : SurfaceView(context) {
     companion object {
         const val U = .01f
         init { Filament.init() }
+        /** Sommets envoyes au plus par image, a une piece pres. */
+        private const val SHARE = 60000
         private fun lin(c: Int): Float { val s = (c and 255) / 255f; return if (s <= .04045f) s / 12.92f else ((s + .055f) / 1.055f).pow(2.4f) }
     }
 }

@@ -27,7 +27,7 @@ class WildTest {
             3, 4, 5, 6 -> { val x = st(); l()?.let { s.extend(it, r.nextBoolean(), x.id) }; "prolonge ${x.id}" }
             7, 8 -> { val x = st(); l()?.let { if (it.segments > 0) s.insert(it, r.nextInt(it.segments), x.id) }; "insere ${x.id}" }
             9 -> { l()?.let { if (it.id != SEA && !flies(it.id)) s.remove(it, it.stops.random(r)) }; "retire" }
-            10 -> { if (r.nextInt(3) == 0) l()?.let { if (it.id != SEA && !flies(it.id)) s.close(it) }; "ferme" }
+            10 -> { if (r.nextInt(3) == 0) l()?.let { if (it.id != SEA && !flies(it.id)) s.close(it, true); if (r.nextInt(2) == 0) s.revive(it.id) }; "ferme" }
             11 -> { l()?.let { s.loosen(it) }; "rouvre" }
             12 -> { l()?.let { s.addTram(it.id, st().id) }; "tram" }
             13 -> { t()?.let { if (it.line < AIR) s.addWagon(it) }; "wagon" }

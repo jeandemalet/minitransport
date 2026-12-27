@@ -1148,6 +1148,21 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         return votes.maxByOrNull { it.value }?.key
     }
 
+    /** Une etape : la ligne, et les deux arrets. */
+    class Leg(val line: Line, val a: Int, val b: Int)
+    /** Le voyage d'un voyageur de cette station vers cette forme ; null si rien n'y mene. */
+    fun trip(s: Int, k: Place): List<Leg>? {
+        val out = ArrayList<Leg>(); var at = s; var on = -1
+        while (out.isEmpty() || station(at).kind != k) {
+            if (out.size > 80) return null
+            var b = INF; var go: Leg? = null
+            for (m in state.network) if (at in m.stops && runs(m)) for (x in around(m, at)) { val c = along(m, at, x, k) + if (on >= 0 && m.id != on) CHANGE else 0f; if (c < b) { b = c; go = Leg(m, at, x) } }
+            out += go ?: return null; on = go.line.id; at = go.b
+        }
+        return out
+    }
+    fun course(l: Leg) = trackBetween(l.line, l.a, l.b)
+
     // ---------------------------------------------------------------- voies
     private fun heading(v: V2) = ((atan2(v.y, v.x) / (PI.toFloat() / 4)).roundToInt() + 8) % 8
 
@@ -1227,7 +1242,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (a.dist(to) < 4f) return listOf(a, to + V2(.1f, 0f))
         if (straight(line)) return listOf(a, to)
         val arriving = l?.tracks?.takeIf { it.isNotEmpty() }?.let { if (end) heading(it.last().run { dir(length) }) else heading(it.first().dir(0f) * -1f) } ?: -1
-        val pts = shapes(a, to).minBy { q -> heading(q[1] - q[0]).let { bend(arriving, it) + 4f * (taken[from]?.get(it) ?: 0) } }
+        val pts = shapes(a, to).minBy { q -> heading(q[1] - q[0]).let { bend(arriving, it) + 4f * (taken[from]?.get(it) ?: 0) } + if (land.hills.isEmpty() || modeOf(line) == Mode.METRO || modeOf(line) == Mode.MONORAIL) 0f else 3f * pierced(q) }
         return lane(pts, 0f, radius(line)).pts
     }
 
@@ -1345,6 +1360,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         while (m <= t.length) { val q = land.hill(t.at(m)); if (q && from < 0f) from = m; if (!q && from >= 0f) { if (m - from > 12f) out += from to m; from = -1f }; m += 4f }
         return out
     }
+    /** Ponts et tunnels que demanderait ce trace. */
+    fun toll(line: Int, pts: List<V2>): Pair<Int, Int> {
+        val m = modeOf(line); if (!laid(line) || straight(line) || m == Mode.METRO || m == Mode.MONORAIL || pts.size < 2) return 0 to 0
+        val t = Track(pts); return (if (t.samples(5f).any { land.water(it) }) 1 else 0) to burrow(t).size
+    }
     fun tunnelsUsed() = state.network.sumOf { l -> if (l.mode == Mode.METRO) 0 else l.dug.sumOf { it.size } } + net.tunnels
     /** Ce qui manque pour un trace qui vient de changer ; null s'il tient avec le materiel. b, d : ouvrages d'avant. */
     private fun lacks(b: Int, d: Int): String? = if (bridgesUsed() > state.bridges && bridgesUsed() > b) "Plus de pont disponible" else if (tunnelsUsed() > state.tunnels && tunnelsUsed() > d) "Plus de tunnel disponible" else null
@@ -1410,6 +1430,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             refuse(it)
             return null
         }
+        man(l)
+        follow(); events += Event.Linked(id, 2)
+        return l
+    }
+    /** Une ligne qui s'ouvre recoit ses rames. */
+    private fun man(l: Line) { val id = l.id; val a = l.stops[0]; val b = l.stops[1]
         // Sa rame, pretee a une autre ligne, revient.
         if (l.mode == Mode.METRO) state.fleet.firstOrNull { it.home == id }?.let { shift(it, id, station(a).pos) } ?: launch(l, a, 1, id)
         // Une motrice a chaque bout : rame indeformable de trois voitures.
@@ -1417,10 +1443,28 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         // Deux cabines de chaque cote, la seconde part a mi-parcours.
         else if (l.mode == Mode.CABLE) for (k in 0..3) launch(l, if (k % 2 == 0) a else b, 0).timer = (k / 2) * l.tracks[0].length / l.mode.speed / 2
         // Une ligne defaite puis retracee du meme geste retrouve ses rames et leurs wagons.
-        else if (crewOf?.first == id) { crewOf!!.second.forEachIndexed { i, (locos, wagons) -> if (tramsFree() >= locos) launch(l, if (i % 2 == 0) a else b, 0).let { t -> t.locos = locos; t.wagons = min(wagons, wagonsFree()) } }; crewOf = null }
+        else if (crewOf?.first == id) { crewOf!!.second.forEachIndexed { i, (locos, wagons) -> if (tramsFree() >= locos) launch(l, l.stops[i * l.stops.size / crewOf!!.second.size], 0).let { t -> t.locos = locos; t.wagons = min(wagons, wagonsFree()) } }; crewOf = null }
         else if (tramsFree() > 0) addTram(id, a)
-        follow(); events += Event.Linked(id, 2)
-        return l
+    }
+    /** La derniere ligne supprimee, telle qu'elle etait. */
+    private class Fallen(val rank: Int, val line: Line, val bends: Map<Int, Int>, val crew: List<Pair<Int, Int>>, /** La rame d'origine d'un metro, avec ce qu'on y avait ajoute. */ val own: Pair<Int, Int>?)
+    private var fallen: Fallen? = null
+    /** La remet en place, avec ses rames et ses wagons s'ils sont encore libres. */
+    fun revive(id: Int): Boolean {
+        val f = fallen?.takeIf { it.line.id == id } ?: return false; val o = f.line; fallen = null
+        if (line(o.id) != null || !owned(o.id) || o.stops.any { i -> state.stations.none { it.id == i } }) return false
+        val l = Line(o.id, o.stops, o.loop, modeOf(o.id)); val before = bridgesUsed(); val holes = tunnelsUsed(); val was = state.bends.toMap()
+        for ((k, v) in f.bends) if (k !in state.bends) state.bends[k] = v
+        // A son rang d'avant : les voies voisines reprennent exactement leur dessin.
+        state.network.add(f.rank.coerceIn(0, state.network.size), l); rebuild()
+        lacks(before, holes)?.let { state.network -= l; state.bends.clear(); state.bends.putAll(was); rebuild(); refuse(it); return false }
+        if (l.mode == Mode.TRAM && f.crew.isNotEmpty()) crewOf = l.id to f.crew
+        man(l); crewOf = null
+        if (l.mode == Mode.METRO) {
+            f.own?.let { (n, w) -> state.fleet.firstOrNull { it.line == l.id && it.home == l.id }?.let { t -> if (n > t.locos) t.locos += min(n - t.locos, tramsFree()); if (w > t.wagons) t.wagons += min(w - t.wagons, wagonsFree()) } }
+            f.crew.forEachIndexed { i, (n, w) -> if (tramsFree() >= n) launch(l, l.stops[(i + 1) * (l.stops.size - 1) / f.crew.size], 0).let { t -> t.locos = n; t.wagons = min(w, wagonsFree()) } }
+        }
+        follow(); events += Event.Linked(l.id, l.stops.size, l.loop); return true
     }
 
     /** Vehicules que la ville a donnes a cette ligne : chaque cadeau en ajoute. */
@@ -1483,8 +1527,11 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Rouvre une boucle, sans rien retirer. */
     fun loosen(l: Line) { if (l.loop && !(tied[l.id]?.second == true && stuck()) && edit(l, l.stops, false)) events += Event.Unlinked }
 
-    fun close(l: Line): Boolean {
+    /** keep : cette ligne pourra se reprendre (revive). */
+    fun close(l: Line, keep: Boolean = false): Boolean {
         if (l.id in tied && stuck()) return false
+        val on = (0 until l.segments).map { pair(l.stops[it], l.stops[(it + 1) % l.stops.size]) }.toSet()
+        if (keep) fallen = Fallen(state.network.indexOf(l), Line(l.id, l.stops, l.loop, l.mode), state.bends.filterKeys { it in on }, state.fleet.filter { it.line == l.id && it.base <= 0 }.map { it.locos to it.wagons }, state.fleet.firstOrNull { it.line == l.id && it.home == l.id }?.let { it.locos to it.wagons })
         state.network -= l
         state.fleet.filter { it.line == l.id }.forEach { stow(it) }
         rebuild(); prune(); follow()
@@ -1628,6 +1675,20 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         const val MAX_STATIONS = 30
         const val SETTLE = 20f
         const val LASTING = "Mode expert : ce qui est tracé reste"
+        /** La ville d'une partie perdue, en partie libre : memes voies, memes stations, tout le materiel et plus d'alerte. */
+        fun freed(s: GameState, json: kotlinx.serialization.json.Json): GameState {
+            val o = json.encodeToJsonElement(GameState.serializer(), s) as kotlinx.serialization.json.JsonObject; fun b(x: Boolean) = kotlinx.serialization.json.JsonPrimitive(x)
+            return json.decodeFromJsonElement(GameState.serializer(), kotlinx.serialization.json.JsonObject(o + mapOf("free" to b(true), "hard" to b(false)))).also(::release)
+        }
+        /** Une partie perdue devient libre : rien n'y deborde plus, et la reserve s'ouvre en grand. */
+        fun release(s: GameState) = s.run {
+            phase = Phase.PLAY; fatal = -1; gifts = emptyList(); novelty = null; book.clear()
+            for (x in stations) { x.overload = 0f; while (x.waiting.size > 6) x.waiting.removeAt(x.waiting.size - 1) }
+            for (x in shops) { x.overload = 0f; x.pins = min(x.pins, SHOP_ROOM) }
+            bridges = 99; tunnels = 99
+            if (road) { roadStock = 900; highwayStock = max(12, highwayStock); roundStock = max(20, roundStock); lightStock = max(20, lightStock) }
+            else { lines = TRAMS; trams = max(40, trams); wagons = max(60, wagons); hubs = 30; airports = 6; planes = FLIGHTS.size }
+        }
         fun of(game: Game, city: String, seed: Long, layout: Long = seed, free: Boolean = false, daily: Int = 0, twist: Twist? = null, hard: Boolean = false) = Sim(city, seed, layout, free, game == Game.ROAD, daily = daily, twist = twist, hard = hard)
         const val ACCEL = 110f
         const val CAR_GAP = 41f

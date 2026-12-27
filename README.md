@@ -10,6 +10,9 @@ Jeu Android de réseau de transport, en deux jeux séparés : les **rails** (tra
 - Repasser une poignée sur un arrêt déjà relié l'en décroche.
 - Trams, wagons et grandes gares se glissent depuis la réserve. Toucher une pastille libre choisit la prochaine ligne ; toucher celle d'une ligne en service montre une croix qui la retire, la maintenir la retire aussi.
 - Motrice ou wagon : le tirer, même contre une station, le pose à l'endroit voulu, sur sa ligne ou une autre. Une rame de tram ou de métro va sur toute ligne de tram ou de métro avec ses wagons et ses voyageurs (`Sim.shift`) ; celle d'un métro y retourne quand on la range (`Tram.home`).
+- Toucher une station montre où va sa foule : les voies que prendra chaque voyageur, plus larges s'ils sont nombreux, et en rouge les formes que rien ne dessert (`Sim.trip`, `Focus.stop`). Une ligne choisie ou touchée dans la légende ressort, les autres s'estompent.
+- Pendant un tracé, la réserve compte déjà les ponts et tunnels demandés ; le trait pâlit s'il en manque (`Sim.toll`). En vitesse rapide, le temps reprend son pas normal tant qu'on trace.
+- Une ligne supprimée se reprend pendant cinq secondes, avec ses rames (`Sim.revive`).
 - Embarcadère, aéroport et grande gare se retirent en les tirant hors de leur station (`Sim.strip`).
 - Grande gare (`Gift.POLE`) : 14 places au lieu de 6. La première arrive d'elle-même le deuxième soir, puis une autre un soir sur deux à partir du cinquième, en plus du choix (`Sim.railNight`).
 - Tout refus s'écrit (`Sim.whyNot`) : le matériel tenu cercle les stations qui lui conviennent et dit pourquoi les autres non.
@@ -57,6 +60,7 @@ Jeu Android de réseau de transport, en deux jeux séparés : les **rails** (tra
 - On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong (`KEEP_LEFT`, `Roads.hand`).
 - Appui long sur l'icône (`Shortcuts`) : reprendre sa partie, ou le défi du jour. Records et parties suivent d'un téléphone à l'autre par la sauvegarde d'Android (`res/xml/sauvegarde.xml`).
 - Matériel progressif, un moyen de transport nouveau à la fois. Mode libre sans défaite.
+- Une ville perdue se poursuit en partie libre, avec ses voies (`Sim.release`).
 - Bâtir soi-même (`Atelier`, `core/Mason.kt`), dans une partie libre : le marteau ouvre une palette ; on glisse une station, une maison ou un immeuble sur la carte, ou on le touche pour en poser à la chaîne ; la gomme retire. Dès la première pièce posée, la ville cesse de pousser seule ; la pousse verte la relance.
 - Le jeu avance par pas de 1/60 s ; l'image place les véhicules entre deux pas (`Sim.ahead`), à l'heure donnée par l'écran : le mouvement reste régulier à 120 images par seconde et en vitesse rapide (`CoreTest.movesSmoothly`).
 - Une partie en cours par ville et par jeu, chacune dans son fichier (`Store`, `files/parties/`). Elle s'écrit aussi toutes les quinze secondes de jeu (`Store.jot`), hors du fil de l'image : un arrêt brutal ne la perd pas.
