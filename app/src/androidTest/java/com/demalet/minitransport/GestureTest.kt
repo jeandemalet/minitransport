@@ -320,9 +320,9 @@ class GestureTest {
         ui(act) { a -> call("play", GameState::class.java, Sim.of(Game.RAIL, "budapest", 5).state) }; Thread.sleep(2500)
         repeat(4) { live(1.2f); pick() }
         live(.4f); lose(); photo("past_0.png")
-        ui(act) { a -> val s = a.game.sim!!; assertEquals("le soir d'avant", 3, store.past(s.state)); val lost = s.state.fatal
+        ui(act) { a -> val s = a.game.sim!!; assertEquals("le soir d'avant", 3, store.past(s.state)); assertEquals("proposee aussi a l'accueil", 3, store.lost(Game.RAIL, "budapest")?.second); val lost = s.state.fatal
             call("play", GameState::class.java, store.rewind(s.state, 3)!!)
-            val n = a.game.sim!!.state; assertEquals(3, n.day); assertEquals(Phase.CHOICE, n.phase); assertTrue(n.again); assertEquals(lost, n.omen) }
+            val n = a.game.sim!!.state; assertEquals(3, n.day); assertEquals(Phase.CHOICE, n.phase); assertTrue(n.again); assertEquals(lost, n.omen); assertEquals("reprise, elle ne l'est plus", null, store.lost(Game.RAIL, "budapest")) }
         Thread.sleep(2500); photo("past_1.png"); pick(); Thread.sleep(1500); photo("past_2.png")
         ui(act) { a -> assertEquals("montre une fois", -1, a.game.sim!!.state.omen); assertEquals("gardee", 3, store.load(Game.RAIL, "budapest")!!.day) }
         live(1.2f); pick(); live(.8f); lose()

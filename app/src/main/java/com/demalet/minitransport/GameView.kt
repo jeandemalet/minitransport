@@ -519,6 +519,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 for (i in 0..2) { hit(e.station, t + i * Conductor.GRID, .24f); ring(e.station, t + i * Conductor.GRID, ALERT, 70f) }
                 val bit = if (s.state.road) 16384 else 8192; if (store.tips and bit == 0) { store.tips = store.tips or bit; if (green(s)) haltAt = clock + 1.1f }
             }
+            is Event.Dire -> { buzz(HapticFeedbackConstants.LONG_PRESS); hit(e.station, now, .3f); ring(e.station, now, ALERT, 110f) }
             Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); burst(width / 2f, height * .3f, 70) }
             Event.GiftTaken -> { gifted = now; buzz(HapticFeedbackConstants.CONFIRM) }
             Event.Over -> { buzz(Haptics.FALL); for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }

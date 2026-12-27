@@ -241,6 +241,8 @@ sealed interface Event {
     data class Alarm(val station: Int) : Event
     /** Un lieu tout pres de deborder est revenu au calme. */
     data class Saved(val station: Int, val x: Float) : Event
+    /** Un lieu deborde depuis longtemps : la fin est proche. */
+    data class Dire(val station: Int) : Event
     data object DayEnd : Event
     data object GiftTaken : Event
     data object Over : Event

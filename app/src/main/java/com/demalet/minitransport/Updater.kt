@@ -48,6 +48,9 @@ class Updater(private val context: Context) {
     /** La question d'Android est a l'ecran, ou l'a ete : on ne parle plus de silence. */
     private var prompted = false
     private var front = false
+    /** Une partie est a l'ecran : l'installation, qui ferme le jeu, attend l'accueil ou la mise en arriere-plan. */
+    @Volatile var busy: () -> Boolean = { false }
+    var before: suspend () -> Unit = {}
 
     init { live = this }
 
@@ -87,6 +90,9 @@ class Updater(private val context: Context) {
                 state.value = Update.Failed(if (e is java.net.UnknownHostException || e is java.net.ConnectException) "Pas de connexion" else if (context.filesDir.usableSpace < m.size + 20_000_000L) "Plus assez de place sur le téléphone" else "Connexion trop faible", m)
                 return@launch
             }
+            state.value = Update.Downloading(1f)
+            while (busy()) delay(400)
+            before()
             prompted = false; state.value = Update.Installing; current = m to f
             try { commit(f, m.profile) } catch (e: Exception) { android.util.Log.w("MiniMaj", "installation", e); refused("Installation refusée") ; return@launch }
             // Android ne repond pas toujours : au bout d'une minute, on propose son installateur.

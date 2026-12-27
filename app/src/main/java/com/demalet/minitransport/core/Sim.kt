@@ -301,7 +301,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val over = s.waiting.size > room(s) + spare(s)
             val was = s.overload
             s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .6f))
-            if (was < .02f && s.overload >= .02f && over) events += Event.Alarm(s.id)
+            alert(s.id, was, s.overload, over)
             relief(s.id, was, s.overload, s.x)
             if (s.overload >= 1f) {
                 state.phase = Phase.OVER; state.fatal = s.id
@@ -601,6 +601,15 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Pire moment de chaque lieu depuis son dernier calme, et jour ou son sauvetage a ete salue. */
     private val worst = HashMap<Int, Float>(); private val saved = HashMap<Int, Int>()
+    /** Derniere heure de debordement de chaque lieu ; ceux dont le danger a deja ete dit. */
+    private val tense = HashMap<Int, Float>()
+    private val dire = HashSet<Int>()
+    /** Un lieu qui oscille autour de sa limite n'alerte qu'une fois, jusqu'a dix secondes de calme. */
+    private fun alert(id: Int, was: Float, now: Float, over: Boolean) {
+        if (over && was < .02f && now >= .02f && state.time - (tense[id] ?: -99f) > 10f) events += Event.Alarm(id)
+        if (now >= .02f) tense[id] = state.time
+        if (now >= .7f && over) { if (dire.add(id)) events += Event.Dire(id) } else if (now < .3f) dire.remove(id)
+    }
     private fun relief(id: Int, was: Float, now: Float, x: Float) {
         if (now > .5f) worst[id] = max(now, worst[id] ?: 0f)
         if (now <= 0f && was > 0f && worst.remove(id) != null && saved.put(id, state.day) != state.day) events += Event.Saved(id, x)
@@ -615,7 +624,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             val over = s.pins > SHOP_ROOM && !state.free
             val was = s.overload
             s.overload = if (over) s.overload + dt / PATIENCE else max(0f, s.overload - dt / (PATIENCE * .5f))
-            if (was < .02f && s.overload >= .02f && over) events += Event.Alarm(s.id)
+            alert(s.id, was, s.overload, over)
             relief(s.id, was, s.overload, s.body.x)
             if (s.overload >= 1f) { state.phase = Phase.OVER; state.fatal = s.id; events += Event.Over; return false }
         }

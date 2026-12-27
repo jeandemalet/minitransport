@@ -326,6 +326,7 @@ class Conductor(private val synth: Synth) {
             }
             // Sauve de justesse : la reponse de l'alerte, deux notes qui montent.
             is Event.Saved -> { val d = grid(); for (i in 0..1) synth.play(Timbre.CORDE, tone(2 + 2 * i), .13f, pan(e.x), d + i * GRID); return d }
+            is Event.Dire -> Unit
             is Event.Alarm -> {
                 val d = grid()
                 repeat(2) { synth.play(Timbre.FEUTRE, tone(4 - 2 * it), .12f, delay = d + it * GRID * 2) }

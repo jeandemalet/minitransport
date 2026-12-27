@@ -11,6 +11,7 @@ import kotlin.concurrent.thread
 class Sound(private val synth: Synth) {
     @Volatile private var running = false
     private var worker: Thread? = null
+    val on get() = running
 
     fun start() {
         if (running) return

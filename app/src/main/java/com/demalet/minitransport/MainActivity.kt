@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
         // Morte pendant une maquette, l'application rouvre sur le plan : jamais deux echecs de suite.
         if (store.deep) { store.deep = false; store.solid = false }
         if (store.solid) game.post { game.solid(true) }
+        updater.busy = { game.awake && panel != Panel.HOME && panel != Panel.LINES && panel != Panel.DAILY && !(panel == Panel.SETTINGS && back == Panel.HOME) }
+        updater.before = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { save() } }
         game.onDoze = { if (panel == Panel.NONE) lit(!it) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
@@ -229,6 +231,7 @@ class MainActivity : ComponentActivity() {
         // L'ecran ne reste allume que pendant qu'on joue ou qu'on regarde : un telephone oublie sur un menu s'eteint.
         lit(p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER); game.stir()
         wake()
+        if (p == Panel.NONE && game.awake && !sound.on) listen()
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
 
@@ -241,13 +244,24 @@ class MainActivity : ComponentActivity() {
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
     private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
-    override fun onResume() { super.onResume(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
+    override fun onResume() { super.onResume(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); listen(); immersive(); updater.resumed(); registerReceiver(unplugged, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
+    private val audio by lazy { getSystemService(android.media.AudioManager::class.java) }
+    /** Un appel ou une autre application prend le son : la partie attend. Une simple notification ne l'arrete pas. */
+    private val focus by lazy { android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setOnAudioFocusChangeListener { k -> when (k) {
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> if (game.awake) sound.start()
+            android.media.AudioManager.AUDIOFOCUS_LOSS, android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> hold() } }.build() }
+    private val unplugged = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: android.content.Intent) { if (panel == Panel.NONE) show(Panel.PAUSE) } }
+    private fun hold() { sound.stop(); if (panel == Panel.NONE) show(Panel.PAUSE) }
+    /** Le joueur ecoute deja quelque chose : le jeu ne le lui coupe pas. */
+    private fun listen() { if (!sound.on && !audio.isMusicActive) audio.requestAudioFocus(focus); sound.start() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
         game.awake = false; game.dive()
         super.onPause(); game.removeCallbacks(jot)
-        updater.paused()
-        sound.stop()
+        updater.paused(); unregisterReceiver(unplugged)
+        sound.stop(); audio.abandonAudioFocusRequest(focus)
         game.unzoom(); save(); Shortcuts.refresh(this, store)
         if (panel == Panel.NONE) show(Panel.PAUSE)
     }
@@ -335,6 +349,16 @@ class MainActivity : ComponentActivity() {
             .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = if (on == null) Role.Button else Role.Switch; if (on != null) toggleableState = ToggleableState(on) }, Alignment.Center) { Icon(s, size * .46f, tint) }
     }
 
+    /** Arret qui remplace une partie : le premier toucher previent, un anneau se vide, le second confirme. */
+    @Composable private fun Twice(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, go: () -> Unit) {
+        var armed by remember { mutableStateOf(false) }; val left = remember { Animatable(0f) }
+        LaunchedEffect(armed) { if (armed) { left.snapTo(1f); left.animateTo(0f, androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)); armed = false } }
+        Box(Modifier.size(size)) {
+            Stop(s, if (armed) "$name : toucher encore pour effacer la partie en cours" else name, size, if (armed) hue(0) else fill, if (armed) Cream else tint, ring, if (armed) note + 7 else note) { if (armed) { armed = false; go() } else armed = true }
+            if (armed) Canvas(Modifier.matchParentSize()) { val w = 5.dp.toPx(); drawArc(Cream, -90f, 360f * left.value, false, Offset(w * 1.6f, w * 1.6f), androidx.compose.ui.geometry.Size(this.size.width - w * 3.2f, this.size.height - w * 3.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
+        }
+    }
+
     /** Le plan de ligne, avec une pastille doree tant qu'une ville nouvelle attend. */
     @Composable private fun Plan() = Box {
         Stop(Sign.STOPS, "Plan de ligne", 56.dp, Ink, Paper, note = 60) { show(Panel.LINES) }
@@ -391,6 +415,7 @@ class MainActivity : ComponentActivity() {
         val draw = remember { deal }
         val total = remember { store.total() }
         val pager = rememberPagerState(remember { aim.also { aim = -1 }.takeIf { it >= 0 } ?: CITIES.indexOfFirst { it.id == store.last(store.game) }.coerceAtLeast(0) }) { CITIES.size }
+        glide = { k -> scope.launch { pager.animateScrollToPage(k) } }
         // Quatre etages : rails, routes, port, reseaux. On glisse vers le haut ou le bas pour en changer.
         val mode = remember { Animatable(store.game.ordinal.toFloat()) }
         fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
@@ -431,7 +456,7 @@ class MainActivity : ComponentActivity() {
                 val novice = store.novice
                 if (!upright) { UpdateButton(); if (!novice) Plan() }
                 // Jaune tant que le defi du jour attend.
-                val fresh = remember { store.best(Daily(java.time.LocalDate.now())) < 0 }
+                val fresh = remember { Daily(java.time.LocalDate.now()).let { store.best(it) < 0 || store.has(it) } }
                 if (!novice) Stop(Sign.DAILY, "Défi du jour", 56.dp, if (fresh) hue(2) else Ink, if (fresh) Dark else Paper, note = 64) { show(Panel.DAILY) }
                 Stop(Sign.GEAR, "Réglages", 56.dp, Ink, Paper, note = 57) { show(Panel.SETTINGS) }
             }
@@ -453,6 +478,7 @@ class MainActivity : ComponentActivity() {
         // Mode expert, ouvert par la deuxieme etoile : la flamme bascule la ville, avec son record et sa partie a lui.
         val expert = remember { store.expert(game, c.id) }; var hard by remember { mutableStateOf(store.hard(game, c.id)) }
         val best = store.best(c.id, game, hard)
+        val lost = remember { if (open) store.lost(game, c.id) else null }
         val mine = remember(hard) { store.has(game, c.id, hard) }; val top = remember(hard) { store.hasTop(game, c.id, hard) }
         val col by androidx.compose.animation.animateColorAsState(if (hard) EMBER else hue((i + 3 * game.ordinal) % TRAMS), tween(260), label = "")
         val y = high * level(i, upright)
@@ -522,13 +548,18 @@ class MainActivity : ComponentActivity() {
         }
         val plain = if (night) Paper else Cream
         Row(Modifier.fillMaxWidth().offset(y = y - big / 2).height(big), Arrangement.spacedBy(if (upright) 22.dp else 30.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            if (!open) Stop(Sign.LOCK, "Ville fermée", big * .8f, plain, Ink, Ink, 50, port = false) {}
+            if (!open) Box(Modifier.size(big * .8f)) {
+                // L'anneau se remplit avec les records ; le toucher mene a la ville ou ils montent le plus vite.
+                Stop(Sign.LOCK, "Encore $lack voyageurs pour ouvrir ${c.name}", big * .8f, plain, Ink, Ink, 50, port = false) { glide(CITIES.indices.filter { total >= CITIES[it].unlock }.minByOrNull { store.best(CITIES[it].id, game).toFloat() / goals(game, CITIES[it].id)[2] } ?: 0) }
+                Canvas(Modifier.matchParentSize()) { val w = big.toPx() * .8f * .085f; drawArc(hue(2), -90f, 360f * (1f - lack.toFloat() / (lack + total)).coerceIn(0f, 1f), false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
+            }
             else {
                 // Partie libre : tout le materiel, sans fin. Elle reprend la ou on l'a laissee.
                 if (store.novice && !store.hasFree(c.id, game)) Spacer(Modifier.width(small)) else Stop(Sign.FREE, "Mode libre", small, plain, Ink, Ink, 58) { play(store.loadFree(c.id, game) ?: Sim.of(game, c.id, seed, free = true).state) }
                 Box(Modifier.onGloballyPositioned { if (live) stand = it.boundsInWindow().let { b -> android.graphics.RectF(b.left, b.top, b.right, b.bottom) } to col.toArgb() }) {
                     Stop(Sign.PLAY, if (mine) "Reprendre" else "Jouer", big, col, Cream, Ink, port = live) { play(store.load(game, c.id, hard) ?: Sim.of(game, c.id, seed, hard = hard).state) } }
-                if (mine) Stop(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) } else Spacer(Modifier.width(small))
+                if (mine) Twice(Sign.DICE, "Nouvelle partie", small, plain, Ink, Ink, 65) { play(Sim.of(game, c.id, seed, hard = hard).state) }
+                else if (lost != null && !hard) Stop(Sign.PAST, "Reprendre la partie perdue au jour ${lost.second + 1}", small, plain, Ink, Ink, 67) { store.rewind(lost.first, lost.second)?.let(::play) } else Spacer(Modifier.width(small))
             }
         }
         Box(Modifier.fillMaxSize().padding(top = if (upright) 47.dp else 20.dp, bottom = if (upright) 14.dp else 6.dp)) {
@@ -580,11 +611,16 @@ class MainActivity : ComponentActivity() {
         // Telephone couche : deux regles par rangee, pour que les arrets du bas restent entiers.
         for (row in rules.chunked(if (wide) 2 else 1)) Row { for (r in row) Box(if (wide) Modifier.weight(1f, fill = false) else Modifier) { r() } }
         Spacer(Modifier.height(if (rules.isEmpty()) 36.dp else 20.dp))
+        @Composable fun again() { if (s?.state?.free == true) Twice(Sign.DICE, "Nouvelle ville libre", 72.dp, tint = hue(1), note = 65) { play(Sim.of(s.state.game, s.state.city, System.nanoTime() % 1_000_000_007L, free = true).state) } }
         Rail(Cream, Dark, 128.dp) {
+            if (wide && s?.state?.free == true) Spacer(Modifier.width(72.dp))
             Stop(Sign.HOME, "Villes", tint = hue(1), note = 57) { save(); show(Panel.HOME) }
             Stop(Sign.PLAY, "Continuer", 124.dp, tint = hue(1), note = 69) { show(Panel.NONE) }
+            if (wide) again()
             Stop(Sign.GEAR, "Réglages", tint = hue(1), note = 62) { show(Panel.SETTINGS) }
         }
+        // Debout, le de de la ville libre a sa place sur la ligne qui descend.
+        if (!wide) Box(Modifier.fillMaxWidth().padding(top = 44.dp), Alignment.Center) { again() }
     }
 
     /** Reglages : une ligne verticale, un arret par reglage. Plein : actif ; creux : inactif. */
@@ -741,10 +777,13 @@ class MainActivity : ComponentActivity() {
                 val a = if (wide) 60.dp else 72.dp; val b = if (wide) 94.dp else 124.dp
                 Stop(Sign.CLOSE, "Fermer", a, Dark, hue(2), note = 57) { show(Panel.HOME) }
                 Stop(Sign.PLAY, if (mine) "Reprendre le défi" else "Jouer le défi", b, Dark, hue(2), note = 69) { chosen = day; play(store.load(d) ?: d.start().state) }
-                if (top) Stop(Sign.POSTER, "Revoir le défi", a, Dark, hue(2), note = 62) { store.top(d)?.let { poster(it, Panel.DAILY) } } else Spacer(Modifier.width(a))
+                if (mine) Twice(Sign.AGAIN, "Recommencer le défi", a, Dark, hue(2), note = 62) { chosen = day; play(d.start().state) }
+                else if (top) Stop(Sign.POSTER, "Revoir le défi", a, Dark, hue(2), note = 62) { store.top(d)?.let { poster(it, Panel.DAILY) } } else Spacer(Modifier.width(a))
             }
         }
     }
+    /** Fait defiler l'accueil jusqu'a une ville. */
+    private var glide: (Int) -> Unit = {}
     /** Ville a montrer en revenant a l'accueil ; -1 : celle de la derniere partie. */
     private var aim = -1
     /** Plan de ligne : chaque jeu est une ligne, chaque ville un arret, avec ses etoiles et son insigne. Toucher un arret y mene. */
@@ -778,7 +817,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.weight(1f)) { val big = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f).let { minOf(it, 1.12f) / it }; Text(c.name, fontSize = ((if (wide) 16 else 17) * big).sp, lineHeight = (19 * big).sp, fontFamily = Heavy, color = Cream.copy(alpha = if (open[i]) 1f else .72f), maxLines = 1, softWrap = false)
                         if (wide && n > 0) Medals(n, 13.dp, Cream.copy(alpha = .25f)) }
                     if (open[i]) { if (!wide) Medals(n, 17.dp, Cream.copy(alpha = .25f)); val f = Feat.of(g, c.id); if (store.dared(g, c.id)) { val won = store.badge(g, c.id); Badge(f, 24.dp, if (won) hue(2) else Cream.copy(alpha = .25f), if (won) Dark else Cream, base = field(4)) } else Spacer(Modifier.width(24.dp)) }
-                    else { Icon(Sign.LOCK, 15.dp, Cream.copy(alpha = .72f)); Text("${if (allowed) c.unlock else maxOf(c.unlock, g.need)}", fontSize = 14.sp, color = Cream.copy(alpha = .6f)) } } } }
+                    else { Icon(Sign.LOCK, 15.dp, Cream.copy(alpha = .72f)); Text("${maxOf(c.unlock, if (allowed) 0 else g.need) - store.total()}", fontSize = 14.sp, color = Cream.copy(alpha = .6f)) } } } }
         }
         CompositionLocalProvider(LocalContentColor provides Cream) {
             if (wide) Row(Modifier.fillMaxSize()) {
@@ -901,15 +940,16 @@ class MainActivity : ComponentActivity() {
             else if (near != null) Row(Modifier.enter(entrance(1.5f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Icon(near.first, 30.dp, hue(2)); Text("Encore ${near.second} ${near.third}", fontSize = 18.sp, fontFamily = Heavy, color = Cream) }
             // Une seule fois par partie : repartir du soir ou tout pouvait encore se corriger.
             val past = remember { store.past(s.state) }
-            val keepable = remember { !s.state.free && s.state.daily == 0 && !store.hasFree(s.state.city, s.state.game) }
+            val keepable = !s.state.free && s.state.daily == 0; val spare = remember { !store.hasFree(s.state.city, s.state.game) }
             @Composable fun chance() { if (past != null) {
                 Stop(Sign.PAST, "Reprendre au jour ${past + 1}", if (wide) 58.dp else if (s.state.delivered < goals(s.state.game, s.state.city, s.state.twist)[0]) 92.dp else 72.dp, Cream, hue(0), note = 67) { store.rewind(s.state, past)?.let(::play) }
                 Column(Modifier.padding(start = 5.dp)) { Text("Reprendre au jour ${past + 1}", fontSize = (if (wide) 18 else 21).sp, fontFamily = Heavy, color = Cream); Text("Une seule fois par partie", fontSize = 15.sp, color = Cream.copy(alpha = .75f)) } } }
             if (!wide && past != null) Row(Modifier.enter(entrance(1.35f)).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { chance() }
             Row(Modifier.enter(entrance(1.2f)).fillMaxWidth().padding(horizontal = 28.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Stop(Sign.POSTER, "Revoir la partie", if (wide) 58.dp else 72.dp, Dark, Cream, note = 64) { poster(s.state, Panel.OVER) }
-                // La ville continue au calme, si aucune partie libre n'y attend deja.
-                if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
+                // La ville continue au calme ; si une partie libre y attend deja, il faut confirmer.
+                if (keepable && !spare) Twice(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
+                else if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
                 if (wide) chance()
                 Spacer(Modifier.weight(1f))
                 Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
