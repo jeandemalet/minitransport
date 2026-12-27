@@ -15,6 +15,8 @@ internal class Focus(private val g: GameView) {
         if (b < 0 && h < 0 || of === s && b == shop && h == home && g.clock - at < LAST - .4f) { if (g.clock - at < LAST - .4f) at = g.clock - LAST + .4f; return b >= 0 || h >= 0 }
         from = -1; of = s; shop = b; home = h; at = g.clock; key = -1; return true
     }
+    /** Les trajets d'un batiment, sans condition : c'est lui qui vient de perdre la ville. */
+    fun show(s: Sim, id: Int) { from = -1; of = s; shop = id; home = -1; at = g.clock; key = -1 }
     // ---------------------------------------------------------------- rails : ou va la foule d'une station
     private var from = -1; private var lost = emptyList<Place>(); private var legs = emptyList<Triple<List<V2>, Int, Int>>(); private var stops = emptyList<Int>(); private var ends = emptyList<Int>()
     /** Une station montre sa foule : les autres voies s'effacent. */

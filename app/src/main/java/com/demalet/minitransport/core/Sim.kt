@@ -441,8 +441,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     fun addHighway(from: Int, to: Int, back: Boolean = false): Boolean {
         if (from == to) return false; if (net.fast(from, to)) { refuse("Cette autoroute existe déjà"); return false }
         if (highwaysFree() > 0 && Cell.pos(from).dist(Cell.pos(to)) >= HIGHWAY_MIN) { val had = state.roads.toHashSet(); val a = foot(from, to); val b = foot(to, from)
-            // Refusee, elle n'emporte pas les bouts de rue poses pour elle.
-            if (a != from || b != to) return (a != null && b != null && addHighway(a, b)).also { ok -> if (!ok) for (k in state.roads.filter { it !in had }) Cell.ends(k).let { (x, y) -> undoRoad(x, y) } } }
+            // Refusee, elle n'emporte pas les bouts de rue poses pour elle. Sans tidy() : l'autoroute qu'on deplacait n'est pas encore reposee.
+            if (a != from || b != to) return (a != null && b != null && addHighway(a, b)).also { ok -> if (!ok) for (k in state.roads.filter { it !in had }) Cell.ends(k).let { (x, y) -> val old = swaps[k]; cutRoad(x, y); if (!net.has(x, y)) old?.let(::restore) } } }
         val a = from; val b = to
         if (highwaysFree() <= 0) { refuse("Plus d'autoroute en réserve"); return false }
         if (!ramp(a) || !ramp(b)) { refuse("Autoroute : pas de place ici"); return false }

@@ -17,7 +17,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val isDemo get() = demo
     var sim: Sim? = null; private set
     /** 0 pause, 1 normal, 2 rapide. */
-    var speed = 1
+    /** Un changement d'allure, meme venu du jeu, compte comme un geste : l'oubli se mesure depuis la. */
+    var speed = 1; set(v) { if (v != field) stir(); field = v }
     /** Un menu couvre la ville : le temps s'arrete. */
     /** Un panneau couvre la carte : le geste en cours se range, comme si le doigt se levait. */
     var covered = false; set(v) { if (v && !field) { giveBack(); cancel(); gesture = null; coveredAt = clock }; field = v }
@@ -263,7 +264,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Quelque chose a change hors d'un geste : la maquette se redessine. */
     fun stir() { stirred = clock; invalidate() }
     /** Pause oubliee : la maquette garde sa derniere image, puis l'ecran peut s'eteindre. */
-    private fun forgotten(s: Sim, t: Float) = speed == 0 && !covered && !demo && clock - stirred > t && s.state.phase != Phase.OVER && !finder.on && !ride.live && (depth == 0f || depth == 1f)
+    private fun forgotten(s: Sim, t: Float) = speed == 0 && !covered && !demo && clock - stirred > t && s.state.phase != Phase.OVER && !finder.on && !ride.live && (depth == 0f && !solid || depth == 1f)
     private var dozing = false
     var onDoze: (Boolean) -> Unit = {}
     /** Le telephone chauffe : 0 non, 1 a peine, 2 un peu, 3 beaucoup. */
@@ -526,7 +527,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Dire -> { buzz(HapticFeedbackConstants.LONG_PRESS); hit(e.station, now, .3f); ring(e.station, now, ALERT, 110f) }
             Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); burst(width / 2f, height * .3f, 70) }
             Event.GiftTaken -> { gifted = now; buzz(HapticFeedbackConstants.CONFIRM) }
-            Event.Over -> { buzz(Haptics.FALL); if (s.state.road) s.fatalPos()?.let { trails.tap(s, it) }; for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }
+            Event.Over -> { buzz(Haptics.FALL); if (s.state.road) s.fatalPos()?.let { trails.show(s, s.state.fatal) }; for (i in 0..5) { hit(s.state.fatal, now + i * Conductor.GRID * 2, .3f); ring(s.state.fatal, now + i * Conductor.GRID * 2, ALERT, 120f) } }
             Event.Unlinked, is Event.Tap, is Event.Grab, Event.Back -> buzz(HapticFeedbackConstants.CLOCK_TICK)
             is Event.Placed -> buzz(HapticFeedbackConstants.CONFIRM)
         }
@@ -1199,7 +1200,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val slabs = HashMap<Int, Slab>()
     private fun slab(c: Canvas, k: Int, t: Track, tier: Int) {
         val look = ((((tier * 31 + roadEdge) * 31 + roadFill) * 31 + LINE_COLORS[2]) * 31 + PAPER) * 2 + if (cam.upright) 1 else 0; val o = t.pts.first(); val u = cam.scale; var q = slabs[k]
-        if (q == null || q.t !== t || q.look != look || u / q.u !in .5f..2f) {
+        if (q == null || q.t !== t || q.look != look || u / q.u !in .5f..2f || !q.node.hasDisplayList()) {
             val n = q?.node ?: android.graphics.RenderNode("autoroute").apply { clipToBounds = false }
             n.setPosition(0, 0, width, height); val r = n.beginRecording(width, height); try { deck(r, t, 1f, 1f, tier) } finally { n.endRecording() }
             q = Slab(t, look, n, u, x(o), y(o)); slabs[k] = q }
@@ -2522,6 +2523,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         pen = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
         val was = hover
         hover = if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) -1 else near(s, cam.world(e.x, e.y), reach())?.id ?: -1
+        if (hover != was) stir()
         if (hover >= 0 && hover != was) buzz(HapticFeedbackConstants.CLOCK_TICK)
         return true
     }
