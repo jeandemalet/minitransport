@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
         // Morte pendant une maquette, l'application rouvre sur le plan : jamais deux echecs de suite.
         if (store.deep) { store.deep = false; store.solid = false }
         if (store.solid) game.post { game.solid(true) }
+        game.onDoze = { if (panel == Panel.NONE) lit(!it) }
         game.onPace = { hertz(if (it == 0) quick else it.toFloat()) }
         // Quand le telephone chauffe, la maquette s'allege d'elle-meme.
         getSystemService(android.os.PowerManager::class.java)?.let { pm -> thermal = android.os.PowerManager.OnThermalStatusChangedListener { game.heat = if (it >= android.os.PowerManager.THERMAL_STATUS_SEVERE) 2 else if (it >= android.os.PowerManager.THERMAL_STATUS_MODERATE) 1 else 0 }.also { pm.addThermalStatusListener(mainExecutor, it) } }
@@ -219,13 +220,14 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() { thermal?.let { getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(it) }; studio.coroutineContext[kotlinx.coroutines.Job]?.cancel(); if (::game.isInitialized) game.shutDown(); super.onDestroy() }
     private var thermal: android.os.PowerManager.OnThermalStatusChangedListener? = null
 
+    private fun lit(on: Boolean) = if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     private fun show(p: Panel) {
         if (p == Panel.SETTINGS) back = panel
         // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
         if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) game.played?.state?.takeIf { it.phase != Phase.OVER }?.let { store.jot(it); store.record(it) }
         panel = p
         // L'ecran ne reste allume que pendant qu'on joue ou qu'on regarde : un telephone oublie sur un menu s'eteint.
-        if (p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        lit(p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER); game.stir()
         wake()
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
@@ -239,7 +241,7 @@ class MainActivity : ComponentActivity() {
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
     private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
-    override fun onResume() { super.onResume(); game.awake = true; game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
+    override fun onResume() { super.onResume(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); sound.start(); immersive(); updater.resumed() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
         game.awake = false; game.dive()
@@ -701,7 +703,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             // Les deux noms ont la meme taille : celle que permet le plus long.
-            val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).div(androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
+            val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else if (g == Gift.WAGON && s.state.twist != Twist.AFFLUENCE) "s ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).div(androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { names.forEachIndexed { i, name -> Column(Modifier.width(big).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(name, maxLines = 1, softWrap = false, fontSize = fit, fontFamily = Heavy, color = Cream, textAlign = TextAlign.Center)
                 // Ce qui vient avec, puis ce qu'on a deja.

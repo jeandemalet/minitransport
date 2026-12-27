@@ -466,6 +466,53 @@ class GestureTest {
         }
     }
 
+    /** La ligne en main ne prend pas la station qu'elle frole ; elle la prend si le doigt s'y arrete ou y lache. */
+    @Test fun brushed() = scene { act ->
+        var side = V2(0f, 0f); val f = P(0, TOOL_TYPE_FINGER, 0f, 0f)
+        ui(act) { a -> a.game.start(three().apply { state.stations.removeAll { it.id == 902 } }) }
+        Thread.sleep(4000)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            side = V2(710f, 340f + v.reach() * .8f); s.state.stations += Station(904, Place.TRIANGLE, side.x, side.y, 0f)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(560f, 340f)), at(V2(860f, 340f))))
+            val l = s.state.network.single(); assertEquals("frolee", listOf(900, 901), l.stops)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(V2(635f, 340f)), at(V2(710f, 340f) + (side - V2(710f, 340f)) * .15f))); assertEquals("lachee dessus", listOf(900, 904, 901), l.stops)
+            s.close(l)
+            at(V2(560f, 340f)).let { f.x = it.first; f.y = it.second }; send(v, ACTION_DOWN, listOf(f))
+            for (i in 1..12) { at(V2(560f + 150f * i / 12, 340f)).let { f.x = it.first; f.y = it.second }; send(v, ACTION_MOVE, listOf(f)) }
+            assertTrue("pas encore", s.state.network.isEmpty())
+        }
+        Thread.sleep(1200)
+        ui(act) { a -> val v = a.game; send(v, ACTION_CANCEL, listOf(f)); assertEquals("arretee dessus", listOf(900, 904), v.sim!!.state.network.single().stops) }
+    }
+
+    /** Une rue relie en passant les maisons qu'elle longe ; pincer pour agrandir ne laisse ni rue ni trou. */
+    @Test fun alongTheHouses() = scene { act ->
+        var o = V2(0f, 0f)
+        ui(act) { a ->
+            val s = Sim("bordeaux", 5, road = true).apply { state.nextHouse = 1e9f; state.roadStock = 60; state.bridges = 9; state.shops.clear(); state.houses.clear(); state.cars.clear() }
+            val c = s.land.center; var h = -1
+            search@ for (y in -4..4) for (x in -14..6) { val p = V2(c.x + x * 40f, c.y + y * 40f)
+                if ((0..9).all { k -> (-2..2).all { l -> !s.land.water(p + V2(k * 40f, l * 40f), 30f) } }) { h = Cell.of(p); break@search } }
+            assertTrue("place trouvee", h >= 0); o = Cell.pos(h)
+            for (i in 0..2) s.state.houses += House(510 + i, 0, Cell.of(o + V2(80f + 80f * i, 40f)), 0f)
+            a.game.start(Sim(s.state))
+        }
+        Thread.sleep(2500)
+        ui(act) { a ->
+            val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val dp = v.resources.displayMetrics.density
+            fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(o), at(o + V2(40f, 16f)), at(o + V2(320f, 16f)), at(o + V2(320f, 0f))))
+            assertEquals("maisons reliees", 3, s.state.houses.count { s.door(it.cell) != null }); assertTrue("la rue continue", s.net.length(s.state.houses[0].cell, Cell.of(o + V2(320f, 0f))) < 1e8f)
+            val had = s.state.roads.toSet(); val z = P(1, TOOL_TYPE_FINGER, 0f, 0f)
+            fun pinch(from: V2, to: V2, what: String) { val (x0, y0) = at(from); val (x1, y1) = at(to); val f = P(0, TOOL_TYPE_FINGER, x0, y0); send(v, ACTION_DOWN, listOf(f)); f.x = x1; f.y = y1; send(v, ACTION_MOVE, listOf(f))
+                assertTrue("$what : le premier doigt agit", s.state.roads.toSet() != had); z.x = x1 + 90 * dp; z.y = y1
+                send(v, ACTION_POINTER_DOWN or (1 shl ACTION_POINTER_INDEX_SHIFT), listOf(f, z)); send(v, ACTION_POINTER_UP or (1 shl ACTION_POINTER_INDEX_SHIFT), listOf(f, z)); send(v, ACTION_UP, listOf(f)); assertEquals(what, had, s.state.roads.toSet()) }
+            pinch(o + V2(120f, -20f), o + V2(120f, -42f), "rue"); v.tool = 2; pinch(o + V2(180f, 0f), o + V2(182f, 0f), "gomme"); v.tool = 1
+        }
+    }
+
     /** Une motrice ou un wagon se prend pres d'une station comme en pleine voie, et se pose sur une autre ligne. */
     @Test fun carry() = scene { act ->
         ui(act) { a -> a.game.start(three().apply { state.trams = 4; state.wagons = 2 }) }

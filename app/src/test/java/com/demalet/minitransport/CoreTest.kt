@@ -23,6 +23,7 @@ class CoreTest {
                 val cut = s.bridgesFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
                 val order = listOf(Gift.LIGNE, Gift.METRO, Gift.CABLE, Gift.SHINKANSEN, Gift.TAXI, Gift.MONORAIL, Gift.DIRIGEABLE, Gift.MONTGOLFIERE, Gift.CERFVOLANT, Gift.TUKTUK, Gift.AVION, Gift.TRAM, Gift.WAGON, Gift.FERRY, Gift.POLE, Gift.TERMINAL, Gift.AUTOROUTE, Gift.ROUTE, Gift.ROND, Gift.FEU, Gift.TUNNEL, Gift.PONT)
                 val dry = s.peaks > 0 && s.tunnelsFree() <= 0 && st.stations.any { x -> st.network.none { x.id in it.stops } }
+                if (!dry && !cut && st.day % 2 == 1 && Gift.WAGON in st.gifts && Gift.TRAM in st.gifts) { s.choose(Gift.WAGON); return }
                 s.choose((if (dry) listOf(Gift.TUNNEL, Gift.PONT) + order else if (cut) listOf(Gift.PONT) + order else order).first { it in st.gifts })
                 return
             }

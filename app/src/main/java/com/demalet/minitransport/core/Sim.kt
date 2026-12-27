@@ -269,7 +269,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         val homes = state.houses.count { it.color == s.color && (net.touches(it.cell) || state.time - it.born > SETTLE) }.coerceAtLeast(1)
         // Une seule entree par batiment : au-dela d'un quartier normal, elle sature avant les voitures.
         val each = homes / state.shops.count { it.color == s.color }.toFloat()
-        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / ROUND_TRIP * rush() * (manners?.appetite(s) ?: 1f) * if (state.time - s.born < 40f) .6f else 1f
+        return pressure() * (if (each > QUARTER) QUARTER + (each - QUARTER) * .3f else each) * CARS / ROUND_TRIP * rush() * (manners?.appetite(s) ?: 1f) * if (state.time - s.born < if (net.touches(s.cell)) 40f else 60f) .6f else 1f
     }
 
 
@@ -522,7 +522,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         return homes.count { out(it, true) } + all.count { out(it.cell, true) }
     }
 
+    /** Entre deux points, une eau ou une colline que la reserve ne permet plus de passer. */
+    private fun barred(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> bridgesFree() <= 0 && land.water(q) || tunnelsFree() <= 0 && land.hill(q) } }
     private fun buildShop(color: Int): Shop? {
+        val kin = state.houses.filter { it.color == color }
         val before = airy()
         val r = reveal()
         var best: Shop? = null; var top = -1e9f
@@ -534,7 +537,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (s.covers.any { !vacant(it) } || state.shops.any { it.body.dist(s.body) < gapMin }) return@repeat
             // Loin des autres batiments, avec de la place devant l'entree.
             val gap = state.shops.minOfOrNull { it.body.dist(s.body) } ?: 400f
-            val score = min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f
+            // Aucune maison de sa couleur a portee sans un pont ou un tunnel qui manque : ailleurs de preference.
+            val far = kin.isNotEmpty() && (bridgesFree() <= 0 || tunnelsFree() <= 0) && kin.all { barred(it.pos, s.pos) }
+            val score = (if (far) -400f else 0f) + min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f
             // Rien ne nait qui murerait un voisin, ni soi-meme.
             if (score > top && airy(more = s) > before) { top = score; best = s }
         }
@@ -683,6 +688,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     fun room(s: Station) = if (s.hub) 14 else 6
     /** Station a l'autre bout du telepherique : les deux partagent leur foule. */
     fun mate(s: Station): Station? = state.network.firstOrNull { hangs(it.id) && s.id in it.stops }?.let { l -> station(l.stops.first { it != s.id }) }
+    /** Voyageurs qui tiennent a la station avant que son anneau se remplisse. */
+    fun ample(s: Station) = room(s) + spare(s)
     private fun spare(s: Station) = mate(s)?.let { max(0, room(it) - it.waiting.size) } ?: 0
 
     private fun endDay() {
@@ -702,7 +709,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Ce qui dort deja en reserve ne s'offre pas, tant qu'il reste de quoi choisir. */
     private fun awake(pool: List<Gift>): MutableList<Gift> {
         // Part de reserve deja dormante : au-dela de 1, l'offre attend ; il en reste toujours trois, les moins fournies d'abord.
-        fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.WAGON, Gift.TRAM -> 3f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> 99f }
+        fun sleep(g: Gift) = spare(g) / when (g) { Gift.PONT, Gift.TRAM -> 3f; Gift.WAGON -> 4f; Gift.TUNNEL, Gift.ROND, Gift.AUTOROUTE -> 2f; Gift.POLE -> 1f; Gift.ROUTE -> 40f; else -> 99f }
         val n = max(3, pool.count { sleep(it) < 1f }); return pool.sortedBy(::sleep).take(n).sortedBy(pool::indexOf).toMutableList()
     }
     /** Second cadeau : jamais deux soirs de suite la meme paire, s'il y a autre chose a offrir. */
@@ -779,7 +786,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     private fun give(g: Gift) = when (g) {
         Gift.LIGNE -> state.lines++
         Gift.TRAM -> state.trams++
-        Gift.WAGON -> state.wagons++
+        // Une locomotive porte autant et tire : le wagon ne se choisit que par deux.
+        Gift.WAGON -> state.wagons += if (state.twist == Twist.AFFLUENCE) 1 else 2
         Gift.PONT -> state.bridges += 2
         Gift.POLE -> state.hubs++
         Gift.METRO -> state.metros++

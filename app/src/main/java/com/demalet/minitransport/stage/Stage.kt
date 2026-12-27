@@ -119,14 +119,18 @@ class Stage(context: Context) : SurfaceView(context) {
     /** Cadence visee, en images par seconde. */
     var rate = 60; set(v) { field = v; count = 0; slow = 0f }
     private var warmth = 0
+    /** Remontees de nettete encore permises : un appareil trop lent ne fait pas le va-et-vient. */
+    private var climbs = 2
     private fun pace(ns: Long) {
         if (steady) return
         val d = (ns - seen) / 1e6f; seen = ns; if (d > 200f) return
         slow += ((if (d > 1250f / rate) 1f else 0f) - slow) * .02f; count++
         if (count > 240 && slow > .45f && grain > .75f) { fine(if (grain > .9f) .86f else .74f); count = 0; slow = 0f }
+        // Un ralentissement passager : la nettete revient apres une vingtaine de secondes fluides.
+        else if (count > 20 * rate && slow < .05f && warmth == 0 && grain < 1f && climbs > 0) { climbs--; fine(if (grain < .8f) .86f else 1f); count = 0; slow = 0f }
     }
     /** Telephone chaud : moins de points a calculer et plus d'ombre de contact ; tout revient quand il refroidit. */
-    fun ease(heat: Int) { if (steady || heat == warmth) return; warmth = heat; count = 0; slow = 0f
+    fun ease(heat: Int) { if (steady || heat == warmth) return; warmth = heat; climbs = 2; count = 0; slow = 0f
         shade(heat == 0); fine(if (heat == 0) 1f else if (heat == 1) .82f else .7f) }
     private fun shade(on: Boolean) { view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply { enabled = on; radius = .28f; power = 1.3f; intensity = 1.25f; quality = View.QualityLevel.MEDIUM; lowPassFilter = View.QualityLevel.MEDIUM; upsampling = View.QualityLevel.HIGH } }
 

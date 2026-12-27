@@ -445,12 +445,12 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             // Embarcadere : un plancher de bois sur ses pieux, jusqu'a l'eau.
             fix("quay${x.id}", x.pos, rough = .8f) { ribbon(listOf(r, q + d * 5f), 13f, 2.2f, Kit.WOOD, ends = false) { 1.9f }; var m = 6f; while (m < l + 5f) { val o = r + d * m; beam(o.x - d.y * 6.3f, 2f, o.y + d.x * 6.3f, o.x + d.y * 6.3f, 2f, o.y - d.x * 6.3f, .7f, Kit.own(0x6E5439)); m += 6f }
                 for (o in listOf(q + d * 4f, r + d * ((l + 4f) / 2))) for (e in intArrayOf(-1, 1)) (o + d.perp() * (e * 7f)).let { lathe(it.x, it.y, listOf(1.5f to -16f, 1.5f to 6f, 0f to 7.4f), 8) { Kit.own(0x6E5439) } } } }
-        val size = x.waiting.size; val landing = g.walks.count { it.way == 0 && it.station == x.id }; val pop = g.spawns[x.id]?.let { (g.clock - it) / .3f } ?: 1f
+        val ample = s.ample(x); val size = x.waiting.size; val landing = g.walks.count { it.way == 0 && it.station == x.id }; val pop = g.spawns[x.id]?.let { (g.clock - it) / .3f } ?: 1f
         for (j in 0 until min(size - landing, 24)) {
             var p = slot(x, j, size)
             for (d in g.slides) if (d.station == x.id && g.clock - d.t0 < .22f && j >= d.slot) p += (slot(x, j + 1, size + 1) - slot(x, j, size)) * (1f - smooth((g.clock - d.t0) / .22f))
             val z = if (j == size - 1 && pop < 1f) (if (pop < 0f) 0f else g.spring(pop)) else 1f
-            token(x.waiting[j], p, .2f + 9f * (1f - z.coerceIn(0f, 1f)), 7.6f * z)
+            token(x.waiting[j], p, .2f + 9f * (1f - z.coerceIn(0f, 1f)), 7.6f * z, if (j >= ample) GameView.ALERT else g.ink)
         }
     }
     /** Place dans la file, sur la carte : meme rangement que le plan. */

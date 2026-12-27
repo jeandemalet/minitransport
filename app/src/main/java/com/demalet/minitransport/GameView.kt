@@ -23,7 +23,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     var covered = false; set(v) { if (v && !field) { giveBack(); cancel(); gesture = null; coveredAt = clock }; field = v }
     private var coveredAt = 0f; private var skips = false
     /** Theme sombre : la ville reste de nuit. */
-    var dark = false
+    var dark = false; set(v) { if (v != field) stir(); field = v }
     /** Debout, sauf dans une demi-fenetre presque carree, ou la carte tient mieux couchee. */
     internal val upright get() = height > width * 1.25f
     /** Place reservee en haut et en bas de l'ecran. */
@@ -168,7 +168,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     // ================================================================ boucle
     /** Ecran tourne ou redimensionne : le geste en cours se termine proprement et la ville se recadre. */
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        super.onSizeChanged(w, h, ow, oh)
+        super.onSizeChanged(w, h, ow, oh); stir()
         if (ow == 0 || oh == 0 || demo) return
         giveBack(); cancel(); gesture = null; velX = 0f; velY = 0f; hover = -1; idleAt = clock
         flies.clear(); retracts.clear(); itemX.clear(); dock = -999f; denied = null
@@ -258,6 +258,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); if (v == VISIBLE) invalidate() }
     /** Dernier geste. */
     private var stirred = 0f
+    /** Quelque chose a change hors d'un geste : la maquette se redessine. */
+    fun stir() { stirred = clock }
+    /** Pause oubliee : la maquette garde sa derniere image, puis l'ecran peut s'eteindre. */
+    private fun forgotten(s: Sim, t: Float) = speed == 0 && !covered && !demo && clock - stirred > t && s.state.phase != Phase.OVER && !finder.on && !ride.live && (depth == 0f || depth == 1f)
+    private var dozing = false
+    var onDoze: (Boolean) -> Unit = {}
     /** Le telephone chauffe : 0 non, 1 un peu, 2 beaucoup. */
     var heat = 0; set(v) { field = v; diorama?.stage?.ease(v) }
     /** Images par seconde demandees a l'ecran ; 0, autant qu'il peut. */
@@ -277,6 +283,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val deep = depth > 0f && diorama?.stage?.ready == true; val calm = (speed == 0 || covered) && clock - stirred > 1.2f && s.state.phase != Phase.OVER && (depth == 0f || depth == 1f)
         val want = if (deep) (if (calm || heat > 1) 30 else 60) else if (calm || heat > 1) 60 else 0
         if (want != rate) { rate = want; diorama?.stage?.rate = if (want == 0) 60 else want; onPace(if (want == 0) 0 else 60) }
+        forgotten(s, 60f).let { if (it != dozing) { dozing = it; onDoze(it) } }
         if (want == 0) postInvalidateOnAnimation() else later()
     }
     private fun later() { val c = Choreographer.getInstance(); c.removeFrameCallback(wake); c.postFrameCallback(wake) }
@@ -655,7 +662,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         mute = plan <= 0f; drawWorld(c, s); mute = false; c.restore()
         // Sous un menu installe, la derniere image reste : rien a recalculer.
         if (!hidden) seenAt = clock
-        if (clock - seenAt < 1f) { d.show(s); d.stage.draw(cam, ns) }
+        if (clock - seenAt < 1f && !forgotten(s, 20f)) { d.show(s); d.stage.draw(cam, ns) }
         if (plan > 0f || finder.k > .5f) return
         val low = height - dock - 46 * dp; val high = (if (upright) 150 else 135) * dp
         if (veil == null || veilOf != (ground * 31 + height) * 31 + dock.toInt()) { veilOf = (ground * 31 + height) * 31 + dock.toInt()
@@ -1679,11 +1686,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         }
         val pop = spawns[st.id]?.let { (clock - it) / .3f } ?: 1f
         fun r(i: Int) = 7.4f * u * (if (i >= size - landing) 0f else if (i == size - 1 && pop < 1f) (if (pop < 0f) 0f else spring(pop)) else 1f)
+        // Ceux qui debordent, et remplissent l'anneau, prennent sa teinte.
+        val ample = sim?.ample(st) ?: size
         // Un lisere de la couleur du fond detache chaque forme des voies qui passent dessous.
         for (i in 0 until n) if (r(i) > 0f) {
             stroke.color = ground; figure(c, st.waiting[i], at[i].x, at[i].y, r(i), stroke, 5f * u)
         }
-        for (i in 0 until n) if (r(i) > 0f) glyph(c, st.waiting[i], at[i].x, at[i].y, r(i), ink)
+        for (i in 0 until n) if (r(i) > 0f) glyph(c, st.waiting[i], at[i].x, at[i].y, r(i), if (i >= ample) ALERT else ink)
     }
 
     /** Trait tenu : il suit le doigt sans retard au bout, et passe en douceur d'un coude a l'autre. */
@@ -1852,7 +1861,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val north get() = if (sim?.state?.free == true) atelier.low else NORTH * dp
 
     internal fun drawHud(c: Canvas, s: Sim) {
-        val g = s.state; atelier.ghost(c, s); beacon.draw(c, s, frame)
+        val g = s.state; atelier.ghost(c, s); drawHold(c, s); beacon.draw(c, s, frame)
         // Voyageurs transportes et heure de la journee.
         text.textAlign = Paint.Align.LEFT
         // Le compteur avance quand le voyageur touche la station, sur sa note.
@@ -2387,7 +2396,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
         /** Route en cours : carreaux deja parcourus par ce trait. */
-        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>() }
+        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false }
         data object Dig : Drag
         data object Tool : Drag
         /** Toucher simple : aucune ligne libre a tracer. */
@@ -2439,10 +2448,28 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         is Drag.Plane -> if (moved) chip(Gift.AVION) else null
         else -> null
     }
+    /** Station frolee par la ligne en main, et depuis quand. */
+    private var brush = -1
+    private var brushAt = 0f
+    private var landing = false
+    /** Dernier point du geste : la station a portee est bien celle qu'on vise. */
+    private fun land(s: Sim, px: Float, py: Float) { landing = true; move(s, px, py); landing = false; brush = -1 }
+    /** Pour tracer comme pour detacher, on part de la station : l'anneau previent avant de changer de geste. */
+    private fun held(s: Sim, g: Drag.New): Float { val x = s.station(g.from)
+        return if (moved || s.gear(x) == null && s.state.fleet.none { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }) 0f else ((clock - pressAt - .35f) / .55f).coerceIn(0f, 1f) }
+    internal fun drawHold(c: Canvas, s: Sim) { val g = drag as? Drag.New ?: return; val k = held(s, g); if (k <= 0f) return
+        val at = s.station(g.from).pos; val r = 38 * dp; val px = x(at); val py = y(at); stroke.strokeWidth = 5 * dp; stroke.color = alpha(ink, .2f); c.drawCircle(px, py, r, stroke)
+        stroke.color = ink; c.drawArc(px - r, py - r, px + r, py + r, -90f, 360f * k, false, stroke) }
+    /** Deux doigts poses presque ensemble : le premier voulait zoomer, ni tracer ni gommer. */
+    private fun unpinch(s: Sim) {
+        swipe?.let { s.repave(it) }; swipe = null
+        (drag as? Drag.Road)?.let { g -> while (g.way.size > 1) { val a = g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) s.undoRoad(a, g.way.last()) } }
+    }
     internal fun checkHold() {
+        if (brush >= 0 && drag != null && clock - brushAt > .12f) sim?.let { move(it, touchX, touchY) }
         // Rester appuye sur une station equipee detache ce qu'elle porte.
         val g = drag
-        if ((g is Drag.New || g is Drag.Tap) && !moved && clock - pressAt > .5f) sim?.let { s ->
+        if ((g is Drag.New || g is Drag.Tap) && !moved && clock - pressAt > if (g is Drag.New) .9f else .5f) sim?.let { s ->
             val x = s.station(if (g is Drag.New) g.from else (g as Drag.Tap).from)
             // Une rame a quai se prend de la meme facon.
             s.state.fleet.firstOrNull { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }?.let { over = -1; grab(s, it, x.pos); buzz(HapticFeedbackConstants.LONG_PRESS); return }
@@ -2472,7 +2499,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     @Suppress("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (demo) return false
-        val s = sim ?: return false
+        val s = sim ?: return false; stir()
         if (covered) {
             // Seul un toucher commence pendant l'arret final le passe, une fois la cause affichee.
             if (e.actionMasked == MotionEvent.ACTION_DOWN) skips = s.state.phase == Phase.OVER && !hidden && clock - coveredAt > 1f
@@ -2493,21 +2520,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                     move(s, e.getX(stylus), e.getY(stylus))
                 }
                 // Un geste vif peut finir plus loin que son dernier mouvement recu : on y va d'abord.
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (mine) { move(s, e.getX(stylus), e.getY(stylus)); up(s, e.getX(stylus), e.getY(stylus)) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (mine) { land(s, e.getX(stylus), e.getY(stylus)); up(s, e.getX(stylus), e.getY(stylus)) }
                 MotionEvent.ACTION_CANCEL -> { giveBack(); cancel() }
             }
             return true
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { pen = false; gesture = null; down(s, e.x, e.y, false) }
-            MotionEvent.ACTION_POINTER_DOWN -> { giveBack(); cancel(); if (e.pointerCount == 2) gesture = Gesture(e) }
+            MotionEvent.ACTION_POINTER_DOWN -> { if (e.pointerCount == 2 && e.eventTime - e.downTime < 250 && hypot(e.getX(0) - downX, e.getY(0) - downY) < 20 * dp) unpinch(s); giveBack(); cancel(); if (e.pointerCount == 2) gesture = Gesture(e) }
             MotionEvent.ACTION_MOVE -> {
                 val g = gesture
                 if (g != null) { if (e.pointerCount >= 2) twoFingers(g, e) }
                 else { for (h in 0 until e.historySize) move(s, e.getHistoricalX(h), e.getHistoricalY(h)); move(s, e.x, e.y) }
             }
             MotionEvent.ACTION_POINTER_UP -> Unit
-            MotionEvent.ACTION_UP -> { if (gesture == null) { move(s, e.x, e.y); up(s, e.x, e.y) }; gesture?.let(::settleNorth); gesture = null }
+            MotionEvent.ACTION_UP -> { if (gesture == null) { land(s, e.x, e.y); up(s, e.x, e.y) }; gesture?.let(::settleNorth); gesture = null }
             MotionEvent.ACTION_CANCEL -> { giveBack(); cancel(); gesture = null }
         }
         return true
@@ -2686,7 +2713,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (g is Drag.Brick) { atelier.move(px, py); return }
         val was = finger; finger = p
         val st = near(s, p, reach())
-        val id = st?.id ?: -1
+        // Une ligne en main ne prend pas les stations qu'elle frole : il faut passer dessus, s'y arreter ou y lacher.
+        val id = if (st == null) { brush = -1; -1 } else if (st.id == over || g !is Drag.New && g !is Drag.End && g !is Drag.Seg || landing || distToSegment(st.pos, was, p) < core() || brush == st.id && clock - brushAt > .12f) { brush = -1; st.id }
+            else { if (brush != st.id) { brush = st.id; brushAt = clock }; -1 }
         val entered = id != over && id >= 0
         when (g) {
             // Plus de ligne libre : tirer un terminus prolonge la ligne qui s'y arrete.
@@ -2847,6 +2876,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         ?: s.state.shops.firstOrNull { abs(it.body.x - p.x) < 36f && abs(it.body.y - p.y) < 36f || it.pos.dist(p) < 26f }?.cell
     internal fun paveTo(s: Sim, g: Drag.Road, p: V2) {
         fun tick() { s.events += Event.Tap(g.way.size % 7); buzz(HapticFeedbackConstants.CLOCK_TICK) }
+        if (g.rest) { val d = Cell.pos(g.home).dist(p)
+            if (d < 14f) { drag = Drag.Hud; return }; if (d < 30f) return
+            g.rest = false; g.way.removeAt(g.way.size - 1); g.own.removeAt(g.own.size - 1) }
         // Revenir sur ses pas efface ce que ce trait vient de poser.
         val turn = (max(0, g.way.size - 4)..g.way.size - 2).firstOrNull { Cell.pos(g.way[it]).dist(p) < 17f }
         if (turn != null) {
@@ -2863,6 +2895,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             if (s.crosses(a, b)) b = s.corners(a, b).toList().firstOrNull { !s.shut(it) && it !in s.net.dead } ?: return
             // Au dernier carreau, on attend que le doigt y soit vraiment : pas de zigzag.
             if (b == goal && snap == null && Cell.pos(b).dist(p) > 17f || s.shut(b)) return
+            if (b == g.home) { drag = Drag.Hud; return }
             val had = s.net.has(a, b)
             if (!s.addRoad(a, b)) { drag = Drag.Hud; return }
             g.way += b; g.own += !had && s.net.has(a, b)
@@ -2870,7 +2903,10 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Arrivee a une maison ou a un batiment : la route est finie.
             if (b in s.net.dead) {
                 hit(s.state.houses.firstOrNull { it.cell == b }?.id ?: s.state.shops.firstOrNull { it.cell == b }?.id ?: -1, clock, .3f)
-                s.events += Event.Placed(p.x); buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return
+                s.events += Event.Placed(p.x); buzz(HapticFeedbackConstants.CONFIRM)
+                // Seulement frolee : la rue longe le quartier et peut continuer.
+                if (s.state.houses.any { it.cell == b } && b != g.home && Cell.pos(b).dist(p) >= 14f) { g.home = b; g.rest = true } else drag = Drag.Hud
+                return
             }
         }
     }
