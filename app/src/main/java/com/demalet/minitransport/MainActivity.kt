@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
         // L'ecran ne reste allume que pendant qu'on joue ou qu'on regarde : un telephone oublie sur un menu s'eteint.
         lit(p == Panel.NONE || p == Panel.ENDING || p == Panel.POSTER); game.stir()
         wake()
-        if (p == Panel.NONE && game.awake && !sound.on) listen()
+        if ((p == Panel.NONE || p == Panel.HOME) && game.awake && !sound.on) listen()
         game.covered = p != Panel.NONE; game.hidden = p != Panel.NONE && p != Panel.ENDING
     }
 
@@ -240,10 +240,12 @@ class MainActivity : ComponentActivity() {
         val s = Sim(state); if (state.time == 0f && stars(state.game, state.city, store.best(state.city, state.game)) > 0) s.quicken(); game.start(s); deal = fresh(); rival = null
         studio.launch { val r = store.rival(state); runOnUiThread { if (game.sim === s) { s.rival = r; rival = s.rival } } }
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
+        // Une mise a jour s'installe et peut fermer le jeu : la partie s'ecrit tout de suite, puis souvent.
+        if (updater.state.value == Update.Installing) { save(); game.removeCallbacks(jot); game.postDelayed(jot, 2000) }
     }
 
     /** Toutes les quinze secondes de jeu : un arret brutal ne coute jamais une partie. */
-    private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, 15000) } }
+    private val jot = object : Runnable { override fun run() { if (panel == Panel.NONE && !game.busy) game.played?.state?.takeIf { it.phase == Phase.PLAY }?.let(store::jot); game.postDelayed(this, if (updater.state.value == Update.Installing) 2000 else 15000) } }
     override fun onResume() { super.onResume(); game.awake = true; game.stir(); game.removeCallbacks(jot); game.postDelayed(jot, 15000); listen(); immersive(); updater.resumed(); registerReceiver(unplugged, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
     private val audio by lazy { getSystemService(android.media.AudioManager::class.java) }
     /** Un appel ou une autre application prend le son : la partie attend. Une simple notification ne l'arrete pas. */
@@ -255,7 +257,7 @@ class MainActivity : ComponentActivity() {
     private val unplugged = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: android.content.Intent) { if (panel == Panel.NONE) show(Panel.PAUSE) } }
     private fun hold() { sound.stop(); if (panel == Panel.NONE) show(Panel.PAUSE) }
     /** Le joueur ecoute deja quelque chose : le jeu ne le lui coupe pas. */
-    private fun listen() { if (!sound.on && !audio.isMusicActive) audio.requestAudioFocus(focus); sound.start() }
+    private fun listen() { if (sound.on || audio.isMusicActive || audio.requestAudioFocus(focus) != android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED) sound.start() }
     override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
     override fun onPause() {
         game.awake = false; game.dive()
@@ -352,7 +354,10 @@ class MainActivity : ComponentActivity() {
     /** Arret qui remplace une partie : le premier toucher previent, un anneau se vide, le second confirme. */
     @Composable private fun Twice(s: Sign, name: String, size: Dp = 72.dp, fill: Color = Cream, tint: Color = Dark, ring: Color? = null, note: Int = 62, go: () -> Unit) {
         var armed by remember { mutableStateOf(false) }; val left = remember { Animatable(0f) }
-        LaunchedEffect(armed) { if (armed) { left.snapTo(1f); left.animateTo(0f, androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)); armed = false } }
+        LaunchedEffect(armed) { if (armed) {
+            // Le delai ne depend pas de l'animation : elle est instantanee quand Android les coupe.
+            launch { left.snapTo(1f); left.animateTo(0f, androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)) }
+            kotlinx.coroutines.delay(2400); armed = false } }
         Box(Modifier.size(size)) {
             Stop(s, if (armed) "$name : toucher encore pour effacer la partie en cours" else name, size, if (armed) hue(0) else fill, if (armed) Cream else tint, ring, if (armed) note + 7 else note) { if (armed) { armed = false; go() } else armed = true }
             if (armed) Canvas(Modifier.matchParentSize()) { val w = 5.dp.toPx(); drawArc(Cream, -90f, 360f * left.value, false, Offset(w * 1.6f, w * 1.6f), androidx.compose.ui.geometry.Size(this.size.width - w * 3.2f, this.size.height - w * 3.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
@@ -550,7 +555,9 @@ class MainActivity : ComponentActivity() {
         Row(Modifier.fillMaxWidth().offset(y = y - big / 2).height(big), Arrangement.spacedBy(if (upright) 22.dp else 30.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
             if (!open) Box(Modifier.size(big * .8f)) {
                 // L'anneau se remplit avec les records ; le toucher mene a la ville ou ils montent le plus vite.
-                Stop(Sign.LOCK, "Encore $lack voyageurs pour ouvrir ${c.name}", big * .8f, plain, Ink, Ink, 50, port = false) { glide(CITIES.indices.filter { total >= CITIES[it].unlock }.minByOrNull { store.best(CITIES[it].id, game).toFloat() / goals(game, CITIES[it].id)[2] } ?: 0) }
+                Stop(Sign.LOCK, "Encore $lack voyageurs pour ouvrir ${c.name}", big * .8f, plain, Ink, Ink, 50, port = false) {
+                    val g = if (allowed) game else Game.RAIL; if (g != game) flip(g.ordinal)
+                    glide(CITIES.indices.filter { total >= CITIES[it].unlock }.minByOrNull { store.best(CITIES[it].id, g).toFloat() / goals(g, CITIES[it].id)[2] } ?: 0) }
                 Canvas(Modifier.matchParentSize()) { val w = big.toPx() * .8f * .085f; drawArc(hue(2), -90f, 360f * (1f - lack.toFloat() / (lack + total)).coerceIn(0f, 1f), false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
             }
             else {
@@ -581,9 +588,10 @@ class MainActivity : ComponentActivity() {
         val u = updater.state.collectAsState().value
         when (u) {
             is Update.Available -> Stop(Sign.UPDATE, "Installer la version ${u.m.version}", size, a, b) { save(); updater.install() }
-            is Update.Downloading -> Box(Modifier.semantics { contentDescription = "Téléchargement" }, Alignment.Center) {
+            is Update.Downloading -> Box(Modifier.semantics { contentDescription = if (u.part >= 1f) "Prête : s’installe à l’accueil" else "Téléchargement" }, Alignment.Center) {
                 CircularProgressIndicator({ u.part }, Modifier.size(size), color = a, strokeWidth = 7.dp, trackColor = a.copy(alpha = .3f))
-                Text("${(u.part * 100).toInt()}", fontSize = 16.sp, fontFamily = Heavy, color = if (always) Cream else Ink)
+                // Arrivee : elle attend l'accueil pour ne pas couper la partie.
+                if (u.part >= 1f) Icon(Sign.HOME, 24.dp, if (always) Cream else Ink) else Text("${(u.part * 100).toInt()}", fontSize = 16.sp, fontFamily = Heavy, color = if (always) Cream else Ink)
             }
             Update.Installing -> CircularProgressIndicator(Modifier.size(size), color = a, strokeWidth = 7.dp)
             Update.Checking -> if (always) CircularProgressIndicator(Modifier.size(size), color = a, strokeWidth = 7.dp)
@@ -952,7 +960,7 @@ class MainActivity : ComponentActivity() {
                 else if (keepable) Stop(Sign.FREE, "Continuer cette ville en mode libre", if (wide) 58.dp else 72.dp, Dark, Cream, note = 60) { store.freed(s.state)?.let(::play) }
                 if (wide) chance()
                 Spacer(Modifier.weight(1f))
-                Icon(Sign.CROWN, 30.dp, Cream); Text("${store.best(s.state)}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
+                Icon(Sign.CROWN, 30.dp, Cream); Text("${maxOf(0, store.best(s.state))}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
                 Spacer(Modifier.width(18.dp))
                 Icon(Sign.DAY, 30.dp, Cream); Text("${s.state.day + 1}", fontSize = 26.sp, fontFamily = Heavy, color = Cream)
             }
