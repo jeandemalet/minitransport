@@ -981,8 +981,19 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private fun buried(c: Canvas, s: Sim, k: Float = 1f) {
         for (l in s.state.network) for ((i, runs) in l.dug.withIndex()) { val t = l.tracks.getOrNull(i) ?: continue
             fill.color = alpha(mix(tint(l.id), ground, .12f), k); for ((a, b) in runs) { var m = a + 12f; while (m < b - 8f) { val q = t.at(m); c.drawCircle(x(q), y(q), 2.7f * cam.scale, fill); m += 11f } } }
+        stroke.color = alpha(ink, .35f * k); for (w in dig(s).dashes) band(c, w, 4f)
+    }
+    /** Tunnels des rues : tirets a la surface, bouches et leur ombre. Le relief n'est sonde que lorsque le reseau change. */
+    private class Dig(val net: Any, val land: Any, val version: Int, val dashes: List<List<V2>>, val arches: List<Pair<List<V2>, List<V2>>>)
+    private var dug: Dig? = null
+    private fun dig(s: Sim): Dig = dug?.takeIf { it.net === s.net && it.land === s.land && it.version == s.net.version } ?: run {
+        val dashes = ArrayList<List<V2>>(); val arches = ArrayList<Pair<List<V2>, List<V2>>>()
         for (e in s.net.dug) { val (i, j) = Cell.ends(e); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
-            stroke.color = alpha(ink, .35f * k); for (t in 1..5 step 2) { val q = a + (b - a) * (t / 6f); if (s.land.hill(q)) band(c, listOf(q - n * 2.5f, q + n * 2.5f), 4f) } }
+            for (t in 1..5 step 2) { val q = a + (b - a) * (t / 6f); if (s.land.hill(q)) dashes += listOf(q - n * 2.5f, q + n * 2.5f) }
+            val high = s.land.hill(a); if (high == s.land.hill(b)) continue
+            val q = (0..12).map { a + (b - a) * (it / 12f) }.first { s.land.hill(it) != high }; val o = q + if (high) n * 3f else n * -3f
+            arches += listOf(q - n.perp() * 20f, q + n.perp() * 20f) to listOf(o - n.perp() * 13f, o + n.perp() * 13f) }
+        Dig(s.net, s.land, s.net.version, dashes, arches).also { dug = it }
     }
     /** Collines : la chaussee passe dessous, entre deux voutes. */
     internal fun drawHills(c: Canvas, s: Sim) {
@@ -1003,16 +1014,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                     stroke.color = INK; band(c, listOf(q + n * 3f - n.perp() * (z - 5f), q + n * 3f + n.perp() * (z - 5f)), 7f) }
                 stroke.strokeCap = Paint.Cap.ROUND
             } }
-        for (k in s.net.dug) {
-            val (i, j) = Cell.ends(k); val a = Cell.pos(i); val b = Cell.pos(j); val n = (b - a).unit()
-            val ha = s.land.hill(a); val hb = s.land.hill(b)
-            if (ha == hb) continue
-            val q = (0..12).map { a + (b - a) * (it / 12f) }.first { s.land.hill(it) != ha }
-            stroke.strokeCap = Paint.Cap.BUTT
-            stroke.color = mix(ground, ink, .75f); band(c, listOf(q - n.perp() * 20f, q + n.perp() * 20f), 12f)
-            stroke.color = INK; val o = if (ha) n * 3f else n * -3f; band(c, listOf(q + o - n.perp() * 13f, q + o + n.perp() * 13f), 9f)
-            stroke.strokeCap = Paint.Cap.ROUND
-        }
+        stroke.strokeCap = Paint.Cap.BUTT
+        for ((arch, dark) in dig(s).arches) { stroke.color = mix(ground, ink, .75f); band(c, arch, 12f); stroke.color = INK; band(c, dark, 9f) }
+        stroke.strokeCap = Paint.Cap.ROUND
     }
 
     // ---------------------------------------------------------------- quartiers
