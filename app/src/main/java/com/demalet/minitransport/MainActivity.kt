@@ -594,7 +594,7 @@ class MainActivity : ComponentActivity() {
     private val names = listOf("Vers les rails", "Vers les routes")
     private fun face(g: Game) = when (g) { Game.RAIL -> Sign.TRAM; Game.ROAD -> Sign.CAR }
     /** Trois etoiles, pleines quand elles sont gagnees. */
-    @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f), won: Color = hue(2)) = Row(Modifier.semantics { contentDescription = "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) won else off) }
+    @Composable private fun Medals(n: Int, size: Dp, off: Color = Ink.copy(alpha = .18f), won: Color = hue(2)) = Row(Modifier.semantics { contentDescription = if (n < 2) "$n étoile" else "$n étoiles" }) { for (i in 0..2) Icon(Sign.STAR, size, if (i < n) won else off) }
 
     /** Fleche s'il y a une nouvelle version, puis cercle qui se remplit. Rien sinon. */
     @Composable private fun UpdateButton(always: Boolean = false, size: Dp = 56.dp) {
@@ -756,10 +756,12 @@ class MainActivity : ComponentActivity() {
                             Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
                             Gift.SHINKANSEN -> hue(BULLET); Gift.TAXI -> hue(TAXI); Gift.MONORAIL -> hue(MONO); Gift.DIRIGEABLE -> hue(BLIMP); Gift.MONTGOLFIERE -> hue(BALLOON); Gift.CERFVOLANT -> hue(KITE); Gift.TUKTUK -> hue(TUK)
                             else -> Dark
-                        }, note = 0) { if (!peek) { s.choose(g); show(Panel.NONE) } }
+                        }, note = 0) { if (!peek) { store.met = store.met or (1 shl g.ordinal); s.choose(g); show(Panel.NONE) } }
                     }
                 }
             }
+            // Un materiel jamais choisi dit ce qu'il fait.
+            val fresh = remember(s.state.day) { s.state.gifts.filter { it.brief != null && store.met and (1 shl it.ordinal) == 0 }.map { it.ordinal } }
             // Les deux noms ont la meme taille : celle que permet le plus long.
             val names = s.state.gifts.map { g -> g.title + if (g == Gift.ROUTE) " +${Sim.ROADS}" else if (g == Gift.FEU) "x ×2" else if (g == Gift.WAGON && s.state.twist != Twist.AFFLUENCE) "s ×2" else "" }; val fit = ((if (wide) 146f else 165f) / (names.maxOfOrNull { it.length } ?: 1)).coerceIn(if (wide) 12f else 14f, 20f).div(androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) { names.forEachIndexed { i, name -> Column(Modifier.width(big).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -767,6 +769,7 @@ class MainActivity : ComponentActivity() {
                 // Ce qui vient avec, puis ce qu'on a deja.
                 val g = s.state.gifts[i]; if (s.along(g) > 0) Row(Modifier.padding(top = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) { Icon(Sign.ROAD, 20.dp, Cream); Text("+${s.along(g)}", fontSize = 16.sp, fontFamily = Heavy, color = Cream) }
                 val n = s.spare(g); if (n > 0) Text("$n en réserve", Modifier.padding(top = 2.dp), fontSize = 14.sp, color = Cream.copy(alpha = .8f), maxLines = 1, softWrap = false)
+                if (g.ordinal in fresh) Text(g.brief!!, Modifier.padding(top = 4.dp), fontSize = 13.sp, lineHeight = 16.sp, color = Cream, textAlign = TextAlign.Center)
             } } }
         }
     }
@@ -954,7 +957,9 @@ class MainActivity : ComponentActivity() {
             val verdict = remember { s.verdict() }
             @Composable fun why(m: Modifier) { if (verdict != null) Row(m.enter(entrance(1.1f), .9f), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).background(if (verdict.line >= 0) Color(LINE_COLORS[verdict.line]) else Dark, CircleShape).then(if (verdict.line >= 0) Modifier.border(3.dp, Cream, CircleShape) else Modifier), Alignment.Center) { Icon(sign(verdict.gift), 28.dp, Cream) }
-                Text(verdict.text, Modifier.weight(1f), fontSize = 18.sp, lineHeight = 23.sp, color = Cream) } }
+                // Qui a deborde, puis pourquoi : la carte n'est plus la pour le dire.
+                val who = if (s.state.road) "Un bâtiment a débordé" else s.state.stations.firstOrNull { it.id == s.state.fatal }?.kind?.one?.replaceFirstChar(Char::uppercase)?.let { "$it a débordé" }
+                Column(Modifier.weight(1f)) { if (who != null && !wide) Text(who, fontSize = 18.sp, fontFamily = Heavy, color = Cream); Text(verdict.text, fontSize = 18.sp, lineHeight = 23.sp, color = Cream) } } }
             if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { if (verdict != null) why(Modifier.weight(1f).padding(start = 28.dp, end = 12.dp)) else Spacer(Modifier.weight(1f)); medals(); count() }
             else { count(); medals(); why(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 16.dp)) }
             // Un jeu vient de s'ouvrir : il s'annonce.

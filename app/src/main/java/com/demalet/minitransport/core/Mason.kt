@@ -45,7 +45,7 @@ class Mason(private val s: Sim) {
         return s.dwell(color, c).also { s.net.renew() }
     }
     fun shop(color: Int, p: V2): Shop? {
-        if (g.shops.size >= s.mostShops) { s.refuse("${s.mostShops} immeubles au plus"); return null }
+        if (g.shops.size >= s.mostShops) { s.refuse("${s.mostShops} bâtiments au plus"); return null }
         val b = lot(color, p) ?: run { s.refuse(amiss(p)); return null }
         g.craft = true
         return s.trader(b).also { s.net.renew() }

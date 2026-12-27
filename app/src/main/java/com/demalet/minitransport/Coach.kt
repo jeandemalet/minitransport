@@ -17,7 +17,7 @@ internal class Coach(private val g: GameView) {
         // Partie perdue : la cause s'ecrit la ou c'est arrive, avant l'ecran de fin.
         val end = s.state.phase == Phase.OVER && !g.demo && !g.hidden
         val on = end && !s.state.free || g.speed == 0 && !g.covered && s.state.phase == Phase.PLAY && g.clock - g.opened > 1.4f; if (!on) since = g.clock; if (g.speed > 0 && !end) seen = null
-        if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = if (end) s.verdict() else s.advice() }
+        if (on && g.clock - readAt > .4f && g.drag == null) { readAt = g.clock; next = if (end) s.verdict() else s.advice()?.let { v -> if (g.halted) Verdict(v.gift, (if (s.state.road) "Trop de demandes à un bâtiment" else "Trop de monde à une station") + " : si son anneau se ferme, la partie est perdue.\n" + v.text, v.line, v.at) else v } }
         // Une phrase laisse sa place avant que la suivante n'arrive.
         val same = tip?.text == next?.text && tip?.line == next?.line; if (same && next != null) tip = next
         val near = on && same && tip != null && g.clock - since > (if (end) .8f else .35f) && !g.blush.talking && g.wipeSpot() == null && g.backSpot() == null; val go = near && g.drag == null && tip?.text != seen
@@ -41,7 +41,9 @@ internal class Coach(private val g: GameView) {
     private fun tall() = max(46f, words.size * 18f + 14f) * g.dp
     fun place(h: Float, high: Boolean = this.high) = if (high) (if (!g.upright) 66 else 108) * g.dp else g.height - g.dock - h - (if (g.upright) 4 else 8) * g.dp
     private fun pen() { g.text.textSize = 14 * g.dp; g.text.textAlign = Paint.Align.LEFT; g.text.typeface = g.heavy }
-    private fun cut(t: String, room: Float): List<String> { val out = ArrayList<String>(); var line = ""
+    /** Une phrase est a l'ecran. */
+    val talks get() = k > .02f || next != null && g.speed == 0
+    fun cut(t: String, room: Float): List<String> { if ('\n' in t) return t.split('\n').flatMap { cut(it, room) }; val out = ArrayList<String>(); var line = ""
         for (w in t.split(" ")) { val l = if (line.isEmpty()) w else "$line $w"; if (line.isNotEmpty() && g.text.measureText(l) > room && w.length > 1) { out += line; line = w } else line = l }
         return out + line }
     /** Coupe la phrase et choisit la place, en bas ou en haut, qui cache le moins de monde. */

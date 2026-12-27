@@ -5,13 +5,13 @@ import java.time.LocalDate
 
 /** La regle d'un defi : une seule par partie. gift : ce qu'elle met en avant ; bonus : ce qu'elle offre chaque soir ; reach : paliers des etoiles, plus hauts quand la foule est plus dense. */
 enum class Twist(val game: Game, val title: String, val boon: String, val gift: Gift, val bonus: Gift? = null, val reach: Float = 1f, /** Paliers des defis d'avant le 28 decembre 2026 : une etoile gagnee le reste. */ val was: Float = reach) {
-    EXPRESS(Game.RAIL, "Grande vitesse", "Des rames bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.3f),
+    EXPRESS(Game.RAIL, "Grande vitesse", "Des trains bien plus rapides, et bien plus de monde", Gift.SHINKANSEN, reach = 1.3f),
     QUATRE(Game.RAIL, "Quatre lignes", "Jamais une de plus, mais deux locomotives chaque soir", Gift.LIGNE, reach = 2.9f),
     GARES(Game.RAIL, "Grandes gares", "Une grande gare chaque soir, et la foule qui va avec", Gift.POLE, Gift.POLE, reach = 1.35f, was = 1f),
     MOSAIQUE(Game.RAIL, "Mosaïque", "Les formes rares arrivent dès le premier jour", Gift.TERMINAL, reach = 1.6f, was = 1.2f),
     AFFLUENCE(Game.RAIL, "Heure de pointe", "Elle dure toute la journée ; un wagon chaque soir", Gift.WAGON, Gift.WAGON, reach = 1.6f),
     VIADUCS(Game.ROAD, "Tout autoroute", "Une autoroute chaque soir, deux fois moins de rues", Gift.AUTOROUTE, Gift.AUTOROUTE, reach = .97f, was = .72f),
-    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de commandes", Gift.ROUTE, reach = 1.35f, was = .9f),
+    BOLIDES(Game.ROAD, "Bolides", "Des voitures bien plus rapides, et bien plus de demandes", Gift.ROUTE, reach = 1.35f, was = .9f),
     MANEGE(Game.ROAD, "Manège", "Un rond-point chaque soir", Gift.ROND, Gift.ROND, reach = 1.42f, was = 1.2f),
     PALETTE(Game.ROAD, "Cinq quartiers", "Toutes les couleurs arrivent le premier jour", Gift.ROUTE, reach = 1.14f, was = .9f),
 }

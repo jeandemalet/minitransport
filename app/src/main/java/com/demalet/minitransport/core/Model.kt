@@ -7,7 +7,11 @@ import kotlin.math.max
 /** Formes de station. rare : une seule par partie, a partir du quatrieme jour. */
 enum class Place(val label: String, val rare: Boolean) {
     ROND("rond", false), CARRE("carré", false), TRIANGLE("triangle", false), LOSANGE("losange", false),
-    CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true)
+    CROIX("croix", true), ETOILE("étoile", true), PENTAGONE("pentagone", true), DEMI("demi-rond", true);
+    private val she get() = this == CROIX || this == ETOILE
+    /** Avec son article, et le pronom qui la reprend. */
+    val one get() = (if (she) "une " else "un ") + label
+    val it get() = if (she) "la" else "le"
 }
 
 /**
@@ -130,7 +134,7 @@ class Tram(
 enum class Gift(val title: String) {
     LIGNE("Ligne"), TRAM("Locomotive"), WAGON("Wagon"), PONT("2 ponts"), POLE("Grande gare"), METRO("Métro"),
     TERMINAL("Aéroport"), AVION("Avion"), FERRY("Ferry"),
-    ROUTE("Routes"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
+    ROUTE("Rues"), AUTOROUTE("Autoroute"), ROND("Rond-point"), FEU("Feu"), TUNNEL("Tunnel"),
     SHINKANSEN("Shinkansen"), CABLE("Téléphérique"),
     TAXI("Taxis"), MONORAIL("Monorail"), DIRIGEABLE("Dirigeable"), MONTGOLFIERE("Montgolfière"), CERFVOLANT("Cerfs-volants"), TUKTUK("Tuk-tuks");
     /** Ce qu'un nouveau moyen de transport apporte, en une ligne. */
@@ -145,6 +149,10 @@ enum class Gift(val title: String) {
         MONTGOLFIERE -> "Rapide dans le sens du vent, lente contre lui ; le vent tourne chaque soir"
         CERFVOLANT -> "Un fil par-dessus les toits, cinq arrêts, deux passagers par voile"
         TUKTUK -> "Quatre tuk-tuks à deux places, six arrêts, presque aucune attente"; else -> null }
+    /** Ce que fait un materiel courant : dit le soir, tant qu'on ne l'a jamais choisi. */
+    val brief get() = when (this) {
+        LIGNE -> "Une couleur de plus à tracer"; TRAM -> "Un train de plus sur une ligne"; WAGON -> "Plus de places dans un train"; PONT -> "Pour traverser l'eau"; TUNNEL -> "Pour traverser une colline"
+        ROUTE -> "De quoi tracer plus loin"; AUTOROUTE -> "Tout droit, par-dessus les rues"; ROND -> "Sur un carrefour : on y attend moins"; POLE -> "14 places au lieu de 6"; else -> null }
     /** Materiel du jeu de routes ; les ponts servent aux deux. */
     val road get() = this in ROUTE..FEU
 }

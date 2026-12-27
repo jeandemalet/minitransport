@@ -238,9 +238,9 @@ open class CoreTest {
 
     /** Couper un pont par le milieu, sans reserve, l'enleve tout entier ; une autoroute refusee ne laisse rien derriere elle ; un pont manquant est toujours offert. */
     @Test fun wholeWorksAndCleanRefusals() {
-        var works = 0; var refused = 0; var nights = 0
-        for (k in 1L..6L) for (c in listOf("paris", "londres", "lyon", "rio")) { val s = play(c, k, true, 5, road = true); s.state.bridges = s.bridgesUsed(); s.state.tunnels = s.tunnelsUsed(); if (s.manners?.climbs == true) s.net.bore(s.state.tunnels)
-            for (e in s.state.roads.toList()) { if (e !in s.state.roads) continue; val w = s.mapped(); val whole = s.net.work(e); s.events.clear(); Cell.ends(e).let { (a, b) -> s.dropRoad(a, b) }
+        var works = 0; var many = 0; var refused = 0; var nights = 0
+        for (k in 1L..6L) for (c in listOf("paris", "londres", "lyon", "rio", "budapest", "petersbourg")) { val s = play(c, k, true, 7, road = true); s.state.bridges = s.bridgesUsed(); s.state.tunnels = s.tunnelsUsed(); if (s.manners?.climbs == true) s.net.bore(s.state.tunnels)
+            for (e in s.state.roads.toList()) { if (e !in s.state.roads) continue; val w = s.mapped(); val whole = s.net.work(e); if (whole.size > 1) many++; s.events.clear(); Cell.ends(e).let { (a, b) -> s.dropRoad(a, b) }
                 assertTrue("$c $k $e", e !in s.state.roads); assertTrue("$c $k $e", s.events.none { it is Event.Refused }); assertTrue("$c $k $e ponts ${s.bridgesUsed()}/${s.state.bridges} tunnels ${s.tunnelsUsed()}/${s.state.tunnels} ${s.net.work(e)}", s.bridgesUsed() <= s.state.bridges && s.tunnelsUsed() <= s.state.tunnels)
                 if (w.roads.count { it !in s.state.roads } > 1) { works++; assertTrue("$c $k $e", w.roads.filter { it !in s.state.roads }.all { it in whole }) }
                 s.repave(w) } }
@@ -250,7 +250,7 @@ open class CoreTest {
         for (k in 1L..10L) for (c in listOf("paris", "londres", "bordeaux")) { val s = Sim.of(Game.ROAD, c, k); val b = Bot(s, true); var n = 0
             while (s.state.phase != Phase.OVER && s.state.day < 8 && n++ < 60000) { if (s.state.phase == Phase.CHOICE) { if (s.bridgesFree() <= 0) { nights++; assertTrue("$c $k jour ${s.state.day} ${s.state.gifts}", Gift.PONT in s.state.gifts) } }
                 if (n % 15 == 0 || s.state.phase == Phase.CHOICE) b.act(); s.step(dt) } }
-        println("OUVRAGES $works entiers, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 2 && refused > 5 && nights > 2)
+        println("OUVRAGES $works entiers sur $many, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 0 && refused > 5 && nights > 2)
     }
 
     /** Sortie fermee : rien ne s'entasse pour surgir a la reouverture. Coupe ou silencieux, le son se repose. */

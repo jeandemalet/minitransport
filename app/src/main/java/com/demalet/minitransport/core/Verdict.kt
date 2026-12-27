@@ -22,7 +22,7 @@ fun Sim.advice(): Verdict? = if (state.phase != Phase.PLAY || state.free || stat
 /** Une ligne qui prend les rames et les wagons de la reserve. */
 private fun takes(l: Line) = l.mode == Mode.TRAM || l.mode == Mode.METRO
 private fun Sim.cars(l: Line) = state.fleet.filter { it.line == l.id }.sumOf { it.cars }
-private fun Sim.bare() = "Cette ligne n'a pas de train : " + if (tramsFree() > 0) "tires-y une locomotive" else "prends-en un à une autre ligne"
+private fun Sim.bare() = "Cette ligne n'a pas de train : " + if (tramsFree() > 0) "pose-lui une locomotive" else "prends-en un à une autre ligne"
 /** Le moyen propre a la ville, tant qu'il dort en reserve. */
 private fun Sim.rare() = specialFree()?.takeIf { special != null }
 /** Stations que l'on peut rejoindre d'ici, elle comprise. */
@@ -45,23 +45,23 @@ private fun Sim.crowded(s: Station, live: Boolean = false): Verdict {
     fun long(l: Line) = l.stops.size / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.maxByOrNull(::long)!!; val pull = rails.filter(::takes).maxByOrNull(::long); val hook = rails.filter { l -> takes(l) && state.fleet.any { it.line == l.id && room(it) } }.maxByOrNull(::long)
     // L'anneau tourne : la grande gare l'arrete tout de suite, une rame de plus mettrait un tour a venir.
-    if (live && s.overload > 0f && hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, elle double les places", "")
+    if (live && s.overload > 0f && hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, 14 places au lieu de 6", "")
     if (live && lineFree() != null && tramsFree() > 0 && rails.size == 1) return say(Gift.LIGNE, "Une ligne et sa locomotive attendent : fais-la passer ici", "")
     if (tramsFree() > 0 && (!live || pull != null)) return say(Gift.TRAM, "Une locomotive attend en réserve : pose-la sur cette ligne", some(tramsFree(), "Une locomotive restait en réserve", "locomotives restaient en réserve"), if (live) pull!!.id else -1)
     if (wagonsFree() > 0 && (!live || hook != null)) return say(Gift.WAGON, "Un wagon attend en réserve : accroche-le à cette ligne", some(wagonsFree(), "Un wagon restait en réserve", "wagons restaient en réserve"), if (live) hook!!.id else -1)
-    if (hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, elle double les places", "Une grande gare restait en réserve : elle double les places d'une station")
+    if (hubsFree() > 0 && !s.hub) return say(Gift.POLE, "Une grande gare attend en réserve : pose-la ici, 14 places au lieu de 6", "Une grande gare restait en réserve : elle offre 14 places au lieu de 6")
     if (metroFree() != null) return say(Gift.METRO, "Un métro attend d'être tracé : fais-le passer ici", "Un métro restait à tracer")
     rare()?.takeIf { id -> state.stations.any { it.id != s.id && fits(id, s.id, it.id) } }?.let { return say(special!!, "Un autre moyen de transport attend d'être tracé : fais-le passer ici", "Un autre moyen de transport restait à tracer") }
     val lost = stranded(s)
     if (lost.size * 3 > s.waiting.size) { val k = lost.groupingBy { it }.eachCount().maxBy { it.value }
-        return say(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} un ${k.key.label} qu'aucune ligne n'atteint", "${some(k.value, "Un voyageur attendait", "voyageurs attendaient")} un ${k.key.label} qu'aucune ligne n'atteignait") }
+        return say(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} ${k.key.one} : aucune ligne n'y mène d'ici", "${some(k.value, "Un voyageur attendait", "voyageurs attendaient")} ${k.key.one} : aucune ligne n'y menait d'ici") }
     if (!live && lineFree() != null) return say(Gift.LIGNE, "", "Une ligne restait à tracer")
-    if (worst.stops.size >= 7 && worst.stops.size > 3.2f * cars(worst)) return "${worst.stops.size} arrêts pour ${some(cars(worst), "une seule voiture", "voitures")} : raccourcis cette ligne ou renforce-la".let { say(Gift.WAGON, it, it, worst.id) }
-    if (here.size == 1) return say(Gift.LIGNE, "Une seule ligne passe ici : une deuxième la soulagerait", "Une seule ligne passait ici : une deuxième l'aurait soulagée", here[0].id)
+    if (worst.stops.size >= 7 && worst.stops.size > 3.2f * cars(worst)) return "${worst.stops.size} arrêts pour ${some(cars(worst), "une seule voiture", "voitures")} : retires-en, ou prends un train à une autre ligne".let { say(Gift.WAGON, it, it, worst.id) }
+    if (here.size == 1) return say(Gift.LIGNE, "Une seule ligne passe ici : fais-y passer aussi une autre", "Une seule ligne passait ici : une deuxième l'aurait soulagée", here[0].id)
     val top = s.waiting.groupingBy { it }.eachCount().maxByOrNull { it.value }
-    if (top != null && top.value * 2 > s.waiting.size) return say(Gift.LIGNE, "${top.value} voyageurs sur ${s.waiting.size} veulent un ${top.key.label} : relie-le de plus près", "${top.value} voyageurs sur ${s.waiting.size} voulaient un ${top.key.label} : relie-le de plus près")
-    if (!s.hub) return say(Gift.POLE, "Trop de monde ici : prends une grande gare ce soir, elle double les places", "Trop de monde ici : une grande gare y double les places")
-    return "Trop de monde partout : des lignes courtes passent plus souvent".let { say(Gift.TRAM, it, it) }
+    if (top != null && top.value * 2 > s.waiting.size) return say(Gift.LIGNE, "${top.value} voyageurs sur ${s.waiting.size} veulent ${top.key.one} : relie-${top.key.it} de plus près", "${top.value} voyageurs sur ${s.waiting.size} voulaient ${top.key.one} : relie-${top.key.it} de plus près")
+    if (!s.hub) return say(Gift.POLE, "Trop de monde ici : garde la prochaine grande gare pour cette station", "Trop de monde ici : une grande gare y offre 14 places au lieu de 6")
+    return "Trop de monde partout : sur une ligne courte, les trains repassent plus vite".let { say(Gift.TRAM, it, it) }
 }
 
 private fun Sim.relieve(): Verdict? {
@@ -72,7 +72,7 @@ private fun Sim.relieve(): Verdict? {
     st.firstOrNull { s -> state.time - s.born > 6f && state.network.none { s.id in it.stops } }?.let { return Verdict(Gift.LIGNE, "Aucune ligne ne passe par cette station", -1, it.pos) }
     // Le meme but manque a plusieurs : une ligne isolee des autres.
     st.map { it to stranded(it) }.filter { it.second.size >= 3 }.maxByOrNull { it.second.size }?.let { (s, lost) -> val k = lost.groupingBy { it }.eachCount().maxBy { it.value }
-        return Verdict(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} un ${k.key.label} qu'aucune ligne n'atteint", -1, s.pos) }
+        return Verdict(Gift.LIGNE, "${some(k.value, "Un voyageur attend", "voyageurs attendent")} ${k.key.one} : aucune ligne n'y mène d'ici", -1, s.pos) }
     // Le materiel dort : la ligne qui en a le plus besoin.
     fun need(l: Line) = (l.stops.sumOf { station(it).waiting.size } + l.stops.size) / cars(l).coerceAtLeast(1).toFloat()
     val worst = rails.filter(::takes).maxByOrNull(::need)
@@ -104,15 +104,18 @@ private fun Sim.jammed(b: Shop, live: Boolean = false): Verdict {
     if (packed) {
         val mixed = out.flatMap { c -> c.way.zipWithNext { x, y -> Cell.key(x, y) } }.toSet().let { mine -> state.cars.any { c -> !c.stopped && !c.bike && c.home !in ids && c.way.zipWithNext { x, y -> Cell.key(x, y) }.any { it in mine } } }
         if (mixed) return say(Gift.AUTOROUTE, "Ses voitures sont prises dans les bouchons : sépare les couleurs", "Les voitures étaient prises dans les bouchons : sépare les couleurs")
-        if (roundsFree() + lightsFree() == 0) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
-        val round = roundsFree() > 0; val what = if (round) "un rond-point" else "un feu"
-        return say(if (round) Gift.ROND else Gift.FEU, "Ses voitures attendent aux carrefours : $what y aiderait", "Les voitures attendaient aux carrefours : $what restait en réserve")
+        // Le carrefour ou elles attendent le plus, s'il peut recevoir ce qui dort en reserve.
+        val knot = out.filter { it.v < 14f }.flatMap { it.way }.groupingBy { it }.eachCount().filterKeys { net.crossing(it) && (lightsFree() > 0 || roomy(it)) }.maxByOrNull { it.value }?.key
+        if (roundsFree() + lightsFree() == 0 || live && knot == null) return say(Gift.ROUTE, "Ses voitures se gênent : fais arriver des maisons par une autre rue", "Les voitures se gênaient : fais arriver des maisons par une autre rue")
+        val round = roundsFree() > 0 && (knot == null || roomy(knot)) || lightsFree() == 0; val what = if (round) "un rond-point" else "un feu"
+        if (live) return Verdict(if (round) Gift.ROND else Gift.FEU, "Les voitures attendent à ce carrefour : pose-y $what", -1, Cell.pos(knot!!))
+        return say(if (round) Gift.ROND else Gift.FEU, "", "Les voitures attendaient aux carrefours : $what restait en réserve")
     }
     if (far > 620) return say(Gift.AUTOROUTE, "Les maisons de sa couleur sont loin : raccourcis leur trajet", "Les maisons de sa couleur étaient loin : une autoroute raccourcit le trajet")
     // Personne ne reste a la maison : il manque des bras, ou des trajets plus courts.
     if (busy) return say(Gift.ROUTE, "Toutes ses voitures sont déjà en route : raccourcis leurs trajets", "Toutes ses voitures étaient déjà en route : raccourcis leurs trajets")
     val mine = tied.flatMapTo(HashSet()) { h -> net.path(h.cell, b.cell)?.zipWithNext { x, y -> Cell.key(x, y) } ?: emptyList() }
-    if (strain.streets().any { it.value >= .45f && it.key in mine }) return "Trop de voitures par le même carrefour : multiplie les entrées de la ville".let { say(Gift.ROND, it, it) }
+    if (strain.streets().any { it.value >= .45f && it.key in mine }) return "Trop de voitures au même carrefour : ouvre une rue à côté".let { say(Gift.ROND, it, it) }
     return say(Gift.ROUTE, "Ses voitures peinent à sortir : donne une autre rue à leur quartier", "Ses voitures peinaient à sortir : donne une autre rue à leur quartier")
 }
 

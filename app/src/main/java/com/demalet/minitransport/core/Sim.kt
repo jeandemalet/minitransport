@@ -290,7 +290,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (stale()) route()
         if (!state.craft) state.nextStation -= dt
         if (state.nextStation <= 0) {
-            state.nextStation = (if (!state.free && state.stations.size >= CALM_STATIONS) 50f else max(14f, 31f - state.day * 1.2f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
+            state.nextStation = (if (!state.free && state.stations.size >= CALM_STATIONS) (if (state.stations.size >= 36) 75f else 50f) else max(14f, 31f - state.day * 1.2f)) * (.8f + rng.nextFloat() * .4f) * if (state.brisk && state.day == 0) .6f else 1f
             growCity()
         }
         for (s in state.stations) {
@@ -357,14 +357,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             if (Cell.key(a, n) in kept || Cell.key(n, b) in kept) return true
             gone += Cell.key(a, n); gone += Cell.key(n, b)
         }
-        if (roadsFree() + gone.size <= 0) { refuse("Plus de route en réserve"); return false }
+        if (roadsFree() + gone.size <= 0) { refuse("Plus de rues en réserve"); return false }
         val before = bridgesUsed(); val dug = net.tunnels
         // Une rue au pied d'une autoroute en change la courbe : jamais jusqu'a la faire passer sur une maison.
         val over = state.highways.map(Cell::ends).filter { (x, y) -> (x == a || x == b || y == a || y == b) && !flown(x, y) }
         for (k in gone) Cell.ends(k).let { (x, y) -> net.drop(x, y) }
         net.add(a, b)
-        val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont disponible" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel disponible"
-            else if (idle(a, b)) "Une route mène à un bâtiment" else if (over.any { (x, y) -> flown(x, y) }) "L'autoroute passerait sur une maison" else null
+        val why = if (bridgesUsed() > state.bridges && bridgesUsed() > before) "Plus de pont en réserve" else if (net.tunnels > state.tunnels && net.tunnels > dug) "Plus de tunnel en réserve"
+            else if (idle(a, b)) "Relie ces maisons à un bâtiment" else if (over.any { (x, y) -> flown(x, y) }) "L'autoroute passerait sur une maison" else null
         if (why != null) { net.drop(a, b); restore(gone); refuse(why); return false }
         if (gone.isNotEmpty()) swaps[Cell.key(a, b)] = gone
         return true
@@ -701,7 +701,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             watch = .3f
             val free = state.cars.filter { atHome(it) && it.timer <= 0f }
             // Un taxi sert toutes les couleurs, mais laisse d'abord partir les voitures du quartier.
-            fun far(c: Car, s: Shop): Float { val h = house(c.home) ?: return 1e9f; if (h.color != s.color && h.color != CAB) return 1e9f; return net.length(h.cell, s.cell).let { if (it > 1e8f) 1e9f else if (h.color == CAB) it + 160f else it } }
+            fun far(c: Car, s: Shop): Float { val h = house(c.home) ?: return 1e9f; if (h.color != s.color && h.color != CAB) return 1e9f; return net.length(h.cell, s.cell).let { if (it > 1e8f) 1e9f else if (h.color == CAB) it + 60f else it } }
             class Call(val s: Shop, var due: Int) { val near = ArrayDeque(free.map { it to far(it, s) }.filter { (c, d) -> d < 1e8f && (!c.bike || manners?.kind == Trait.VELO && d < RIDE) }.sortedBy { (c, d) -> if (c.bike) d - 1e6f else d }.map { it.first }) }
             val calls = if (free.isEmpty()) ArrayList() else state.shops.mapNotNullTo(ArrayList()) { s -> val due = s.pins - state.cars.count { it.to == s.id && !it.loaded }; if (due <= 0 || !net.touches(s.cell)) null else Call(s, due) }
             val gone = HashSet<Int>()
@@ -1461,7 +1461,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
     fun tunnelsUsed() = state.network.sumOf { l -> if (l.mode == Mode.METRO) 0 else l.dug.sumOf { it.size } } + net.tunnels
     /** Ce qui manque pour un trace qui vient de changer ; null s'il tient avec le materiel. b, d : ouvrages d'avant. */
-    private fun lacks(b: Int, d: Int): String? = if (bridgesUsed() > state.bridges && bridgesUsed() > b) "Plus de pont disponible" else if (tunnelsUsed() > state.tunnels && tunnelsUsed() > d) "Plus de tunnel disponible" else null
+    private fun lacks(b: Int, d: Int): String? = if (bridgesUsed() > state.bridges && bridgesUsed() > b) "Plus de pont en réserve" else if (tunnelsUsed() > state.tunnels && tunnelsUsed() > d) "Plus de tunnel en réserve" else null
     fun bridgesUsed() = state.network.sumOf { l -> l.bridges.count { it } } + net.bridges
     fun bridgesFree() = state.bridges - bridgesUsed()
     /** La rame d'origine d'un metro ne compte ni comme locomotive ni comme wagon de la reserve. */
@@ -1676,7 +1676,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     fun addTram(lineId: Int, near: Int? = null): Tram? {
         val l = line(lineId)?.takeIf { it.mode == Mode.TRAM || it.mode == Mode.METRO } ?: return null
-        if (tramsFree() <= 0) { refuse("Aucun tram en réserve"); return null }
+        if (tramsFree() <= 0) { refuse("Aucune locomotive en réserve"); return null }
         return launch(l, near?.takeIf { it in l.stops } ?: l.stops.first(), 0)
     }
 
@@ -1700,7 +1700,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Attelle une seconde motrice en queue. */
     fun addLoco(t: Tram): Boolean {
         if (t.line >= AIR || t.locos > 1) return false
-        if (tramsFree() <= 0) { refuse("Aucun tram en réserve"); return false }
+        if (tramsFree() <= 0) { refuse("Aucune locomotive en réserve"); return false }
         t.locos = 2
         return true
     }
@@ -1772,7 +1772,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         private val TRIM = mapOf("geneve" to .9f, "sanfrancisco" to .87f, "hongkong" to .82f, "lecaire" to .92f, "jaipur" to .94f, "rio" to .9f)
         /** Au-dela, la ville ne pousse plus que lentement : toujours de quoi relier, sans presser. */
         const val CALM_STATIONS = 30; const val CALM_HOUSES = 34
-        const val MAX_STATIONS = 36
+        const val MAX_STATIONS = 42
         const val SETTLE = 20f
         const val LASTING = "Mode expert : ce qui est tracé reste"
         /** La ville d'une partie perdue, en partie libre : memes voies, memes stations, tout le materiel et plus d'alerte. */
