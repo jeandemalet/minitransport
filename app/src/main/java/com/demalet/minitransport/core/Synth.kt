@@ -56,7 +56,18 @@ class Synth(private val rate: Int = 48000) {
     private var seed = 5
     private fun noise(): Float { seed = seed xor (seed shl 13); seed = seed xor (seed ushr 17); seed = seed xor (seed shl 5); return seed * 4.656613e-10f }
 
+    /** Sortie fermee : un son demande maintenant ne doit pas surgir plus tard. */
+    @Volatile var live = true
+    /** Rien ne sonne et rien n'attend, ou le son est coupe : la sortie peut se reposer. */
+    val idle get() = pending.isEmpty() && voices.isEmpty() && quiet > rate * 4 || volume == 0f && gain < .0005f
+    private var gain = -1f
+    /** Tout oublier avant de rouvrir la sortie. */
+    fun reset() { pending.clear(); voices.clear(); for (b in combs) b.fill(0f); for (b in smear) b.fill(0f); damp.fill(0f); fl = 0f; fr = 0f; level = 0f; gain = 0f }
+    /** Son coupe : les demandes se perdent, au lieu de s'entasser. */
+    fun hush() { if (volume == 0f) { pending.clear(); voices.clear() } }
+
     fun play(t: Timbre, midi: Float, vel: Float, pan: Float = 0f, delay: Float = 0f, dur: Float = 1f) {
+        if (!live) return
         pending += Voice(t, 440f * 2f.pow((midi - 69) / 12), vel, pan.coerceIn(-1f, 1f), (delay * rate).toInt(), dur)
     }
 
@@ -82,7 +93,7 @@ class Synth(private val rate: Int = 48000) {
                 for (i in from until size) { p += step; if (p >= 1f) p -= 1f; val s = min(1f, n * inv / .022f) * e1 * wave(p + 1f + bend * e2 * wave(p)); e1 *= d1; e2 *= d2; n++; l[i] += s * gl; r[i] += s * gr } }
             Timbre.CORDE -> { val b = v.string ?: pluck(v); var k = v.li; val m = b.size; val fine = v.fine; var lp = v.lp; var x1 = v.x1; var y1 = v.y1
                 for (i in from until size) { val a = b[k]; val u = (a + lp) * .4982f; lp = a; y1 = fine * u + x1 - fine * y1; x1 = u; b[k] = y1; if (++k == m) k = 0
-                    val s = min(1f, n * inv / .006f) * a * 1.9f; n++; l[i] += s * gl; r[i] += s * gr }
+                    val x = n * inv; val s = min(1f, x / .006f) * ((PLUCK - x) / .4f).coerceIn(0f, 1f) * a * 1.9f; n++; l[i] += s * gl; r[i] += s * gr }
                 v.li = k; v.lp = lp; v.x1 = x1; v.y1 = y1 }
             Timbre.SOUFFLE -> { var lp = v.lp; val d1 = fade(3f); val sway = .06f / TURN
                 for (i in from until size) { val x = n * inv; p += step; if (p >= 1f) p -= 1f; lp += .08f * (noise() - lp); if (x > .3f) e1 *= d1
@@ -101,7 +112,7 @@ class Synth(private val rate: Int = 48000) {
     }
 
     private fun life(v: Voice) = when (v.t) {
-        Timbre.BOIS -> 1.1f; Timbre.VERRE -> 2.6f; Timbre.CORDE -> 2.2f; Timbre.FEUTRE -> 2f
+        Timbre.BOIS -> 1.1f; Timbre.VERRE -> 2.6f; Timbre.CORDE -> PLUCK; Timbre.FEUTRE -> 2f
         Timbre.SOUFFLE -> 1.8f; Timbre.NAPPE -> v.dur; Timbre.CLIC -> .12f
     }
 
@@ -116,7 +127,7 @@ class Synth(private val rate: Int = 48000) {
         if (voices.isNotEmpty()) quiet = 0 else if (quiet > rate * 4) { out.fill(0f); return }
         if (left.size != size) { left = FloatArray(size); right = FloatArray(size) } else { left.fill(0f); right.fill(0f) }
         for (k in voices.indices) { val v = voices[k]; if (v.wait >= size) { v.wait -= size; continue }; val from = v.wait; v.wait = 0; sound(v, from, size) }
-        val cut = .42f - .2f * night; val vol = volume; var fl = fl; var fr = fr; var level = level
+        val cut = .42f - .2f * night; val vol = volume; if (gain < 0f) gain = vol; var gain = gain; var fl = fl; var fr = fr; var level = level
         for (i in 0 until size) {
             fl += cut * (left[i] - fl)
             fr += cut * (right[i] - fr)
@@ -130,15 +141,16 @@ class Synth(private val rate: Int = 48000) {
             }
             val a = fl * .85f + diffuse(wl, 0) * .5f; val b = fr * .85f + diffuse(wr, 3) * .5f; val m = max(abs(a), abs(b))
             level += (if (m > level) .004f else .00003f) * (m - level)
-            val g = vol * 1.3f * if (level > .2f) sqrt(.2f / level) else 1f
+            gain += .002f * (vol - gain)
+            val g = gain * 1.3f * if (level > .2f) sqrt(.2f / level) else 1f
             out[2 * i] = soft(a * g)
             out[2 * i + 1] = soft(b * g)
             if (m < 1e-5f) quiet++ else quiet = 0
         }
-        this.fl = fl; this.fr = fr; this.level = level
+        this.fl = fl; this.fr = fr; this.level = level; this.gain = gain
         voices.removeAll { it.wait <= 0 && it.n > life(it) * rate }
     }
-    private companion object { const val TABLE = 4096; const val TURN = 6.2831855f; val SINE = FloatArray(TABLE + 2) { sin(2 * PI * it / TABLE).toFloat() } }
+    private companion object { const val PLUCK = 2.2f; const val TABLE = 4096; const val TURN = 6.2831855f; val SINE = FloatArray(TABLE + 2) { sin(2 * PI * it / TABLE).toFloat() } }
 }
 
 /**
@@ -171,6 +183,16 @@ class Conductor(private val synth: Synth) {
     fun tune(city: String) { mood = Mood.of(city); val h = city.sumOf { it.code }; first = h % keys.size; shift = h / 8 % 3; bar = -1; lastPad = -99f; pool = scale(keys[first]) }
     private var pool = scale(keys[0])
     private var root = 50
+    /** Les menus sonnent dans le ton de la musique qui s'eteint : la note demandee glisse au degre le plus proche. */
+    fun menu(t: Timbre, midi: Float, vel: Float) = synth.play(t, near(midi.roundToInt())?.toFloat() ?: midi, vel)
+    internal fun near(m: Int) = listOf(0, -1, 1, -2, 2).map { m + it }.firstOrNull { n -> pool.any { (it.toInt() - n).mod(12) == 0 } }
+    /** La voix d'une ligne : sa petite phrase, celle que jouent ses arrets. */
+    fun voice(line: Int) { val k = line.mod(voices.size); for (i in phrase.indices) synth.play(voices[k], tone(home[k] + shift + phrase[i]), .12f, delay = i * GRID) }
+    /** Fin de partie : une etoile gagnee, un verre ; la derniere pose l'accord. */
+    fun star(i: Int, last: Boolean) { synth.play(Timbre.VERRE, tone(2 + 2 * i), .11f); if (last) for (k in 0..2) synth.play(Timbre.CORDE, tone(2 * k), .12f, delay = GRID) }
+    /** Fin de la fete en cours : le soir attend qu'elle soit passee. */
+    private var feast = -9f
+    private var tapped = -9f
     private fun scale(key: Int) = (57..81).filter { (it - key).mod(12) in mood.degrees }.map { it.toFloat() }
     private val voices = arrayOf(Timbre.FEUTRE, Timbre.BOIS, Timbre.CORDE, Timbre.VERRE, Timbre.FEUTRE, Timbre.BOIS, Timbre.CORDE)
     /** Place de chaque ligne dans la gamme, et la petite phrase de ses arrets. */
@@ -280,11 +302,11 @@ class Conductor(private val synth: Synth) {
             is Event.TakeOff -> { val d = grid(); sing(1, 400, 3f, Timbre.SOUFFLE, tone(4), .05f, e.x, d); sing(1, 401, 3f, Timbre.SOUFFLE, tone(7), .04f, e.x, d + GRID); return d }
             is Event.Unlocked -> for (i in 0..5) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID)
             // Etoile : arpege qui monte d'autant plus haut que le rang, puis l'accord tenu.
-            is Event.Medal -> { for (i in 0..3 + e.rank) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .14f, delay = (4 + e.rank) * GRID) }
+            is Event.Medal -> { feast = clock + FEAST; for (i in 0..3 + e.rank) synth.play(Timbre.VERRE, tone(i + 2), .08f, delay = i * GRID); for (i in 0..2) synth.play(Timbre.CORDE, tone(2 * i), .14f, delay = (4 + e.rank) * GRID) }
             // Record : le verre monte a deux voix, puis l'accord s'ouvre.
-            is Event.Record -> { for (i in 0..5) { synth.play(Timbre.VERRE, tone(i + 3), .08f, delay = i * GRID); if (i % 2 == 0) synth.play(Timbre.CORDE, tone(i), .1f, delay = i * GRID) }; for (i in 0..3) synth.play(Timbre.CORDE, tone(1 + 2 * i), .12f, delay = 6 * GRID) }
+            is Event.Record -> { feast = clock + FEAST; for (i in 0..5) { synth.play(Timbre.VERRE, tone(i + 3), .08f, delay = i * GRID); if (i % 2 == 0) synth.play(Timbre.CORDE, tone(i), .1f, delay = i * GRID) }; for (i in 0..3) synth.play(Timbre.CORDE, tone(1 + 2 * i), .12f, delay = 6 * GRID) }
             // Exploit : les cordes montent par quintes, puis le verre repond. Perdu : deux notes qui descendent.
-            is Event.Feat -> if (e.won) { for (i in 0..4) synth.play(Timbre.CORDE, tone(3 * i), .16f, delay = i * GRID); for (i in 0..3) synth.play(Timbre.VERRE, tone(8 + 2 * i), .085f, delay = (5 + i) * GRID) } else for (i in 0..1) synth.play(Timbre.CORDE, tone(1 - i), .09f, delay = i * GRID)
+            is Event.Feat -> if (e.won) { feast = clock + FEAST; for (i in 0..4) synth.play(Timbre.CORDE, tone(3 * i), .16f, delay = i * GRID); for (i in 0..3) synth.play(Timbre.VERRE, tone(8 + 2 * i), .085f, delay = (5 + i) * GRID) } else for (i in 0..1) synth.play(Timbre.CORDE, tone(1 - i), .09f, delay = i * GRID)
             is Event.Milestone -> for (i in 0..3) synth.play(Timbre.CORDE, tone(2 * i), .1f, delay = i * GRID)
             is Event.Pin -> { val d = grid(GRID / 2); sing(0, 301, 1.6f, Timbre.BOIS, tone(8), .014f, e.x, d); return d }
             is Event.Picked -> { val d = soon(GRID / 2, lead); sing(1, 500 + e.shop % 7, .8f, if (e.shop % 2 == 0) Timbre.CORDE else Timbre.VERRE, tone(home[e.shop % 7] + phrase[e.car.mod(4)]), .07f, e.x, d); return d }
@@ -296,7 +318,8 @@ class Conductor(private val synth: Synth) {
             is Event.Horn -> { val d = grid(); for (i in 0..1) sing(1, 404 + i, 6f, Timbre.FEUTRE, root - 5f + 12 * i - 7 * i, .09f, e.x, d + i * .06f); return d }
             // Ouvrage pose : accord grave pour le courant, goutte pour l'eau ; un abonne, deux notes de bois.
             is Event.Bell -> for (i in 0..1) synth.play(Timbre.VERRE, tone(8 - 2 * i), .09f, pan(e.x), i * GRID)
-            is Event.Tap -> synth.play(Timbre.CLIC, tone(e.note + 3), .1f)
+            // Un geste vif franchit plusieurs carreaux par image : un seul clic a la fois.
+            is Event.Tap -> if (clock - tapped >= .05f || clock < tapped) { tapped = clock; synth.play(Timbre.CLIC, tone(e.note + 3), .1f) }
             is Event.Grab -> synth.play(Timbre.BOIS, tone(5), .05f, pan(e.x))
             is Event.Placed -> {
                 synth.play(Timbre.CORDE, tone(3), .15f, pan(e.x))
@@ -332,7 +355,7 @@ class Conductor(private val synth: Synth) {
                 repeat(2) { synth.play(Timbre.FEUTRE, tone(4 - 2 * it), .12f, delay = d + it * GRID * 2) }
                 return d
             }
-            Event.DayEnd -> for (i in 0..3) synth.play(Timbre.VERRE, tone(2 * i + 1), .075f, delay = i * GRID * 2)
+            Event.DayEnd -> { val d = max(0f, feast - clock); for (i in 0..3) synth.play(Timbre.VERRE, tone(2 * i + 1), .075f, delay = d + i * GRID * 2) }
             Event.GiftTaken -> {
                 synth.play(Timbre.CORDE, tone(3), .14f)
                 synth.play(Timbre.CORDE, tone(5), .14f, delay = GRID / 2)
@@ -345,6 +368,8 @@ class Conductor(private val synth: Synth) {
 
     companion object {
         const val GRID = .1786f
+        /** Duree d'une fete a l'ecran : etoile, record, exploit. */
+        const val FEAST = 2.4f
         /** Densite au-dela de laquelle un detail, un passage, une arrivee se taisent : environ une, deux et demie, trois notes par seconde. */
         private val FULL = floatArrayOf(2.2f, 5f, 6f)
         const val BAR = GRID * 48

@@ -498,7 +498,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Linked -> {
                 buzz(HapticFeedbackConstants.CLOCK_TICK)
                 if (e.loop) s.line(e.line)?.stops?.forEachIndexed { i, id ->
-                    hit(id, now + (i + 1) * Conductor.GRID / 2, .22f); ring(id, now + (i + 1) * Conductor.GRID / 2, LINE_COLORS[e.line], 40f)
+                    val beat = now + min(i + 1, 6) * Conductor.GRID; hit(id, beat, .22f); ring(id, beat, LINE_COLORS[e.line], 40f)
                 }
                 if (over >= 0) { hit(over, now, .2f); ring(over, now, LINE_COLORS[e.line], 40f) }
             }
@@ -519,11 +519,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             is Event.Refused -> deny(e.what ?: e.why.lowercase().let {
                 when { "expert" in it -> if (!s.state.road) Gift.LIGNE else if (tool == 3) Gift.AUTOROUTE else Gift.ROUTE; "taxi" in it -> Gift.TAXI; "monorail" in it -> Gift.MONORAIL; "dirigeable" in it -> Gift.DIRIGEABLE; "montgolfière" in it -> Gift.MONTGOLFIERE; "cerfs-volants" in it -> Gift.CERFVOLANT; "tuk-tuk" in it -> Gift.TUKTUK; "shinkansen" in it -> Gift.SHINKANSEN; "téléphérique" in it -> Gift.CABLE; "rond-point" in it -> Gift.ROND; "feu" in it -> Gift.FEU; "tunnel" in it -> Gift.TUNNEL; "autoroute" in it -> Gift.AUTOROUTE; "ferry" in it -> Gift.FERRY; "avion" in it -> Gift.AVION; "route" in it -> Gift.ROUTE; "pont" in it -> Gift.PONT; "ligne" in it -> Gift.LIGNE; "aéroport" in it -> Gift.TERMINAL; "métro" in it -> Gift.METRO; "wagon" in it -> Gift.WAGON; else -> if (s.state.road) Gift.ROUTE else Gift.TRAM }
             }, e.why)
-            is Event.Saved -> { buzz(HapticFeedbackConstants.CONFIRM); for (i in 0..1) { hit(e.station, t + i * Conductor.GRID, .2f); ring(e.station, t + i * Conductor.GRID, ink, 80f + 50f * i) } }
+            is Event.Saved -> { buzzAt(t, HapticFeedbackConstants.CONFIRM); for (i in 0..1) { hit(e.station, t + i * Conductor.GRID, .2f); ring(e.station, t + i * Conductor.GRID, ink, 80f + 50f * i) } }
             is Event.Alarm -> {
-                buzz(HapticFeedbackConstants.LONG_PRESS)
+                buzzAt(t, HapticFeedbackConstants.LONG_PRESS)
                 for (i in 0..2) { hit(e.station, t + i * Conductor.GRID, .24f); ring(e.station, t + i * Conductor.GRID, ALERT, 70f) }
-                val bit = if (s.state.road) 16384 else 8192; if (store.tips and bit == 0) { store.tips = store.tips or bit; if (green(s)) haltAt = clock + 1.1f }
+                val bit = if (s.state.road) 16384 else 8192; if (store.tips and bit == 0) { if (green(s)) haltAt = clock + 1.1f else store.tips = store.tips or bit }
             }
             is Event.Dire -> { buzz(HapticFeedbackConstants.LONG_PRESS); hit(e.station, now, .3f); ring(e.station, now, ALERT, 110f) }
             Event.DayEnd -> { dusk = now; buzz(HapticFeedbackConstants.LONG_PRESS); burst(width / 2f, height * .3f, 70) }
@@ -2167,6 +2167,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val bits = ArrayList<Bit>()
     internal var party = -9f
     internal var medal = -9f
+    /** Secondes qui restent a la fete en cours : le soir ne s'ouvre pas dessus. */
+    val feast get() = (maxOf(medal, crown, honor) + Conductor.FEAST - clock).coerceIn(0f, Conductor.FEAST)
     internal var rank = 0
     /** Exploit : quand il est apparu sous le compteur, quand il est accompli, quand il est perdu. */
     private var pinned = 1e9f; private var honor = -9f; private var flunk = -9f
@@ -2224,7 +2226,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (x < 0f) { hintOf = -1; return }
         // Deux passages, puis un long silence : la main rappelle, elle n'insiste pas. Les tout premiers pas reviennent plus vite.
         val pass = x.toInt()
-        if (h.bit == 0 && !h.pair && (if (store.lessons < 4 && !s.state.road) pass % 5 > 2 else pass % 10 > 1)) return
+        if (h.bit == 0 && !h.pair && (if (if (s.state.road) store.tips and HOMES == 0 else store.lessons < 4) pass % 5 > 2 else pass % 10 > 1)) return
         // Un passage garde son but jusqu'au bout, meme si une autre station devient la plus chargee.
         if (pass != hintOf || held?.kind != h.kind) { hintOf = pass; held = h }
         drawHand(c, s, held!!, x)
@@ -2314,8 +2316,11 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private fun halt(s: Sim) {
         if (halted && speed != 0) halted = false
         if (covered) wipedAt = clock
-        if (haltAt < 0f || clock < haltAt || drag != null || covered || s.state.phase != Phase.PLAY) return
-        haltAt = -1f; if (speed == 0) return; speed = 0; halted = true; haltedAt = clock
+        if (haltAt < 0f) return
+        // Un menu, le soir, ou une station deja soulagee : la lecon attend une vraie alerte.
+        if (covered || s.state.phase != Phase.PLAY || speed == 0 || s.danger() < .02f) { haltAt = -1f; return }
+        if (clock < haltAt || drag != null) return
+        haltAt = -1f; store.tips = store.tips or (if (s.state.road) 16384 else 8192); speed = 0; halted = true; haltedAt = clock
         (s.state.stations.map { it.pos to it.overload } + s.state.shops.map { it.body to it.overload }).maxByOrNull { it.second }?.first?.let { p -> val m = 40 * dp; if (x(p) !in m..width - m || y(p) !in top + m..height - dock - m) beacon.go(p) }
     }
     private var sleepy = -1f
@@ -2634,7 +2639,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (ride.live) { axe = -1; drag = Drag.Hud; return }
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let { l -> drop(s, l) }; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
-        wipeSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = wiped?.let(s::repave) == true; wiped = null; stockAt[Gift.ROUTE.ordinal] = clock; s.events += Event.Linked(0, 2); buzz(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT); drag = Drag.Hud; return } }
+        wipeSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = wiped?.let(s::repave) == true; wiped = null; stockAt[Gift.ROUTE.ordinal] = clock; if (ok) { s.events += Event.Linked(0, 2); buzz(HapticFeedbackConstants.CONFIRM) } else { touchX = px; touchY = py; s.refuse("Tout ne peut pas revenir ici", Gift.ROUTE) }; drag = Drag.Hud; return } }
         backSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = s.revive(back); if (ok) lineTap[back] = clock; back = -1; buzz(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT); drag = Drag.Hud; return } }
         items.firstOrNull { px > it.x - it.left && px <= it.x + it.right && abs(py - it.y) < 26 * dp }?.let {
             if (cut != null && it.kind == null && it.line == had) { lineTap[had] = clock; s.events += Event.Tap(had); drag = Drag.Hud; return }
@@ -2649,7 +2654,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                     // Reserve vide : on le dit, plutot que de laisser le doigt tirer dans le vide.
                     val none = when (it.kind) { Gift.FERRY -> "Aucun port"; Gift.ROND -> "Aucun rond-point"; Gift.FEU -> "Aucun feu"; Gift.TERMINAL -> "Aucun aéroport"
                         Gift.TRAM -> "Aucune locomotive"; Gift.WAGON -> "Aucun wagon"; Gift.POLE -> "Aucune grande gare"; Gift.AVION -> "Aucun avion"; else -> null }
-                    if (none != null) { touchX = px; touchY = py; deny(it.kind!!, "$none en réserve") }
+                    if (none != null) { touchX = px; touchY = py; s.refuse("$none en réserve", it.kind) }
                     Drag.Hud
                 }
             }
@@ -2671,7 +2676,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             // Un bout d'autoroute deja posee se reprend ; ailleurs, une neuve part d'ici.
             val old = s.state.highways.firstOrNull { k -> Cell.ends(k).toList().any { Cell.pos(it).dist(p) < 30f } }
             if (old != null && !hard) { val (a, b) = Cell.ends(old); drag = Drag.Way(if (Cell.pos(a).dist(p) < Cell.pos(b).dist(p)) b else a, old) }
-            else if (s.highwaysFree() <= 0) { deny(Gift.AUTOROUTE, "Plus d'autoroute en réserve"); drag = Drag.Hud; return }
+            else if (s.highwaysFree() <= 0) { s.refuse("Plus d'autoroute en réserve", Gift.AUTOROUTE); drag = Drag.Hud; return }
             else drag = wayEnd(s, p)?.let { Drag.Way(it) } ?: Drag.Pan
             s.events += Event.Grab(p.x); return
         }
@@ -2864,7 +2869,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 if (!g.back && py < height - dock && s.events.none { it is Event.Refused }) when (g.kind) {
                     Gift.TRAM, Gift.WAGON -> s.refuse(if (g.kind == Gift.TRAM) "Une locomotive se pose sur une ligne" else "Un wagon s'accroche à un train", g.kind)
                     Gift.POLE, Gift.TERMINAL, Gift.FERRY -> s.refuse("Se pose sur une station", g.kind); Gift.AVION -> s.refuse("Un avion se pose sur une station avec aéroport", g.kind); else -> Unit }
-                flies += Fly(g.kind, heldX, heldY, ink, clock); s.events += Event.Back } }
+                flies += Fly(g.kind, heldX, heldY, ink, clock); if (s.events.none { it is Event.Refused }) s.events += Event.Back } }
             is Drag.Way -> wayEnd(s, cam.world(px, py))?.takeIf { moved && it != g.from }.let { to ->
                 // Reprise par un bout, l'ancienne n'est deja plus la : elle ne se replie pas.
                 if (to == null && moved && py < height - dock && wayEnd(s, cam.world(px, py)) == null) s.refuse("Autoroute : pas de place ici", Gift.AUTOROUTE)
@@ -2875,15 +2880,15 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 s.tidy()
             }
             is Drag.Road -> if (!moved && trails.tap(s, p)) buzz(HapticFeedbackConstants.CLOCK_TICK)
-            is Drag.Hold -> if (s.line(g.line) != null && s.state.hard) { shown = if (shown == g.line && clock - shownAt < 4f) -1 else g.line; shownAt = clock; buzz(HapticFeedbackConstants.CLOCK_TICK) } else if (s.line(g.line) != null) { axe = g.line; axeAt = clock; buzz(HapticFeedbackConstants.CLOCK_TICK) } else { picked = if (picked == g.line) -1 else g.line; buzz(HapticFeedbackConstants.CLOCK_TICK) }
+            is Drag.Hold -> if (s.line(g.line) != null && s.state.hard) { shown = if (shown == g.line && clock - shownAt < 4f) -1 else g.line; shownAt = clock; buzz(HapticFeedbackConstants.CLOCK_TICK) } else if (s.line(g.line) != null) { axe = g.line; axeAt = clock; buzz(HapticFeedbackConstants.CLOCK_TICK) } else { picked = if (picked == g.line) -1 else g.line.also(conductor::voice); buzz(HapticFeedbackConstants.CLOCK_TICK) }
             // Toucher une ligne sans tram lui en envoie un.
             is Drag.Wagon -> s.state.fleet.firstOrNull { it.id == g.id }?.let { cheer(it) }
             // Lache loin d'une station, le troncon garde la forme que le doigt lui a donnee.
             is Drag.Seg -> if (moved) { if (py < height - dock) s.line(g.line)?.let { l -> segment(l, g).let { i -> if (i >= 0 && s.reshape(l, i, p)) put(p) } } }
-                else s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) deny(Gift.TRAM, "Aucune locomotive en réserve") else if (s.addTram(l.id, closest(l)) != null) put(p) }
+                else s.line(g.line)?.takeIf { s.bare(it) }?.let { l -> if (s.tramsFree() <= 0) s.refuse("Aucune locomotive en réserve", Gift.TRAM) else if (s.addTram(l.id, closest(l)) != null) put(p) }
             is Drag.Tap -> if (!moved && trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK)
-            is Drag.New -> if (!moved) { if (trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK) } else s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) deny(when (n) { BULLET -> Gift.SHINKANSEN; BLIMP -> Gift.DIRIGEABLE; BALLOON -> Gift.MONTGOLFIERE; KITE -> Gift.CERFVOLANT; else -> Gift.CABLE }, if (n == BULLET) "Gares trop proches" else if (drifts(n)) "Stations trop proches" else "Stations trop éloignées") }
-            is Drag.End -> s.line(g.line)?.let { l -> if (moved && over >= 0 && !l.loop && over in l.stops.drop(1).dropLast(1)) deny(Gift.LIGNE, "Déjà sur cette ligne") else if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) { if (l.id == KITE) deny(Gift.CERFVOLANT, "Fil trop long") else deny(Gift.SHINKANSEN, "Gares trop proches") } }
+            is Drag.New -> if (!moved) { if (trails.stop(s, g.from)) buzz(HapticFeedbackConstants.CLOCK_TICK) } else s.nextLine(picked)?.let { n -> if (over >= 0 && over != g.from && !s.fits(n, g.from, over)) s.refuse(if (n == BULLET) "Gares trop proches" else if (drifts(n)) "Stations trop proches" else "Stations trop éloignées", when (n) { BULLET -> Gift.SHINKANSEN; BLIMP -> Gift.DIRIGEABLE; BALLOON -> Gift.MONTGOLFIERE; KITE -> Gift.CERFVOLANT; else -> Gift.CABLE }) }
+            is Drag.End -> s.line(g.line)?.let { l -> if (moved && over >= 0 && !l.loop && over in l.stops.drop(1).dropLast(1)) s.refuse("Déjà sur cette ligne", Gift.LIGNE) else if (over >= 0 && over !in l.stops && !s.fits(l.id, if (g.end) l.stops.last() else l.stops.first(), over)) { if (l.id == KITE) s.refuse("Fil trop long", Gift.CERFVOLANT) else s.refuse("Gares trop proches", Gift.SHINKANSEN) } }
             is Drag.Plane -> s.state.fleet.firstOrNull { it.id == g.id }?.let { t ->
                 if (!moved) { cheer(t); return@let }
                 if (py > height - dock) { poses[t.id] = cam.world(heldX, heldY); s.recallPlane(t); s.events += Event.Back }
@@ -2930,7 +2935,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun rootAt(s: Sim, p: V2): Int? = s.state.houses.minByOrNull { it.pos.dist(p) }?.takeIf { it.pos.dist(p) < 26f }?.cell
         ?: s.state.shops.firstOrNull { abs(it.body.x - p.x) < 36f && abs(it.body.y - p.y) < 36f || it.pos.dist(p) < 26f }?.cell
     internal fun paveTo(s: Sim, g: Drag.Road, p: V2) {
-        fun tick() { s.events += Event.Tap(g.way.size % 7); buzz(HapticFeedbackConstants.CLOCK_TICK) }
+        fun tick() { s.events += Event.Tap(g.way.size); buzz(HapticFeedbackConstants.CLOCK_TICK) }
         if (g.rest) { val d = Cell.pos(g.home).dist(p)
             if (d < 14f) { drag = Drag.Hud; return }; if (d < 30f) return
             g.rest = false; g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) g.stubs += Triple(g.way.size, g.home, g.way.last()) }

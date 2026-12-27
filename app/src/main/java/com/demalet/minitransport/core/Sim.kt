@@ -849,13 +849,14 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     val wings get() = state.airports < AIRPORTS || state.planes < PLANES
     internal fun arrived() {
         state.delivered++
+        val soar = state.game == Game.RAIL && state.delivered >= state.nextPlane && wings
         val star = if (state.free) -1 else aims.indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
         else if (!crowned && state.delivered > (rival?.total ?: Int.MAX_VALUE)) { crowned = true; events += Event.Record }
         // Une fete reste rare : tous les cinquante au debut, puis de plus en plus espacee.
-        else if (state.delivered % (if (state.delivered <= 200) 50 else if (state.delivered <= 1000) 100 else 250) == 0) events += Event.Milestone(state.delivered)
+        else if (!soar && state.delivered % (if (state.delivered <= 200) 50 else if (state.delivered <= 1000) 100 else 250) == 0) events += Event.Milestone(state.delivered)
         // Deux aeroports et un avion d'un coup, puis un aeroport et son avion a chaque palier, de plus en plus loin. Aucun autre moyen d'en gagner.
-        if (state.game == Game.RAIL && state.delivered >= state.nextPlane && wings) {
+        if (soar) {
             if (state.airports == 0) state.airports = 2 else if (state.airports < AIRPORTS) state.airports++
             if (state.planes < PLANES) state.planes++
             state.nextPlane = state.delivered + flightGap(state.airports)

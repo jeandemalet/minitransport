@@ -253,6 +253,16 @@ open class CoreTest {
         println("OUVRAGES $works entiers, $refused autoroutes refusees, $nights soirs sans pont"); assertTrue(works > 2 && refused > 5 && nights > 2)
     }
 
+    /** Sortie fermee : rien ne s'entasse pour surgir a la reouverture. Coupe ou silencieux, le son se repose. */
+    @Test fun soundRests() { val y = Synth(); val b = FloatArray(960); fun loud(n: Int): Float { var p = 0f; repeat(n) { y.render(b); p = max(p, b.maxOf { abs(it) }) }; return p }
+        y.live = false; repeat(50) { y.play(Timbre.CORDE, 60f, .2f) }; assertEquals(0f, loud(20), 0f)
+        y.live = true; y.play(Timbre.CORDE, 45f, .2f); assertTrue(!y.idle && loud(20) > .01f)
+        // Une corde s'eteint d'elle-meme : pas de marche au moment ou elle se retire.
+        val z = Synth(); z.play(Timbre.CORDE, 45f, .2f); var last = 0f; var jump = 0f; repeat(260) { k -> z.render(b); for (i in 0 until 480) { if (k > 200) jump = max(jump, abs(b[2 * i] - last)); last = b[2 * i] } }; assertTrue("saut $jump", jump < .004f)
+        loud(1200); assertTrue(y.idle); y.volume = 0f; y.play(Timbre.CORDE, 60f, .2f); loud(20); assertTrue(y.idle); y.hush(); y.volume = .8f; loud(1200); assertTrue(y.idle) }
+    /** Une note de menu tombe toujours dans la gamme du moment, et bouge a peine. */
+    @Test fun menusInTune() { for (c in CITIES) { val y = Synth(); val m = Conductor(y); m.tune(c.id); repeat(400) { m.tick(.5f, 3, true); for (n in 50..76) { val g = m.near(n); assertTrue("${c.id} $n", g != null && abs(g - n) <= 2) } } } }
+
     /** Un batiment dont personne n'a encore la couleur ne demande rien, et la partie s'enregistre ; la premiere maison le reveille. */
     @Test fun lonelyShopWaits() { val s = Sim("paris", 3, road = true); while (s.state.shops.isEmpty()) s.step(dt); s.state.nextHouse = 1e9f
         s.state.houses.clear(); s.state.cars.clear(); val b = s.state.shops[0]; b.pins = 0; b.next = 0f; repeat(3000) { s.step(dt) }

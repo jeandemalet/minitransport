@@ -155,7 +155,8 @@ class MainActivity : ComponentActivity() {
         game.onSkip = { if (panel == Panel.ENDING) show(Panel.OVER) }
         game.onPhase = {
             when (it) {
-                Phase.CHOICE -> show(Panel.GIFT)
+                // Une etoile gagnee a la derniere seconde a droit a sa fete : le soir attend.
+                Phase.CHOICE -> if (game.feast > 0f && panel == Panel.NONE) game.postDelayed({ if (panel == Panel.NONE && game.sim?.state?.phase == Phase.CHOICE) show(Panel.GIFT) }, (game.feast * 1000).toLong()) else show(Panel.GIFT)
                 Phase.OVER -> { game.sim!!.sign(); store.record(game.sim!!.state); store.keep(game.sim!!.state); store.save(game.sim!!.state)
                     // La camera s'arrete d'abord sur la station qui a deborde.
                     show(Panel.ENDING)
@@ -227,7 +228,8 @@ class MainActivity : ComponentActivity() {
     private var thermal: android.os.PowerManager.OnThermalStatusChangedListener? = null
 
     private fun lit(on: Boolean) = if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    private fun show(p: Panel) {
+    private fun show(to: Panel) {
+        val p = if (to == Panel.NONE && panel != Panel.GIFT && game.sim?.state?.phase == Phase.CHOICE) Panel.GIFT else to
         if (p == Panel.SETTINGS) back = panel
         // Le soir s'ouvre sur une animation : la partie s'ecrit alors a cote du fil de l'image.
         if (panel == Panel.NONE && p == Panel.GIFT) game.played?.state?.let { store.jot(it); store.record(it) } else if (panel == Panel.NONE && p == Panel.PAUSE) game.played?.state?.takeIf { it.phase != Phase.OVER }?.let { store.jot(it); store.record(it) }
@@ -352,7 +354,7 @@ class MainActivity : ComponentActivity() {
         val spot = here.current
         Box(Modifier.size(size).onGloballyPositioned { c -> if (port && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[spot.first to s] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }
             .graphicsLayer { scaleX = k; scaleY = k }.clip(CircleShape).background(ring ?: fill).padding(if (ring != null) size * .085f else 0.dp).clip(CircleShape).background(fill)
-            .clickable(touch, null) { synth.play(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = if (on == null) Role.Button else Role.Switch; if (on != null) toggleableState = ToggleableState(on) }, Alignment.Center) { Icon(s, size * .46f, tint) }
+            .clickable(touch, null) { if (note > 0) game.conductor.menu(Timbre.CORDE, note.toFloat(), .2f); go(); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = name; role = if (on == null) Role.Button else Role.Switch; if (on != null) toggleableState = ToggleableState(on) }, Alignment.Center) { Icon(s, size * .46f, tint) }
     }
 
     /** Arret qui remplace une partie : le premier toucher previent, un anneau se vide, le second confirme. */
@@ -427,7 +429,7 @@ class MainActivity : ComponentActivity() {
         glide = { k -> scope.launch { pager.animateScrollToPage(k) } }
         // Quatre etages : rails, routes, port, reseaux. On glisse vers le haut ou le bas pour en changer.
         val mode = remember { Animatable(store.game.ordinal.toFloat()) }
-        fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) synth.play(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
+        fun go(k: Int) { val g = Game.entries[k.coerceIn(0, Game.entries.lastIndex)]; if (g != store.game) game.conductor.menu(Timbre.CORDE, 57f + 5 * g.ordinal, .16f); store.game = g; scope.launch { mode.animateTo(g.ordinal.toFloat(), spring(.85f, 170f)) } }
         // Celle qu'on regarde d'abord, seule ; puis les voisines, a cote, au-dessus et au-dessous.
         LaunchedEffect(Unit) { snapshotFlow { pager.targetPage to kotlin.math.round(mode.targetValue).toInt().coerceIn(0, Game.entries.lastIndex) }.collectLatest { (i, k) ->
             town(Game.entries[k], i, draw).join(); landed = true
@@ -547,12 +549,12 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.heightIn(min = 32.dp).then(if (top && open) Modifier.clip(CircleShape).clickable { store.top(game, c.id, hard)?.let { poster(it, Panel.HOME) } }.semantics { contentDescription = "Revoir la meilleure partie" } else Modifier), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 if (!open) { Icon(Sign.LOCK, 22.dp, Ink); Text("$lack", fontSize = 22.sp, fontFamily = Heavy) }
                 else { Medals(stars(game, c.id, best), 24.dp); if (best > 0) Text("$best", Modifier.padding(start = 5.dp), fontSize = 22.sp, fontFamily = Heavy); if (top) Icon(Sign.POSTER, 24.dp, Ink)
-                    if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); synth.play(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
+                    if (expert) Box(Modifier.padding(start = 2.dp).size(46.dp, 32.dp).clip(CircleShape).background(if (hard) EMBER else Ink.copy(alpha = .1f)).clickable { hard = !hard; store.hard(game, c.id, hard); this@MainActivity.game.conductor.menu(Timbre.CORDE, if (hard) 50f else 62f, .2f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) }.semantics { contentDescription = if (hard) "Mode expert, actif" else "Mode expert"; role = Role.Switch }, Alignment.Center) { Icon(Sign.FLAME, 22.dp, if (hard) hue(2) else Ink) }
                     // Ce que cette ville a de particulier.
                     own(game, c.id)?.let { (s, n) -> Icon(s, 24.dp, Ink.copy(alpha = .55f), Modifier.semantics { contentDescription = n }) }
                     // Son exploit : l'insigne, dore une fois gagne. Le toucher dit ce qu'il demande.
                     if (store.dared(game, c.id)) { val won = store.badge(game, c.id); val f = Feat.of(game, c.id)
-                        Badge(f, 30.dp, if (won) hue(2) else Ink.copy(alpha = .13f), if (won) Dark else Ink, Modifier.clip(CircleShape).clickable { told = !told; synth.play(Timbre.CORDE, if (told) 64f else 60f, .16f) }.semantics { contentDescription = "Exploit : ${f.title}" + if (won) ", accompli" else "" }) } }
+                        Badge(f, 30.dp, if (won) hue(2) else Ink.copy(alpha = .13f), if (won) Dark else Ink, Modifier.clip(CircleShape).clickable { told = !told; this@MainActivity.game.conductor.menu(Timbre.CORDE, if (told) 64f else 60f, .16f) }.semantics { contentDescription = "Exploit : ${f.title}" + if (won) ", accompli" else "" }) } }
             }
         }
         val plain = if (night) Paper else Cream
@@ -667,7 +669,7 @@ class MainActivity : ComponentActivity() {
                                 p = awaitPointerEvent().changes.first()
                                 if (!p.pressed) break
                             }
-                            synth.play(Timbre.CORDE, 62f, .2f)
+                            game.conductor.menu(Timbre.CORDE, 62f, .2f)
                         }
                     }) { for (i in 0 until 10) { val x = size.width * (i + .5f) / 10; val h = size.height * (.22f + .05f * i) / 2 * 1.5f; drawLine(Cream.copy(alpha = if (volume * 10 > i + .01f) 1f else .3f), Offset(x, size.height / 2 - h), Offset(x, size.height / 2 + h), 8.dp.toPx(), StrokeCap.Round) } }
                 }
@@ -678,7 +680,7 @@ class MainActivity : ComponentActivity() {
                 else { Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { buzz() }; Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { pen() } }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { Onoff(Sign.EYE, "Teintes contrastées", apart, 71) { store.apart = !apart; paint(!apart); apart = !apart }; Text("Teintes contrastées", fontSize = 19.sp, color = Cream) }
                 // La derniere ville jouee, derriere les icones du telephone.
-                @Composable fun paper() { Stop(Sign.WALL, "Fond d'écran", dot, bg, Cream, Cream, 72) { if (!Wall.offer(this@MainActivity)) synth.play(Timbre.BOIS, 50f, .3f) }; Text("Fond d'écran", fontSize = 19.sp, color = Cream, maxLines = 1) }
+                @Composable fun paper() { Stop(Sign.WALL, "Fond d'écran", dot, bg, Cream, Cream, 72) { if (!Wall.offer(this@MainActivity)) game.conductor.menu(Timbre.BOIS, 50f, .3f) }; Text("Fond d'écran", fontSize = 19.sp, color = Cream, maxLines = 1) }
                 if (!wide) Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { paper() }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                     UpdateButton(true, dot)
@@ -698,7 +700,7 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(Unit) { onDispose { if (peek) peek(false) } }
         val wide = LocalConfiguration.current.run { screenWidthDp * 1.25f >= screenHeightDp }
         Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 20.dp else 52.dp, end = 24.dp).size(56.dp).clip(CircleShape).background(Cream).semantics { contentDescription = "Voir la ville"; role = Role.Button; onClick { peek(!peek); true } }.pointerInput(Unit) {
-            this.detectTapGestures(onPress = { haptic.play(android.view.HapticFeedbackConstants.CONFIRM); synth.play(Timbre.CORDE, 60f, .16f); peek(true); val me = ++glance; val t = System.nanoTime(); tryAwaitRelease(); if (System.nanoTime() - t < 400_000_000L) kotlinx.coroutines.delay(1500); if (me == glance && panel == Panel.GIFT) peek(false) }) }, Alignment.Center) { Icon(Sign.EYE, 30.dp, field(4)) }
+            this.detectTapGestures(onPress = { haptic.play(android.view.HapticFeedbackConstants.CONFIRM); game.conductor.menu(Timbre.CORDE, 60f, .16f); peek(true); val me = ++glance; val t = System.nanoTime(); tryAwaitRelease(); if (System.nanoTime() - t < 400_000_000L) kotlinx.coroutines.delay(1500); if (me == glance && panel == Panel.GIFT) peek(false) }) }, Alignment.Center) { Icon(Sign.EYE, 30.dp, field(4)) }
     }
     @Composable private fun Evening() {
         val s = game.sim ?: return
@@ -739,14 +741,14 @@ class MainActivity : ComponentActivity() {
             Rail(Cream, Dark, big + 4.dp) {
                 s.state.gifts.forEachIndexed { i, g ->
                     // La ligne qui descend vers la partie part de celle des cadeaux, a leur hauteur exacte.
-                    Box(Modifier.onGloballyPositioned { c -> if (i == 0 && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[Panel.GIFT to Sign.PLAY] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }.enter(entrance(Conductor.GRID * (3 + 2 * i) + synth.latency), .3f)) {
+                    Box(Modifier.onGloballyPositioned { c -> if (i == 0 && spot != null) spot.second()?.takeIf { it.isAttached }?.let { ports[Panel.GIFT to Sign.PLAY] = it.localPositionOf(c, Offset(c.size.width / 2f, c.size.height / 2f)) } }.enter(entrance(Conductor.GRID * (4 + 2 * i) + synth.latency), .3f)) {
                         Stop(sign(g), g.title, big, tint = when (g) {
                             Gift.LIGNE -> hue(s.state.lines.coerceAtMost(TRAMS - 1))
                             Gift.METRO -> hue(TRAMS + s.state.metros.coerceIn(0, METROS - 1))
                             Gift.CABLE -> hue(BULLET + 1 + s.state.cables.coerceIn(0, CABLES - 1))
                             Gift.SHINKANSEN -> hue(BULLET); Gift.TAXI -> hue(TAXI); Gift.MONORAIL -> hue(MONO); Gift.DIRIGEABLE -> hue(BLIMP); Gift.MONTGOLFIERE -> hue(BALLOON); Gift.CERFVOLANT -> hue(KITE); Gift.TUKTUK -> hue(TUK)
                             else -> Dark
-                        }, note = 65 + 4 * i) { if (!peek) { s.choose(g); show(Panel.NONE) } }
+                        }, note = 0) { if (!peek) { s.choose(g); show(Panel.NONE) } }
                     }
                 }
             }
@@ -823,7 +825,7 @@ class MainActivity : ComponentActivity() {
                 if (at >= 0) { val o = Offset(px(at), py(at)); drawCircle(Cream, 13 * u, o); drawCircle(hue(0), 9.5f * u, o) }
             }
             Column { all.forEachIndexed { i, c ->
-                Row(Modifier.fillMaxWidth().height(step).clickable { synth.play(Timbre.CORDE, 52f + i, .18f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM); store.game = g; aim = i; show(Panel.HOME) }.semantics { contentDescription = c.name + if (open[i]) "" else ", fermée"; role = Role.Button }.padding(start = (56 + 22 * lane(i)).dp, end = 18.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(step).clickable { game.conductor.menu(Timbre.CORDE, 52f + i, .18f); haptic.play(android.view.HapticFeedbackConstants.CONFIRM); store.game = g; aim = i; show(Panel.HOME) }.semantics { contentDescription = c.name + if (open[i]) "" else ", fermée"; role = Role.Button }.padding(start = (56 + 22 * lane(i)).dp, end = 18.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                     // Telephone couche, trois lignes de front : les etoiles passent sous le nom.
                     val n = stars(g, c.id, store.best(c.id, g))
                     Column(Modifier.weight(1f)) { val big = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f).let { minOf(it, 1.12f) / it }; Text(c.name, fontSize = ((if (wide) 16 else 17) * big).sp, lineHeight = (19 * big).sp, fontFamily = Heavy, color = Cream.copy(alpha = if (open[i]) 1f else .72f), maxLines = 1, softWrap = false)
@@ -856,7 +858,7 @@ class MainActivity : ComponentActivity() {
         val won = remember { days.map { x -> val q = Daily(x); store.best(q).let { if (it < 0) -1 else q.stars(it) } } }
         val beat by if (still) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "")
         val at by androidx.compose.animation.core.animateOffsetAsState(days.indexOf(day).let { Offset(it % 7f, (it / 7).toFloat()) }, spring(.7f, 500f), label = "")
-        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { synth.play(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
+        Box { Canvas(Modifier.size(cell * 7, cell * 5).pointerInput(Unit) { this.detectTapGestures { p -> val i = (p.y / size.height * 5).toInt().coerceIn(0, 4) * 7 + (p.x / size.width * 7).toInt().coerceIn(0, 6); if (days[i] <= today) { game.conductor.menu(Timbre.CORDE, 60f + 2 * (i % 7), .16f); pick(days[i]) } } }) {
             val u = cell.toPx(); fun spot(i: Int) = Offset((i % 7 + .5f) * u, (i / 7 + .5f) * u)
             // Chaque semaine est une ligne ; seule la partie deja passee est tracee.
             for (r in 0..4) { val n = (0..6).count { days[r * 7 + it] <= today }; if (n > 1) drawLine(Dark, spot(r * 7), spot(r * 7 + n - 1), u * .11f); if (n < 7) drawLine(Dark.copy(alpha = .18f), spot(r * 7 + maxOf(0, n - 1)), spot(r * 7 + 6), u * .11f) }
@@ -899,7 +901,7 @@ class MainActivity : ComponentActivity() {
                     Box(contentAlignment = Alignment.Center) {
                         Stop(Sign.FILM, "Partager le film", b, hue(0), Cream, Ink, 64) { if (!busy) { busy = true; part = .001f; scope.launch {
                             val f = Poster.room(this@MainActivity, end, "mp4"); val ok = runCatching { Reel(this@MainActivity, store, end, night).shoot(f) { part = it } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "film", it) }.isSuccess
-                            if (ok) startActivity(Poster.share(this@MainActivity, f, "video/mp4")) else synth.play(Timbre.BOIS, 57f, .16f)
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "video/mp4")) else game.conductor.menu(Timbre.BOIS, 57f, .16f)
                             part = 0f; busy = false } } }
                         if (part > 0f) Canvas(Modifier.size(b)) { val w = b.toPx() * .085f; drawArc(hue(2), -90f, 360f * part, false, Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w)) }
                     }
@@ -907,7 +909,7 @@ class MainActivity : ComponentActivity() {
                         val pic = Poster.image(this@MainActivity, store, synth, end, night)
                         scope.launch {
                             val f = Poster.room(this@MainActivity, end, "png"); val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.outputStream().use { check(pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.e("Mini", "affiche", it) }.isSuccess
-                            if (ok) startActivity(Poster.share(this@MainActivity, f, "image/png")) else synth.play(Timbre.BOIS, 57f, .16f)
+                            if (ok) startActivity(Poster.share(this@MainActivity, f, "image/png")) else game.conductor.menu(Timbre.BOIS, 57f, .16f)
                             busy = false } } }
                     Stop(Sign.AGAIN, "Revoir", a, if (night) Paper else Cream, Ink, Ink, 62) { view.poster?.again() }
                 }
@@ -923,12 +925,14 @@ class MainActivity : ComponentActivity() {
         Stage(Alignment.End) {
             // Le compte defile jusqu'au total.
             val n = remember { Animatable(0f) }
+            // Chaque etoile gagnee sonne en se posant ; la derniere pose l'accord.
+            if (!s.state.free) LaunchedEffect(Unit) { val won = s.aims.count { s.state.delivered >= it }; for (i in 0 until won) { kotlinx.coroutines.delay((2 * Conductor.GRID * 1000).toLong()); game.conductor.star(i, i == won - 1); haptic.play(android.view.HapticFeedbackConstants.CONFIRM) } }
             LaunchedEffect(Unit) { n.animateTo(s.state.delivered.toFloat(), tween(1300, easing = FastOutSlowInEasing)) }
             @Composable fun count() = Text("${n.value.toInt()}", Modifier.semantics { contentDescription = "${s.state.delivered} voyageurs" }.padding(horizontal = 24.dp), maxLines = 1, softWrap = false, fontSize = (if (wide) 76 else 112).sp, lineHeight = (if (wide) 78 else 116).sp, fontFamily = Heavy, color = Cream)
             // Les etoiles gagnees tombent une a une pendant que le compte monte.
             @Composable fun medals() { if (!s.state.free) Row(Modifier.padding(horizontal = if (wide) 4.dp else 22.dp).padding(bottom = if (wide) 2.dp else 10.dp)) { s.aims.forEachIndexed { i, g ->
                 val won = s.state.delivered >= g
-                Column(Modifier.enter(entrance(.35f + .3f * i), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
+                Column(Modifier.enter(entrance(Conductor.GRID * (2 + 2 * i) + synth.latency), if (won) 2.4f else .8f), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Sign.STAR, if (wide) 44.dp else 62.dp, if (won) hue(2) else Dark.copy(alpha = .28f)); Text("$g", fontSize = 15.sp, color = Cream.copy(alpha = if (won) 1f else .6f)) } }
                 if (s.state.hard) Box(Modifier.enter(entrance(1.25f), 2.4f).padding(start = 8.dp)) { Icon(Sign.FLAME, if (wide) 44.dp else 62.dp, Dark) }
                 // L'insigne gagne pendant cette partie.
                 if (s.state.feat) s.feat?.let { f -> Box(Modifier.enter(entrance(1.4f), 2.4f).padding(start = 10.dp, top = 3.dp)) { Badge(f, if (wide) 40.dp else 56.dp, hue(2), Dark) } } } }
