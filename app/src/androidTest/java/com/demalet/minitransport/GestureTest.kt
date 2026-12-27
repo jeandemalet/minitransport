@@ -507,9 +507,12 @@ class GestureTest {
             assertEquals("maisons reliees", 3, s.state.houses.count { s.door(it.cell) != null }); assertTrue("la rue continue", s.net.length(s.state.houses[0].cell, Cell.of(o + V2(320f, 0f))) < 1e8f)
             val had = s.state.roads.toSet(); val z = P(1, TOOL_TYPE_FINGER, 0f, 0f)
             fun pinch(from: V2, to: V2, what: String) { val (x0, y0) = at(from); val (x1, y1) = at(to); val f = P(0, TOOL_TYPE_FINGER, x0, y0); send(v, ACTION_DOWN, listOf(f)); f.x = x1; f.y = y1; send(v, ACTION_MOVE, listOf(f))
-                assertTrue("$what : le premier doigt agit", s.state.roads.toSet() != had); z.x = x1 + 90 * dp; z.y = y1
+                assertTrue("$what : le premier doigt agit, outil ${v.tool}, geste ${GameView::class.java.getDeclaredField("drag").apply { isAccessible = true }.get(v)}, echelle ${v.cam.scale}, rues ${s.state.roads.map { Cell.ends(it).let { (a, b) -> Cell.pos(a) - o to Cell.pos(b) - o } }}, refus ${s.events.filterIsInstance<Event.Refused>()}", s.state.roads.toSet() != had); z.x = x1 + 90 * dp; z.y = y1
                 send(v, ACTION_POINTER_DOWN or (1 shl ACTION_POINTER_INDEX_SHIFT), listOf(f, z)); send(v, ACTION_POINTER_UP or (1 shl ACTION_POINTER_INDEX_SHIFT), listOf(f, z)); send(v, ACTION_UP, listOf(f)); assertEquals(what, had, s.state.roads.toSet()) }
-            pinch(o + V2(120f, -20f), o + V2(120f, -42f), "rue"); v.tool = 2; pinch(o + V2(180f, 0f), o + V2(182f, 0f), "gomme"); v.tool = 1
+            pinch(o + V2(120f, -16f), o + V2(120f, -42f), "rue"); 
+            // Revenir sur ses pas detache aussi la maison reliee en passant.
+            s.state.houses += House(520, 0, Cell.of(o + V2(120f, -80f)), 0f); stroke(v, TOOL_TYPE_FINGER, listOf(at(o + V2(0f, -120f)), at(o + V2(120f, -104f)), at(o + V2(200f, -120f)), at(o + V2(0f, -120f)))); assertEquals("tout defait", had, s.state.roads.toSet()); s.state.houses.removeAll { it.id == 520 }
+            v.tool = 2; pinch(o + V2(180f, 0f), o + V2(182f, 0f), "gomme"); v.tool = 1
         }
     }
 
@@ -631,9 +634,10 @@ class GestureTest {
                 assertTrue("la route part de la maison", s.net.length(h, b) < 1e8f)
                 // Une branche dans le vide fait un carrefour.
                 val mid = Cell.pos(Cell.of(home + V2(80f, 0f)))
+                val before = s.state.roads.size
                 stroke(v, TOOL_TYPE_STYLUS, listOf(at(mid), at(mid + V2(0f, 80f))))
                 val laid = s.state.roads.size
-                assertTrue("carrefour", s.net.crossing(Cell.of(mid)))
+                assertTrue("carrefour : $before puis $laid rues, outil ${v.tool}, clock ${v.clock}, refus ${s.events.filterIsInstance<Event.Refused>()}, maisons ${s.state.houses.map { it.pos }}, mid $mid, rues ${s.state.roads.map { Cell.ends(it).let { (a, b) -> Cell.pos(a) to Cell.pos(b) } }}, betes ${s.manners?.javaClass?.simpleName}, pose ${v.cam.scale} ${v.cam.tilt} ${v.depth}", s.net.crossing(Cell.of(mid)))
                 fun knot() = at(mid).let { it.first to it.second + 30 * dp }
                 stroke(v, TOOL_TYPE_FINGER, listOf(chip(v, Gift.FEU), knot()))
                 assertEquals("feu pose", 0, s.lightsFree())

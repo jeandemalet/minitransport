@@ -187,7 +187,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         clock += dt; frame = dt
         val s = sim ?: return
         settleStars(s)
-        if (drag != null || gesture != null || homing) stirred = clock
+        if (drag != null || gesture != null || homing || finder.k > 0f || ride.live) stirred = clock
         val led = s.ahead
         if (!covered && speed > 0) {
             // En rapide, le temps reprend son pas normal tant qu'on trace ou qu'on tient une piece.
@@ -1841,7 +1841,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal fun backSpot() = if (back < 0 || clock - backAt > 5f || sim !== backOf || sim?.line(back) != null) null else items.firstOrNull { it.kind == null && it.line == back }?.let { it.x to it.y - 47 * dp }
     /** Coup de gomme : la ville d'avant, reprise pendant cinq secondes au-dessus du bouton des rues. */
     private var wiped: Sim.Wipe? = null; private var wipedAt = -9f; private var swipe: Sim.Wipe? = null
-    private fun wipe(s: Sim) { swipe = if (s.state.hard) null else wiped?.takeIf { clock - wipedAt < 5f && s.lacks(it) } ?: s.mapped(); wiped = null }
+    /** La ville au debut de ce coup de gomme-ci, sans remonter aux precedents. */
+    private var intact: Sim.Wipe? = null
+    private fun wipe(s: Sim) { intact = if (s.state.hard) null else s.mapped(); swipe = if (s.state.hard) null else wiped?.takeIf { clock - wipedAt < 5f && s.lacks(it) } ?: s.mapped(); wiped = null }
     internal fun wipeSpot() = if (wiped == null || clock - wipedAt > 5f) null else items.firstOrNull { it.kind == Gift.ROUTE }?.let { it.x to it.y - 47 * dp }
     private fun drawAxe(c: Canvas) {
         wipeSpot()?.let { (px, py) -> val a = clock - wipedAt; val r = 18 * dp * spring(a / .3f) * (1f - ease(4.8f, 5f, a))
@@ -2396,7 +2398,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         /** Autoroute tendue depuis ce carreau. */
         class Way(val from: Int, /** Autoroute reprise par un bout, sinon -1. */ val old: Int = -1) : Drag
         /** Route en cours : carreaux deja parcourus par ce trait. */
-        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false }
+        class Road(val way: MutableList<Int>, var p: V2) : Drag { /** Troncons poses par ce trait, et non deja la. */ val own = ArrayList<Boolean>(); /** Maison reliee en passant : le trait repart d'a cote si le doigt continue. */ var home = -1; var rest = false; /** Longueur du trait, maison, carreau d'a cote. */ val stubs = ArrayList<Triple<Int, Int, Int>>() }
         data object Dig : Drag
         data object Tool : Drag
         /** Toucher simple : aucune ligne libre a tracer. */
@@ -2451,25 +2453,31 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Station frolee par la ligne en main, et depuis quand. */
     private var brush = -1
     private var brushAt = 0f
+    private var brushP = V2(0f, 0f)
+    /** Dernier instant ou la station tenue n'avait rien a detacher. */
+    private var bareAt = 0f
     private var landing = false
     /** Dernier point du geste : la station a portee est bien celle qu'on vise. */
     private fun land(s: Sim, px: Float, py: Float) { landing = true; move(s, px, py); landing = false; brush = -1 }
     /** Pour tracer comme pour detacher, on part de la station : l'anneau previent avant de changer de geste. */
     private fun held(s: Sim, g: Drag.New): Float { val x = s.station(g.from)
-        return if (moved || s.gear(x) == null && s.state.fleet.none { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }) 0f else ((clock - pressAt - .35f) / .55f).coerceIn(0f, 1f) }
+        if (moved || s.gear(x) == null && s.state.fleet.none { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }) { bareAt = clock; return 0f }
+        return ((clock - max(pressAt, bareAt) - .35f) / .55f).coerceIn(0f, 1f) }
     internal fun drawHold(c: Canvas, s: Sim) { val g = drag as? Drag.New ?: return; val k = held(s, g); if (k <= 0f) return
         val at = s.station(g.from).pos; val r = 38 * dp; val px = x(at); val py = y(at); stroke.strokeWidth = 5 * dp; stroke.color = alpha(ink, .2f); c.drawCircle(px, py, r, stroke)
         stroke.color = ink; c.drawArc(px - r, py - r, px + r, py + r, -90f, 360f * k, false, stroke) }
     /** Deux doigts poses presque ensemble : le premier voulait zoomer, ni tracer ni gommer. */
     private fun unpinch(s: Sim) {
-        swipe?.let { s.repave(it) }; swipe = null
-        (drag as? Drag.Road)?.let { g -> while (g.way.size > 1) { val a = g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) s.undoRoad(a, g.way.last()) } }
+        if (swipe != null) intact?.let { s.repave(it) }
+        (drag as? Drag.Road)?.let { g -> while (g.way.size > 1) { val a = g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) s.undoRoad(a, g.way.last()) }; unstub(s, g, 1) }
     }
+    /** Le trait recule : les maisons reliees plus loin en passant se detachent. */
+    private fun unstub(s: Sim, g: Drag.Road, n: Int) { g.stubs.removeAll { (at, home, side) -> (at > n || n == 1).also { if (it) s.undoRoad(home, side) } } }
     internal fun checkHold() {
         if (brush >= 0 && drag != null && clock - brushAt > .12f) sim?.let { move(it, touchX, touchY) }
         // Rester appuye sur une station equipee detache ce qu'elle porte.
         val g = drag
-        if ((g is Drag.New || g is Drag.Tap) && !moved && clock - pressAt > if (g is Drag.New) .9f else .5f) sim?.let { s ->
+        if ((g is Drag.New || g is Drag.Tap) && !moved && if (g is Drag.New) held(s = sim ?: return, g) >= 1f else clock - pressAt > .5f) sim?.let { s ->
             val x = s.station(if (g is Drag.New) g.from else (g as Drag.Tap).from)
             // Une rame a quai se prend de la meme facon.
             s.state.fleet.firstOrNull { it.stopped && it.from == x.id && it.line != SEA && !flies(it.line) && !soars(it.line) }?.let { over = -1; grab(s, it, x.pos); buzz(HapticFeedbackConstants.LONG_PRESS); return }
@@ -2540,7 +2548,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         return true
     }
 
-    internal fun cancel() { sim?.let(::release); swipe?.let { w -> if (sim?.lacks(w) == true) { wiped = w; wipedAt = clock }; swipe = null }; sim?.lifted(); drag = null; over = -1; hover = -1; if (lent) { lent = false; picked = -1 } }
+    internal fun cancel() { sim?.let(::release); swipe?.let { w -> if (sim?.lacks(w) == true) { wiped = w; wipedAt = clock }; swipe = null }; sim?.lifted(); drag = null; over = -1; brush = -1; hover = -1; if (lent) { lent = false; picked = -1 } }
     /** Le doigt passe vraiment sur la station, pas seulement a cote. */
     private fun core() = max(20f, reach() * .6f)
     /** Decroche un arret ; faux si un pont manque pour refermer la ligne. */
@@ -2715,7 +2723,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val st = near(s, p, reach())
         // Une ligne en main ne prend pas les stations qu'elle frole : il faut passer dessus, s'y arreter ou y lacher.
         val id = if (st == null) { brush = -1; -1 } else if (st.id == over || g !is Drag.New && g !is Drag.End && g !is Drag.Seg || landing || distToSegment(st.pos, was, p) < core() || brush == st.id && clock - brushAt > .12f) { brush = -1; st.id }
-            else { if (brush != st.id) { brush = st.id; brushAt = clock }; -1 }
+            else { if (brush != st.id || brushP.dist(p) * cam.scale > 5 * dp) { brush = st.id; brushAt = clock; brushP = p }; -1 }
         val entered = id != over && id >= 0
         when (g) {
             // Plus de ligne libre : tirer un terminus prolonge la ligne qui s'y arrete.
@@ -2878,12 +2886,12 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         fun tick() { s.events += Event.Tap(g.way.size % 7); buzz(HapticFeedbackConstants.CLOCK_TICK) }
         if (g.rest) { val d = Cell.pos(g.home).dist(p)
             if (d < 14f) { drag = Drag.Hud; return }; if (d < 30f) return
-            g.rest = false; g.way.removeAt(g.way.size - 1); g.own.removeAt(g.own.size - 1) }
+            g.rest = false; g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) g.stubs += Triple(g.way.size, g.home, g.way.last()) }
         // Revenir sur ses pas efface ce que ce trait vient de poser.
         val turn = (max(0, g.way.size - 4)..g.way.size - 2).firstOrNull { Cell.pos(g.way[it]).dist(p) < 17f }
         if (turn != null) {
             while (g.way.size - 1 > turn) { val a = g.way.removeAt(g.way.size - 1); if (g.own.removeAt(g.own.size - 1)) s.undoRoad(a, g.way.last()) }
-            tick(); return
+            unstub(s, g, g.way.size); tick(); return
         }
         // Une seule entree : vers une maison ou un batiment deja relie, on rejoint sa route.
         val snap = rootAt(s, p)?.takeIf { it != g.way.first() }?.let { s.door(it) ?: it }

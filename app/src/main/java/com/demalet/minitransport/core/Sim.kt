@@ -523,9 +523,9 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
 
     /** Entre deux points, une eau ou une colline que la reserve ne permet plus de passer. */
-    private fun barred(a: V2, b: V2) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> bridgesFree() <= 0 && land.water(q) || tunnelsFree() <= 0 && land.hill(q) } }
+    private fun barred(a: V2, b: V2, wet: Boolean, steep: Boolean) = (1..11).any { (a + (b - a) * (it / 12f)).let { q -> wet && land.water(q) || steep && land.hill(q) } }
     private fun buildShop(color: Int): Shop? {
-        val kin = state.houses.filter { it.color == color }
+        val kin = state.houses.filter { it.color == color }; val wet = bridgesFree() <= 0; val steep = tunnelsFree() <= 0
         val before = airy()
         val r = reveal()
         var best: Shop? = null; var top = -1e9f
@@ -538,7 +538,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
             // Loin des autres batiments, avec de la place devant l'entree.
             val gap = state.shops.minOfOrNull { it.body.dist(s.body) } ?: 400f
             // Aucune maison de sa couleur a portee sans un pont ou un tunnel qui manque : ailleurs de preference.
-            val far = kin.isNotEmpty() && (bridgesFree() <= 0 || tunnelsFree() <= 0) && kin.all { barred(it.pos, s.pos) }
+            val far = kin.isNotEmpty() && (wet || steep) && kin.all { barred(it.pos, s.pos, wet, steep) }
             val score = (if (far) -400f else 0f) + min(gap, 420f) + (if (vacant(Cell.of(s.pos - s.way * Cell.SIZE))) 200f else 0f) + rng.nextFloat() * 120f
             // Rien ne nait qui murerait un voisin, ni soi-meme.
             if (score > top && airy(more = s) > before) { top = score; best = s }
@@ -689,7 +689,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     /** Station a l'autre bout du telepherique : les deux partagent leur foule. */
     fun mate(s: Station): Station? = state.network.firstOrNull { hangs(it.id) && s.id in it.stops }?.let { l -> station(l.stops.first { it != s.id }) }
     /** Voyageurs qui tiennent a la station avant que son anneau se remplisse. */
-    fun ample(s: Station) = room(s) + spare(s)
+    fun ample(s: Station) = if (state.free) Int.MAX_VALUE else room(s) + spare(s)
     private fun spare(s: Station) = mate(s)?.let { max(0, room(it) - it.waiting.size) } ?: 0
 
     private fun endDay() {
