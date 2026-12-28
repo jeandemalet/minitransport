@@ -860,8 +860,10 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
 
     /** Un palier de voyageurs peut encore offrir un avion. */
     val wings get() = state.airports < AIRPORTS || state.planes < PLANES
+    /** Toute premiere partie : la premiere arrivee se fete. */
+    var maiden = false
     internal fun arrived() {
-        state.delivered++
+        state.delivered++; if (maiden && state.delivered == 1) events += Event.Milestone(1)
         val soar = state.game == Game.RAIL && state.delivered >= state.nextPlane && wings
         val star = if (state.free) -1 else aims.indexOf(state.delivered)
         if (star >= 0) events += Event.Medal(star + 1)
@@ -1513,6 +1515,12 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     }
     /** Une boucle se ferme : ses rames tournent moitie dans un sens, moitie dans l'autre. */
     private fun spread(l: Line) { val all = state.fleet.filter { it.line == l.id }; if (all.size > 1 && all.all { it.dir >= 0 == all[0].dir >= 0 }) all.forEachIndexed { i, t -> if (i % 2 == 1) t.dir = -t.dir } }
+    /** Une rame a quitte la boucle : si toutes les autres tournent du meme cote, ou presque, l'une d'elles repart dans l'autre sens. */
+    private fun even(id: Int) {
+        if (line(id)?.loop != true) return
+        val all = state.fleet.filter { it.line == id }; val go = all.filter { it.dir >= 0 }; val back = all.filter { it.dir < 0 }
+        if (abs(go.size - back.size) > 1) (if (go.size > back.size) go else back).minByOrNull { it.riders.size }?.let { it.dir = -it.dir }
+    }
     /** Sens d'une rame de plus : sur une boucle, celui qui en a le moins. */
     private fun side(id: Int): Int { val all = state.fleet.filter { it.line == id }; return if (line(id)?.loop == true) (if (all.count { it.dir >= 0 } * 2 <= all.size) 1 else -1) else if (all.size % 2 == 0) 1 else -1 }
     /** Un troncon defait oublie la forme qu'on lui avait donnee. */
@@ -1662,8 +1670,8 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
     fun shift(t: Tram, to: Int, p: V2): Boolean {
         val l = line(to) ?: return false
         if (t.line == to || t.line >= AIR || l.id >= AIR || l.tracks.isEmpty()) return false
-        t.dir = side(to)
-        t.line = to; place(t, p)
+        val old = t.line; t.dir = side(to)
+        t.line = to; place(t, p); even(old)
         return true
     }
     /** Range une rame : celle d'un metro retourne sur sa ligne, les autres en reserve. Vrai si elle est retournee sur sa ligne. */
@@ -1678,6 +1686,7 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         closest(t).let { s -> s.waiting += t.riders.filter { it != s.kind } }
         t.riders.clear()
         state.fleet -= t
+        even(t.line)
     }
 
     /** Station la plus proche d'une rame : la, ou l'un des deux bouts du troncon. */

@@ -2133,6 +2133,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     private val wides = HashMap<Int, Float>(); private var widesAt = 0f
     private fun wideOf(n: Int): Float { if (widesAt != text.textSize) { widesAt = text.textSize; wides.clear() }; return wides.getOrPut(n) { text.measureText(n.toString()) } }
     private fun left(s: Sim, k: Gift) = when (k) { Gift.TRAM -> s.tramsFree(); Gift.WAGON -> s.wagonsFree(); Gift.POLE -> s.hubsFree(); Gift.TERMINAL -> s.airFree(); Gift.AVION -> s.planesFree(); Gift.TUNNEL -> s.tunnelsFree(); Gift.FEU -> s.lightsFree(); Gift.ROUTE -> s.roadsFree(); Gift.FERRY -> s.portsFree(); Gift.AUTOROUTE -> s.highwaysFree(); Gift.ROND -> s.roundsFree(); else -> s.bridgesFree() }
+    /** En mode libre la reserve parait sans fin : son compte ne se montre qu'a l'approche du fond. */
+    private fun told(g: GameState, n: Int) = !g.free || n <= 5
     private fun drawLegend(c: Canvas, s: Sim) {
         val g = s.state
         // Legende : une rangee de pastilles, les lignes puis la reserve.
@@ -2146,7 +2148,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val n0 = rails.size
         // Chaque piece prend la place de son icone et de son nombre : jamais un compte sous l'icone d'a cote.
         text.typeface = heavy; text.textSize = 14 * dp
-        val room = FloatArray(list.size) { i -> val k = list[i].first; if (k == null) 42 * dp else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 57 else 47) * dp + if (g.free) 0f else wideOf(max(1, left(s, k))) }
+        val room = FloatArray(list.size) { i -> val k = list[i].first; if (k == null) 42 * dp else (if (k == Gift.ROUTE || k == Gift.AUTOROUTE) 57 else 47) * dp + if (!told(g, left(s, k))) 0f else wideOf(max(1, left(s, k))) }
         fun wide(a: Int, b: Int): Float { var w = 0f; for (i in a until b) w += room[i]; return w }
         val span = width - 2 * max(10 * dp, side - 8 * dp); val gear = n0 + rolling.size
         twoRows = upright && works.isNotEmpty() && wide(n0, list.size) > span
@@ -2205,7 +2207,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                 val on = it.kind == Gift.ROUTE && tool in 1..2 || it.kind == Gift.AUTOROUTE && tool == 3
                 if (on) { fill.color = if (tool != 2) LINE_COLORS[1] else ALERT; c.drawCircle(it.x - 5 * dp, it.y, 21 * dp * z, fill) }
                 Picto.draw(c, if (on && tool == 2) Sign.CLOSE else sign(it.kind), it.x - 5 * dp, it.y, (if (on) 26 else 30) * dp * z * slim, if (on) PAPER else if (n > 0) ink else if (n < 0) mix(ALERT, ground, .3f * conductor.beat()) else mix(ground, ink, .25f))
-                if (n > 0 && !g.free) {
+                if (n > 0 && told(g, n)) {
                     text.textAlign = Paint.Align.LEFT; text.textSize = 14 * dp * slim * (1f + .4f * bounce(clock - stockAt[b])); text.color = ink
                     c.drawText(n.toString(), it.x + (if (on) 20 else 13) * dp * slim, it.y + 5 * dp, text)
                 }
@@ -2939,7 +2941,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                     Gift.POLE, Gift.TERMINAL, Gift.FERRY -> s.refuse("Se pose sur une station", g.kind); Gift.AVION -> s.refuse("Un avion se pose sur un aéroport", g.kind); else -> Unit }
                 flies += Fly(g.kind, heldX, heldY, ink, clock); if (s.events.none { it is Event.Refused }) s.events += Event.Back } }
             // Un long trait de gomme dans le vide : on croyait sans doute tracer.
-            Drag.Dig -> if (tool == 2 && !rubbed && hypot(px - downX, py - downY) > 60 * dp) s.refuse("La gomme est prise : touche son icône pour tracer", Gift.ROUTE)
+            Drag.Dig -> if (tool == 2 && !rubbed && !moved) rub(s, p, true) else if (tool == 2 && !rubbed && hypot(px - downX, py - downY) > 60 * dp) s.refuse("La gomme est prise : touche son icône pour tracer", Gift.ROUTE)
             is Drag.Way -> wayEnd(s, cam.world(px, py))?.takeIf { moved && it != g.from }.let { to ->
                 // Reprise par un bout, l'ancienne n'est deja plus la : elle ne se replie pas.
                 if (to == null && moved && py < height - dock && wayEnd(s, cam.world(px, py)) == null) s.refuse("Autoroute : pas de place ici", Gift.AUTOROUTE)
@@ -2985,19 +2987,21 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     /** La gomme : un seul troncon a la fois, et jamais les rues que le geste ne fait que croiser. */
-    private fun rub(s: Sim, p: V2) {
+    private fun rub(s: Sim, p: V2, broad: Boolean = false) {
         val g = s.state; val was = g.roads.size + g.highways.size + g.rounds.size + g.lights.size
-        rubAt(s, p); if (g.roads.size + g.highways.size + g.rounds.size + g.lights.size != was) { rubbed = true; if (store.met and GUM == 0) store.met = store.met or GUM }
+        rubAt(s, p, broad); if (g.roads.size + g.highways.size + g.rounds.size + g.lights.size != was) { rubbed = true; if (store.met and GUM == 0) store.met = store.met or GUM }
     }
-    private fun rubAt(s: Sim, p: V2) {
-        val g = s.state
-        if (g.rounds.removeAll { Cell.pos(it).dist(p) < 16f } || g.lights.removeAll { Cell.pos(it).dist(p) < 16f }) { s.events += Event.Back; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
+    /** broad : simple toucher, ou le doigt vise moins juste qu'en glissant. */
+    private fun rubAt(s: Sim, p: V2, broad: Boolean = false) {
+        val g = s.state; val r = if (broad) 27f else 15f
+        val knot = (g.rounds + g.lights).minByOrNull { Cell.pos(it).dist(p) }?.takeIf { Cell.pos(it).dist(p) < if (broad) 24f else 16f }
+        if (knot != null && (g.rounds.remove(knot) or g.lights.remove(knot))) { s.events += Event.Back; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
         // Ce qui etait la au debut du geste compte encore : passe sur une rue effacee, le doigt ne prend pas sa voisine.
-        val near = ((intact?.roads ?: emptyList()) + g.roads).distinct().map { k -> val (a, b) = Cell.ends(k); k to distToSegment(p, Cell.pos(a), Cell.pos(b)) }.minByOrNull { it.second }?.takeIf { it.second < 15f }?.first
+        val near = ((intact?.roads ?: emptyList()) + g.roads).distinct().map { k -> val (a, b) = Cell.ends(k); k to distToSegment(p, Cell.pos(a), Cell.pos(b)) }.minByOrNull { it.second }?.takeIf { it.second < r }?.first
         if (near != null) { val (a, b) = Cell.ends(near)
             if (near !in g.roads || moved && min(Cell.pos(a).dist(p), Cell.pos(b).dist(p)) < 14f) return
             s.dropRoad(a, b); if (near !in g.roads) stockAt[Gift.ROUTE.ordinal] = clock; s.events += Event.Tap(0); buzz(HapticFeedbackConstants.CLOCK_TICK); return }
-        g.highways.firstOrNull { val (a, b) = Cell.ends(it); s.net.fly(a, b).dist(p) < 15f }?.let { s.dropHighway(it); s.events += Event.Unlinked; buzz(HapticFeedbackConstants.CONFIRM) }
+        g.highways.firstOrNull { val (a, b) = Cell.ends(it); s.net.fly(a, b).dist(p) < r }?.let { s.dropHighway(it); s.events += Event.Unlinked; buzz(HapticFeedbackConstants.CONFIRM) }
     }
     internal fun pave(s: Sim, g: Drag.Road, to: V2) {
         // Un geste rapide saute des carreaux : on suit le trait pas a pas.

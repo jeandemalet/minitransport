@@ -609,6 +609,10 @@ class GestureTest {
             assertEquals("la ruelle seule s'efface, l'avenue reste", avenue + drives, s.state.roads.toSet()); assertTrue(s.state.roads.none { it in lane })
             stroke(v, TOOL_TYPE_STYLUS, listOf(at(o + V2(0f, 4f)), at(o + V2(320f, 4f))), BUTTON_STYLUS_PRIMARY)
             assertEquals("l'avenue part, les allees restent", drives, s.state.roads.toSet())
+            // Un simple toucher a cote l'attrape ; le meme ecart en glissant, non.
+            assertTrue(s.addRoad(cell(0, -2), cell(1, -2)) && s.addRoad(cell(1, -2), cell(2, -2))); v.tool = 2; val two = s.state.roads.toSet()
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(o + V2(0f, -102f)), at(o + V2(80f, -102f)))); assertEquals("glisser a cote n'efface rien", two, s.state.roads.toSet()); v.tool = 2
+            stroke(v, TOOL_TYPE_FINGER, listOf(at(o + V2(20f, -102f)))); assertEquals("toucher a cote efface un troncon", two - key(0, -2, 1, -2), s.state.roads.toSet()); v.tool = 1
         }
     }
 

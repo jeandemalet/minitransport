@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
 
     private var rival by mutableStateOf<Rival?>(null)
     private fun play(state: GameState) {
-        val s = Sim(state); if (state.time == 0f && stars(state.game, state.city, store.best(state.city, state.game)) > 0) s.quicken(); game.start(s); deal = fresh(); rival = null; watched = -1
+        val s = Sim(state); if (state.time == 0f && stars(state.game, state.city, store.best(state.city, state.game)) > 0) s.quicken(); s.maiden = store.total() == 0; game.start(s); deal = fresh(); rival = null; watched = -1
         studio.launch { val r = store.rival(state); runOnUiThread { if (game.sim === s) { s.rival = r; rival = s.rival } } }
         show(if (state.phase == Phase.CHOICE) Panel.GIFT else Panel.NONE)
         // Une mise a jour s'installe et peut fermer le jeu : la partie s'ecrit tout de suite, puis souvent.

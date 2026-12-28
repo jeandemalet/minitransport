@@ -285,6 +285,12 @@ open class CoreTest {
     @Test fun dailyGoalsAgree() { val d0 = java.time.LocalDate.of(2026, 12, 1)
         for (i in 0L until 60L) { val d = Daily(d0.plusDays(i)); val s = d.start(); assertEquals("${d.id}", d.aims, s.aims); s.aims.forEachIndexed { k, g -> assertEquals(k + 1, d.stars(g)); assertEquals(k, d.stars(g - 1)) } } }
 
+    /** Toute premiere arrivee : fetee dans la premiere partie, et seulement la. Le rejeu d'un defi garde sa regle, donc sa vitesse. */
+    @Test fun firstArrival() {
+        for (first in listOf(true, false)) { val s = Sim("paris", 3L); s.maiden = first; s.arrived(); assertEquals(first, s.events.any { it is Event.Milestone }); s.events.clear(); s.arrived(); assertTrue(s.events.none { it is Event.Milestone }) }
+        val d = Daily(java.time.LocalDate.of(2026, 12, 28)); for (i in 0L until 12L) { val s = Daily(d.date.plusDays(i)).start(); assertEquals(s.state.twist, Replay(s.state).sim.state.twist) }
+    }
+
     /** Une boucle a une seule rame ne mene que dans son sens ; deux rames s'y partagent les deux ; une ligne ouverte en pause compte aussitot. */
     @Test fun loopsKeepTheirWay() {
         var n = 0
@@ -296,7 +302,10 @@ open class CoreTest {
             val t = s.state.fleet.single { it.line == l.id }; val way = if (t.dir >= 0) 1 else -1
             fun step(a: Int, b: Int) = Math.floorMod(l.stops.indexOf(b) - l.stops.indexOf(a), l.stops.size)
             for (a in l.stops) for (p in l.stops.map { s.station(it).kind }.distinct()) if (p != s.station(a).kind) for (e in s.trip(a, p)!!) if (e.line.id == l.id) assertEquals("$c $k", if (way > 0) 1 else l.stops.size - 1, step(e.a, e.b))
-            val o = s.addTram(l.id)!!; assertTrue("un dans chaque sens", o.dir * t.dir < 0); s.recall(t); val q = s.addTram(l.id)!!; assertTrue("$c $k encore", q.dir * o.dir < 0) }
+            val o = s.addTram(l.id)!!; assertTrue("un dans chaque sens", o.dir * t.dir < 0); s.recall(t); val q = s.addTram(l.id)!!; assertTrue("$c $k encore", q.dir * o.dir < 0)
+            // Deux dans un sens, une dans l'autre : celle-ci partie, le partage se refait seul.
+            s.addTram(l.id)!!; val all = s.state.fleet.filter { it.line == l.id }; val alone = all.first { x -> all.count { it.dir * x.dir > 0 } == 1 }; s.recall(alone)
+            assertEquals("$c $k partage refait", 0, s.state.fleet.filter { it.line == l.id }.sumOf { it.dir }) }
         println("BOUCLES $n"); assertTrue(n > 6)
     }
 

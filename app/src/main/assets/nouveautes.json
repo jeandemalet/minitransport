@@ -1,4 +1,11 @@
 [
+  {"version": "11.18.0", "date": "2026-12-28", "lignes": [
+    {"type": "ameliore", "force": 1, "sujet": "gomme", "texte": "La gomme attrape mieux une rue, un rond-point ou un feu d'un simple toucher."},
+    {"type": "ameliore", "force": 1, "texte": "Sur une boucle, les trains restants se partagent de nouveau les deux sens quand l'un d'eux s'en va."},
+    {"type": "ameliore", "force": 1, "texte": "En mode libre, le nombre de pièces s'affiche quand la réserve touche à sa fin."},
+    {"type": "nouveau", "force": 1, "sujet": "debut", "texte": "Le tout premier voyageur arrivé se fête."},
+    {"type": "corrige", "force": 1, "texte": "Le film d'un défi montre les véhicules à leur vraie vitesse."}
+  ]},
   {"version": "11.17.0", "date": "2026-12-28", "lignes": [
     {"type": "nouveau", "force": 3, "texte": "Après une mise à jour, le jeu résume ce qui a changé. Tout reste à relire dans les réglages."}
   ]},
