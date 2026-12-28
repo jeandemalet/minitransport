@@ -252,6 +252,9 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
             val t = now * .09f; val c = mid + V2(cos(t) * 760f, sin(t * 1.3f) * 430f); val v = V2(-sin(t) * 760f, 1.3f * cos(t * 1.3f) * 430f).unit(); val row = (i + 1) / 2; val q = c - v * (row * 17f) + v.perp() * (row * 14f * if (i % 2 == 0) 1 else -1)
             stage.put("bird", q.x, q.y, 95f + 4f * sin(now + i), v.yaw(), 1.1f * (1f - n), 0xFF4A4C55.toInt(), rough = .9f, ky = .15f + 1.1f * abs(sin(now * 5f + i * .7f)), cast = false, make = Kit.bird)
         }
+        // Nuit du Nouvel An : les salves montent derriere la ville.
+        if (g.gala && n > .4f) g.salvo { u, v, col, age -> val f = 1f - age / 1.8f; val o = mid - b * (180f + 420f * v) + V2(cos(a), sin(a)) * ((u - .5f) * 1100f); val w = 1f - exp(-age * 3f)
+            for (j in 0 until 40) { val y = 1f - 2f * (j + .5f) / 40; val r = sqrt(1 - y * y); val h = j * 2.4f; val q = 125f * w; stage.put("spark", o.x + cos(h) * r * q, o.y + sin(h) * r * q, 235f + y * q - 30f * age * age, 0f, 1.7f * f, col, 5f, cast = false, make = Kit.spark) } }
         // Feu d'artifice a chaque etoile.
         for (i in 0..2) if (now - risen[i] < 4.2f) for (w in 0..4) {
             val age = now - risen[i] - w * .55f; if (age < 0f || age > 1.7f) continue

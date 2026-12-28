@@ -210,7 +210,7 @@ class Stage(context: Context) : SurfaceView(context) {
     fun shown(name: String) = fixed[name]?.second ?: blank[name]
     fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
-    private var fence: Fence? = null; private var sent = 0L
+    private var fence: Fence? = null
     private var warm = false
     /** L'image a blanc est partie : rien d'autre a envoyer tant qu'elle n'est pas sortie. */
     val warming get() = fence != null
@@ -219,8 +219,8 @@ class Stage(context: Context) : SurfaceView(context) {
     fun cool() { warm = false; fence?.let(engine::destroyFence); fence = null }
     fun warm(): Boolean {
         val f = fence ?: return warm
-        // Un pilote qui ne repond jamais ne retient pas la maquette pour toujours.
-        if (f.wait(Fence.Mode.FLUSH, 0) == Fence.FenceStatus.CONDITION_SATISFIED || System.nanoTime() - sent > 8_000_000_000L) { engine.destroyFence(f); fence = null; warm = true }
+        // Jamais de limite d'attente : montree avant d'etre prete, la maquette serait un ecran noir. Le plan reste jouable.
+        if (f.wait(Fence.Mode.FLUSH, 0) == Fence.FenceStatus.CONDITION_SATISFIED) { engine.destroyFence(f); fence = null; warm = true }
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
@@ -338,7 +338,7 @@ class Stage(context: Context) : SurfaceView(context) {
             grabs.firstOrNull()?.takeIf { it.apart }?.let { grabs.removeFirst(); print(it) }
             renderer.render(view)
             grabs.firstOrNull()?.takeIf { !it.apart }?.let { q -> grabs.removeFirst(); renderer.readPixels(0, 0, q.w, q.h, tray(q) {}) }
-            renderer.endFrame(); painted++; if (!warm && fence == null) { fence = engine.createFence(); sent = System.nanoTime() } }
+            renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
     }
     private var gone = false
     fun close() {

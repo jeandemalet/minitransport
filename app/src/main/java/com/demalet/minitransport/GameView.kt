@@ -149,7 +149,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     /** Combien de temps il reste : moins longtemps sur une partie reprise. */
     private var stay = 2.7f
     fun start(s: Sim) {
-        sim = s; conductor.tune(s.state.city)
+        sim = s; feast(); conductor.tune(s.state.city)
         zoom = 1f; panX = 0f; panY = 0f; yaw = 0f; pitch = Camera.TILT; homing = false; ride.drop(); speed = 1; acc = 0f; drag = null
         picked = -1
         fields.clear(); hits.clear(); rings.clear(); walks.clear(); slides.clear(); ghosts.clear(); skins.clear(); laid.clear(); scraps.clear(); streets.reset(); lost.clear(); wayAt.clear(); sweeps.clear(); asphaltKey = -1L; roundAt.clear(); pinAt.clear(); pinSeen.clear(); pinFlies.clear(); wayAt.clear(); couple = -1; hops.clear(); bits.clear(); tool = rest(s); grove = emptyList(); groveKey = -1; airAt.clear()
@@ -355,6 +355,19 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     internal val finder = Finder(this)
     /** Mois du calendrier : la partie s'ouvre a sa saison. Fixe pour les essais. */
     internal var month = java.time.LocalDate.now().monthValue
+    /** Nuit du 31 decembre et du 1er janvier : feux d'artifice, chaque soir de la partie. */
+    internal var gala = false
+    private fun feast() { val d = java.time.LocalDate.now(); gala = d.monthValue == 12 && d.dayOfMonth == 31 || d.dayOfMonth == 1 && d.monthValue == 1 }
+    /** Une salve : ou elle eclate (de 0 a 1), sa couleur, son age. Quatre se relaient. */
+    internal inline fun salvo(each: (Float, Float, Int, Float) -> Unit) { for (i in 0..3) { val t = clock / 2.8f + i * .27f; val n = floor(t).toInt(); val age = (t - n) * 2.8f; if (age > 1.8f) continue
+        val r = kotlin.random.Random(n * 31 + i); each(r.nextFloat(), r.nextFloat(), LINE_COLORS[r.nextInt(5)], age) } }
+    /** Sur le plan : des bouquets de points, sous les lignes et les rues, le soir. */
+    private fun bouquets(c: Canvas, s: Sim) {
+        val k = if (demo) 1f else nightAt(s.dayPart); if (k < .05f) return
+        salvo { u, v, col, age -> val f = 1f - age / 1.8f; val px = width * (.08f + .84f * u); val py = height * (.12f + .6f * v); val w = 1f - exp(-age * 3f)
+            fill.color = alpha(mix(col, ground, .25f), k * min(1f, 2f * f))
+            for (ring in 0..1) { val m = if (ring == 0) 14 else 7; for (j in 0 until m) { val a = 6.2832f * j / m + ring * .3f; val d = (if (ring == 0) 52f else 27f) * dp * w; c.drawCircle(px + cos(a) * d, py + sin(a) * d + 9f * dp * age * age, (if (ring == 0) 3.4f else 2.6f) * dp * f, fill) } } }
+    }
     /** Part d'annee d'une ville, et sa saison selon son pays. La ou la neige bloque les rues, l'hiver ne finit pas. */
     internal fun phase(s: Sim) = if (s.state.road && TRAITS[s.state.city] == Trait.NEIGE) .5f else Year.phase(if (s.state.city in AUSTRAL) month + 6 else month, if (demo) 0f else s.state.time)
     private var seasonNow = Season.NONE; private var seasonKey = ""; private var seasonAt = -1f
@@ -736,6 +749,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         
         for (l in s.land.open) { fill.color = water; area(c, l, fill) }
         for (r in s.land.rivers) { stroke.color = water; keep(r.open); band(c, r.open, r.width) }
+        if (gala && !mute) bouquets(c, s)
         if (s.state.road) { drawTown(c, s); return }
         // Ponts : l'eau s'ecarte de part et d'autre de la voie.
         stroke.strokeCap = Paint.Cap.BUTT

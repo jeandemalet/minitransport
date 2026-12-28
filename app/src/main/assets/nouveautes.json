@@ -1,11 +1,15 @@
 [
+  {"version": "11.22.0", "date": "2026-12-28", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "La 3D n'affiche plus d'écran noir quand elle met du temps à se préparer : le plan reste jouable en attendant."},
+    {"type": "nouveau", "force": 1, "sujet": "nouvelan", "texte": "Le 31 décembre et le 1er janvier, des feux d'artifice éclatent chaque soir au-dessus de la ville."}
+  ]},
   {"version": "11.21.0", "date": "2026-12-28", "lignes": [
     {"type": "nouveau", "force": 2, "sujet": "detour", "texte": "La main montre comment tirer une ligne jusqu'à une station oubliée, tant que tu ne l'as pas fait."}
   ]},
   {"version": "11.20.0", "date": "2026-12-28", "lignes": [
     {"type": "ameliore", "force": 2, "sujet": "chats", "texte": "À Rome et à Istanbul, les chats viennent à plusieurs, mais leur sieste est courte."},
     {"type": "ameliore", "force": 1, "sujet": "finesse", "texte": "La 3D s'allège d'elle-même quand le téléphone peine, et chauffe moins sur un écran très dense."},
-    {"type": "corrige", "force": 1, "texte": "Une 3D lente à se préparer ne reste plus bloquée sur son chargement."}
+    {"type": "corrige", "force": 1, "fin": "11.22.0", "texte": "Une 3D lente à se préparer ne reste plus bloquée sur son chargement."}
   ]},
   {"version": "11.19.0", "date": "2026-12-28", "lignes": [
     {"type": "corrige", "force": 2, "texte": "En 3D, téléphone debout, les stations triangles pointent vers le haut, comme sur le plan."},
