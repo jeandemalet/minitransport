@@ -1,4 +1,9 @@
 [
+  {"version": "11.19.0", "date": "2026-12-28", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "En 3D, téléphone debout, les stations triangles pointent vers le haut, comme sur le plan."},
+    {"type": "ameliore", "force": 1, "sujet": "reprise", "texte": "Un arrêt retiré au stylet se reprend pendant cinq secondes."},
+    {"type": "ameliore", "force": 1, "texte": "En 3D aussi, une lueur parcourt la voie que tu viens de poser."}
+  ]},
   {"version": "11.18.0", "date": "2026-12-28", "lignes": [
     {"type": "ameliore", "force": 1, "sujet": "gomme", "texte": "La gomme attrape mieux une rue, un rond-point ou un feu d'un simple toucher."},
     {"type": "ameliore", "force": 1, "texte": "Sur une boucle, les trains restants se partagent de nouveau les deux sens quand l'un d'eux s'en va."},

@@ -1914,8 +1914,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
     /** Ligne qu'on vient de supprimer : cinq secondes pour la reprendre, au meme endroit que la croix. */
     private var back = -1; private var backAt = -9f; private var backOf: Sim? = null
-    private fun drop(s: Sim, l: Line, short: Boolean = false) = s.close(l, true).also { if (it) { back = if (short || l.stops.size > 2) l.id else -1; backAt = clock; backOf = s } }
-    internal fun backSpot() = if (back < 0 || clock - backAt > 5f || sim !== backOf || sim?.line(back) != null) null else items.firstOrNull { it.kind == null && it.line == back }?.let { it.x to it.y - 47 * dp }
+    private fun drop(s: Sim, l: Line, short: Boolean = false) = s.close(l, true).also { if (it) { back = if (short || l.stops.size > 2) l.id else -1; pared = null; backAt = clock; backOf = s } }
+    /** Arrets retires d'un coup de stylet : la ligne d'avant, et ce qu'il en reste. pare : geste en cours ; pared : a reprendre. */
+    private class Pared(val id: Int, val stops: List<Int>, val loop: Boolean, val bends: Map<Int, Int>) { var rest = stops }
+    private var pare: Pared? = null; private var pared: Pared? = null
+    private fun mend(s: Sim) { val q = pare ?: return; pare = null; val l = s.line(q.id) ?: return
+        if (l.stops != q.stops) { q.rest = l.stops; pared = q; back = q.id; backAt = clock; backOf = s } }
+    internal fun backSpot() = if (back < 0 || clock - backAt > 5f || sim !== backOf || sim?.line(back)?.let { l -> pared?.takeIf { it.id == back && it.rest == l.stops } == null } == true) null else items.firstOrNull { it.kind == null && it.line == back }?.let { it.x to it.y - 47 * dp }
     /** Coup de gomme : la ville d'avant, reprise pendant cinq secondes au-dessus du bouton des rues. */
     private var wiped: Sim.Wipe? = null; private var wipedAt = -9f; private var swipe: Sim.Wipe? = null
     /** La ville au debut de ce coup de gomme-ci, sans remonter aux precedents. */
@@ -2659,7 +2664,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         return true
     }
 
-    internal fun cancel() { sim?.let(::release); swipe?.let { w -> if (sim?.lacks(w) == true) { wiped = w; wipedAt = clock }; swipe = null }; sim?.lifted(); drag = null; over = -1; brush = -1; hover = -1; if (lent) { lent = false; picked = -1 } }
+    internal fun cancel() { sim?.let(::release); sim?.let(::mend); swipe?.let { w -> if (sim?.lacks(w) == true) { wiped = w; wipedAt = clock }; swipe = null }; sim?.lifted(); drag = null; over = -1; brush = -1; hover = -1; if (lent) { lent = false; picked = -1 } }
     /** Le doigt passe vraiment sur la station, pas seulement a cote. */
     private fun core() = max(20f, reach() * .6f)
     /** Decroche un arret ; faux si un pont manque pour refermer la ligne. */
@@ -2709,7 +2714,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val cut = axeSpot(); val had = axe; axe = -1
         if (cut != null && hypot(px - cut.first, py - cut.second) < 24 * dp) { s.line(had)?.let { l -> drop(s, l) }; buzz(HapticFeedbackConstants.CONFIRM); drag = Drag.Hud; return }
         wipeSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = wiped?.let(s::repave) == true; wiped = null; stockAt[Gift.ROUTE.ordinal] = clock; if (ok) { s.events += Event.Linked(0, 2); buzz(HapticFeedbackConstants.CONFIRM) } else { touchX = px; touchY = py; s.refuse("Tout ne peut pas revenir ici", Gift.ROUTE) }; drag = Drag.Hud; return } }
-        backSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = s.revive(back); if (ok) lineTap[back] = clock; back = -1; buzz(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT); drag = Drag.Hud; return } }
+        backSpot()?.let { (qx, qy) -> if (hypot(px - qx, py - qy) < 24 * dp) { val ok = pared?.takeIf { it.id == back }?.let { s.regrow(it.id, it.stops, it.loop, it.bends) } ?: s.revive(back); pared = null; if (ok) lineTap[back] = clock; back = -1; buzz(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT); drag = Drag.Hud; return } }
         items.firstOrNull { px > it.x - it.left && px <= it.x + it.right && abs(py - it.y) < 26 * dp }?.let {
             if (cut != null && it.kind == null && it.line == had) { lineTap[had] = clock; s.events += Event.Tap(had); drag = Drag.Hud; return }
             drag = when {
@@ -2890,7 +2895,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             }
             Drag.Erase -> {
                 val l = if (entered) s.state.network.filter { id in it.stops && laid(it.id) }.let { on -> on.firstOrNull { it.id == picked } ?: on.minByOrNull { l -> l.tracks.minOf { it.dist(p) } } } else null
-                if (l != null) { hit(id, clock, -.2f); if (l.stops.size <= 2) drop(s, l, true) else s.remove(l, id) }
+                if (l != null) { hit(id, clock, -.2f); if (l.stops.size <= 2) drop(s, l, true) else { if (pare?.id != l.id) pare = Pared(l.id, l.stops, l.loop, s.state.bends.toMap()); s.remove(l, id) } }
                 else (gearAt(s, p) ?: st?.takeIf { entered }?.let { x -> s.gear(x)?.let { x to it } })?.let { (x, k) -> if (s.strip(x, k)) { undress(x); flies += Fly(k, px, py, ink, clock); buzz(HapticFeedbackConstants.CONFIRM) } }
             }
             is Drag.Item -> hover = if (g.kind == Gift.POLE || g.kind == Gift.TERMINAL || g.kind == Gift.AVION || g.kind == Gift.FERRY) near(s, cam.world(px, py - lift()), reach() * 1.4f)?.id ?: id else -1

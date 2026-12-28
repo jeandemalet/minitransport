@@ -368,6 +368,10 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
                 // Sans tram, la voie est eteinte.
                 fix("line${l.id}.$i", key, if (held) g.mix(g.tint(l.id), g.ground, .72f) else if (s.bare(l)) g.mix(g.tint(l.id), g.ground, .62f) else g.tint(l.id), .5f, make = way(l, l.tracks.getOrNull(i), pts, LINE * (if (held) .5f else 1f + .55f * swell), 2.6f + (l.id % 7) * .09f))
             }
+            // Une onde parcourt le troncon neuf, comme sur le plan.
+            val x = (g.clock - k.t0 - .08f) / .42f
+            if (x in 0f..1f) for (i in k.keys.indices) if (k.fresh[i]) { val t = k.src[i]; val v = if (lofty(l.id)) sky(l, t) else span(t); val w = 46f * sin(PI.toFloat() * x); val c = g.mix(com.demalet.minitransport.core.LINE_COLORS[l.id], Kit.PAPER, .45f)
+                for (j in 0..18) { val at = (t.length * x + w * (j / 9f - 1f)).coerceIn(0f, t.length); val p = t.at(at); stage.put("spark", p.x, p.y, v.y(at) + 6f, 0f, LINE * .11f, c, .5f, make = Kit.spark) } }
         }
         // Trajets des avions et des bateaux : un pointille discret, au sol ou sur l'eau.
         for (l in s.state.network) if (flies(l.id) || l.id == SEA || drifts(l.id)) for ((i, t) in l.tracks.withIndex()) {
@@ -432,15 +436,16 @@ internal class Diorama(private val g: GameView, val stage: Stage) {
 
     private fun station(s: Sim, x: Station, n: Float) {
         val k = g.size(x); if (k <= 0f) return
+        // La forme reste droite pour l'oeil, comme sur le plan et comme ses voyageurs.
         // Memes elans qu'en plan : le socle jaillit, la station visee gonfle.
-        val h = if (g.hover == x.id) max(g.crowned(x), g.glow[x.id] ?: 0f) else g.crowned(x); val w = (1f + .16f * h) * (1f + .16f * (g.glow[x.id] ?: 0f)); val i = x.kind.ordinal; val y = 0f
-        if (h > .02f) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, 0f, k * w * (.86f + .28f * h), g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
-        stage.put(Kit.plinthKey[i], x.x, x.y, y, 0f, k * w, g.mix(0xFFFAF6EC.toInt(), g.ground, n), make = Kit.plinth(x.kind))
+        val h = if (g.hover == x.id) max(g.crowned(x), g.glow[x.id] ?: 0f) else g.crowned(x); val w = (1f + .16f * h) * (1f + .16f * (g.glow[x.id] ?: 0f)); val i = x.kind.ordinal; val y = 0f; val turn = g.cam.angle
+        if (h > .02f) stage.put(Kit.plinthKey[i], x.x, x.y, 0f, turn, k * w * (.86f + .28f * h), g.ink, ky = k * .7f, make = Kit.plinth(x.kind))
+        stage.put(Kit.plinthKey[i], x.x, x.y, y, turn, k * w, g.mix(0xFFFAF6EC.toInt(), g.ground, n), make = Kit.plinth(x.kind))
         // Trop de monde : la piece vire au rouge et bat.
         val over = x.overload.coerceIn(0f, 1f)
         val hue = g.mix(g.lantern, 0xFFD23A28.toInt(), if (over > 0f) .3f + .7f * over else 0f)
-        if (n > .5f) stage.put(Kit.lanternKey[i], x.x, x.y, y, 0f, k * w, hue, glow = 1.5f * smooth((n - .5f) * 2f) * (.94f + .06f * sin(g.clock * 1.3f + x.id * 1.9f)), rough = .34f, ky = k, make = Kit.lantern(x.kind))
-        else stage.put(Kit.stationKey[i], x.x, x.y, y, 0f, k * w, hue, rough = .34f, ky = k, make = Kit.station(x.kind))
+        if (n > .5f) stage.put(Kit.lanternKey[i], x.x, x.y, y, turn, k * w, hue, glow = 1.5f * smooth((n - .5f) * 2f) * (.94f + .06f * sin(g.clock * 1.3f + x.id * 1.9f)), rough = .34f, ky = k, make = Kit.lantern(x.kind))
+        else stage.put(Kit.stationKey[i], x.x, x.y, y, turn, k * w, hue, rough = .34f, ky = k, make = Kit.station(x.kind))
         if (x.air) {
             // La piste se deroule, et glisse a sa nouvelle place avec son aerogare.
             val f = g.field(s, x); val at = f.hall; val k = g.landed(x).coerceIn(.04f, 1f)

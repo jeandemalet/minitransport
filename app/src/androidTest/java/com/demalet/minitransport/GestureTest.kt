@@ -399,6 +399,19 @@ class GestureTest {
     }
 
     /** Un coup de gomme se reprend : la ville revient telle qu'elle etait, sans que la vue bouge. */
+    /** Un arret retire au stylet se reprend : la ligne retrouve sa place et sa forme. */
+    @Test fun pared() = scene { act ->
+        ui(act) { a -> a.game.start(Sim.of(Game.RAIL, "paris", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.lines = 3
+            val c = land.center; state.stations.clear(); state.network.clear(); state.fleet.clear()
+            listOf(-200f to 0f, 0f to 90f, 200f to 0f).forEachIndexed { i, (x, y) -> state.stations += Station(700 + i, Place.entries[i], c.x + x, c.y + y, 0f) }; open(700, 701); extend(line(0)!!, true, 702) }) }
+        rest(2500)
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val l = s.state.network.single(); assertEquals(3, l.stops.size)
+            fun at(i: Int) = s.station(i).pos.let { v.cam.sx(it) to v.cam.sy(it) }
+            stroke(v, TOOL_TYPE_STYLUS, listOf(at(701)), BUTTON_STYLUS_PRIMARY); assertEquals(listOf(700, 702), l.stops) }
+        rest(700)
+        ui(act) { a -> val v = a.game; val s = v.sim!!; val o = v.backSpot(); assertNotNull("fleche de reprise", o)
+            stroke(v, TOOL_TYPE_FINGER, listOf(o!!)); assertEquals(listOf(700, 701, 702), s.state.network.single().stops); assertNull("une seule fois", v.backSpot()) }
+    }
     @Test fun undone() = scene { act ->
         ui(act) { a -> a.game.start(Sim.of(Game.RAIL, "paris", 5, free = true).apply { state.nextStation = 1e9f }) }
         rest(4000)

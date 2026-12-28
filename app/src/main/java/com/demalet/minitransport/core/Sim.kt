@@ -1639,6 +1639,15 @@ class Sim(val state: GameState, /** Terrain deja calcule pour la meme ville. */ 
         if (edit(l, l.stops - s, l.loop)) events += Event.Unlinked
     }
 
+    /** Rend a une ligne les arrets qu'un geste vient de lui retirer, avec la forme de ses troncons. */
+    fun regrow(id: Int, stops: List<Int>, loop: Boolean, bends: Map<Int, Int>): Boolean {
+        val l = line(id) ?: return false
+        if (stops.any { s -> state.stations.none { it.id == s } }) return false
+        val was = state.bends.toMap(); state.bends.putAll(bends)
+        if (!edit(l, stops, loop)) { state.bends.clear(); state.bends.putAll(was); rebuild(); return false }
+        events += Event.Linked(l.id, l.stops.size, l.loop); return true
+    }
+
     /** Rouvre une boucle, sans rien retirer. */
     fun loosen(l: Line) { if (l.loop && !(tied[l.id]?.second == true && stuck()) && edit(l, l.stops, false)) events += Event.Unlinked }
 
