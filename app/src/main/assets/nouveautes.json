@@ -1,4 +1,7 @@
 [
+  {"version": "11.23.0", "date": "2026-12-28", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "mainrue", "texte": "La main qui montre comment tracer une rue suit son vrai trajet et contourne les bâtiments."}
+  ]},
   {"version": "11.22.0", "date": "2026-12-28", "lignes": [
     {"type": "corrige", "force": 2, "texte": "La 3D n'affiche plus d'écran noir quand elle met du temps à se préparer : le plan reste jouable en attendant."},
     {"type": "nouveau", "force": 1, "sujet": "nouvelan", "texte": "Le 31 décembre et le 1er janvier, des feux d'artifice éclatent chaque soir au-dessus de la ville."}

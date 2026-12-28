@@ -2288,7 +2288,17 @@ class GameView(context: Context, internal val store: Store, private val synth: S
     }
 
     /** Geste montre par une main fantome : d'un point a un autre, ou sur place (to nul) pour un toucher. */
-    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false, /** Lecon retenue une fois montree. */ val bit: Int = 0, /** Station ou maison visee : la main repart aussitot quand elle change. */ val key: Int = -1)
+    internal class Hint(val from: V2, val to: V2?, val kind: Gift? = null, val pair: Boolean = false, /** Lecon retenue une fois montree. */ val bit: Int = 0, /** Station ou maison visee : la main repart aussitot quand elle change. */ val key: Int = -1,
+        /** Carreaux d'une rue a tirer : la main suit son vrai trajet, autour des batiments. */ val street: Pair<Int, Int>? = null)
+    /** Trajet de la rue que ce geste poserait, coins adoucis. Vide : tout droit. */
+    internal fun stroll(s: Sim, a: Int, goal: Int): List<V2> {
+        val w = mutableListOf(a)
+        while (w.last() != goal) { val b = Cell.toward(w.last(), goal); if (w.size > 60) return emptyList()
+            if (b != goal && s.shut(b)) { w += detour(s, w.last(), goal) ?: return emptyList(); break }; w += b }
+        val p = w.map(Cell::pos); if (p.size < 3) return emptyList()
+        return listOf(p.first()) + (1 until p.size - 1).flatMap { i -> listOf(p[i] + (p[i - 1] - p[i]) * .3f, p[i] + (p[i + 1] - p[i]) * .3f) } + p.last()
+    }
+    private var strolled = emptyList<V2>()
     private var askAt = -1f
     internal fun drawHint(c: Canvas, s: Sim) {
         // La maquette a sa propre lecon : deux doigts cote a cote qui montent, et la camera se couche.
@@ -2306,7 +2316,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val pass = x.toInt()
         if (h.bit == 0 && !h.pair && (if (if (s.state.road) store.tips and HOMES == 0 else store.lessons < 4) pass % 5 > 2 else pass % 10 > 1)) return
         // Un passage garde son but jusqu'au bout, meme si une autre station devient la plus chargee.
-        if (pass != hintOf || held?.kind != h.kind) { hintOf = pass; held = h }
+        if (pass != hintOf || held?.kind != h.kind) { hintOf = pass; held = h; strolled = h.street?.let { stroll(s, it.first, it.second) } ?: emptyList() }
         drawHand(c, s, held!!, x)
     }
     private var hintOf = -1; private var held: Hint? = null; private var keyed = -1
@@ -2317,6 +2327,13 @@ class GameView(context: Context, internal val store: Store, private val synth: S
             for (d in floatArrayOf(0f, .18f)) { val q = ((f - .2f - d) / .5f).coerceIn(0f, 1f); if (q > 0f) { stroke.color = alpha(ink, .5f * (1f - q)); stroke.strokeWidth = 2.5f * dp; c.drawCircle(h.from.x, h.from.y, (14 + 26 * q) * dp, stroke) } }
             fill.color = alpha(ink, .45f * a); c.drawCircle(h.from.x, h.from.y, dp * (17f - 5f * ease(.1f, .22f, f) + 5f * ease(.3f, .42f, f)), fill)
             return
+        }
+        if (strolled.isNotEmpty() && h.street != null) {
+            var left = ease(.16f, .72f, f) * (1 until strolled.size).sumOf { strolled[it].dist(strolled[it - 1]).toDouble() }.toFloat(); var q = strolled[0]
+            path.rewind(); path.moveTo(x(q), y(q))
+            for (i in 1 until strolled.size) { val b = strolled[i]; val d = q.dist(b); val t = if (d < .01f) 1f else min(1f, left / d); q = q + (b - q) * t; path.lineTo(x(q), y(q)); left -= d; if (left <= 0f) break }
+            stroke.color = alpha(ink, .22f * a); stroke.strokeWidth = LINE_W * cam.scale; c.drawPath(path, stroke)
+            fill.color = alpha(ink, .4f * a); c.drawCircle(x(q), y(q), dp * (19f - 6f * ease(.04f, .16f, f)), fill); return
         }
         val p = h.from + (h.to - h.from) * ease(.16f, .72f, f)
         if (h.bit != 0 && x > 3f) store.tips = store.tips or h.bit
@@ -2508,9 +2525,9 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         habits.hint(s)?.let { return it }
         return when {
             // Une maison sans route : la tirer jusqu'au batiment de sa couleur.
-            s.roadsFree() > 3 && g.houses.isNotEmpty() && g.houses.none { s.net.touches(it.cell) } -> g.houses[0].let { h -> g.shops.firstOrNull { it.color == h.color }?.let { Hint(eye(h.pos), eye(it.pos)) } }
+            s.roadsFree() > 3 && g.houses.isNotEmpty() && g.houses.none { s.net.touches(it.cell) } -> g.houses[0].let { h -> g.shops.firstOrNull { it.color == h.color }?.let { Hint(eye(h.pos), eye(it.pos), street = h.cell to it.cell) } }
             // Puis chaque maison qui attend encore sa route, jusqu'a la rue la plus proche qui mene chez elle.
-            !done(HOMES) && s.roadsFree() > 2 && lonely(s) != null -> lonely(s)!!.let { (h, to) -> Hint(eye(h.pos), eye(to), key = h.id) }
+            !done(HOMES) && s.roadsFree() > 2 && lonely(s) != null -> lonely(s)!!.let { (h, to) -> Hint(eye(h.pos), eye(to), key = h.id, street = h.cell to Cell.of(to)) }
             !done(way) && s.highwaysFree() > 0 && far(s) != null -> if (tool != 3) chip(Gift.AUTOROUTE)?.let { Hint(it.eye(), null) }
                 else far(s)!!.let { (h, b) -> Hint(eye(h.pos), eye(b.pos)) }
             !done(ring) && s.roundsFree() > 0 && knot != null -> chip(Gift.ROND)?.let { Hint(it.eye(), eye(Cell.pos(knot)), Gift.ROND) }

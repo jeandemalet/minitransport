@@ -749,6 +749,9 @@ class GestureTest {
                 val s = v.sim!!; val dp = v.resources.displayMetrics.density
                 fun at(p: V2) = v.cam.sx(p) to v.cam.sy(p)
                 val home = Cell.pos(h); val shop = Cell.pos(b)
+                // La main qui montre la rue contourne le batiment, comme le fera la rue.
+                val back = s.state.shops[0].let { Cell.of(it.body + (it.body - it.pos).unit() * 80f) }; val shown = v.stroll(s, back, b)
+                assertTrue("la main contourne", shown.size > 3 && shown.none { s.shut(Cell.of(it)) } && shown.last().dist(shop) < 1f)
                 stroke(v, TOOL_TYPE_FINGER, listOf(at(home), at(home + V2(120f, 0f)), at(home)))
                 assertEquals("aller-retour : rien", 0, s.state.roads.size)
                 stroke(v, TOOL_TYPE_FINGER, listOf(at(home), at(shop)))
