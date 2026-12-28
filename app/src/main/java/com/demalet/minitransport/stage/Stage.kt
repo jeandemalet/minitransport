@@ -58,11 +58,17 @@ class Stage(context: Context) : SurfaceView(context) {
     private val base = 1.0f
     private val looks = HashMap<Look, ColorGrading>()
 
+    // Avant l'init, qui regle deja la finesse : declares plus bas, ils seraient remis a zero apres elle.
+    /** Part de la definition de l'ecran. Pleine d'ordinaire ; un cran plus bas seulement si le telephone ne suit plus. */
+    private var grain = 0f
+    /** Un ecran tres dense ne coute pas plus cher qu'un autre : au-dela, l'oeil ne voit plus rien et le telephone chauffe. */
+    private var top = 1f
+
     init {
         helper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(s: Surface) { chain?.let { engine.destroySwapChain(it) }; chain = engine.createSwapChain(s, helper.swapChainFlags or SwapChainFlags.CONFIG_READABLE); ready = true }
             override fun onDetachedFromSurface() { ready = false; chain?.let { engine.destroySwapChain(it); engine.flushAndWait(); chain = null } }
-            override fun onResized(w: Int, h: Int) { view.viewport = Viewport(0, 0, w, h) }
+            override fun onResized(w: Int, h: Int) { view.viewport = Viewport(0, 0, w, h); val t = min(1f, WIDE / min(w, h).coerceAtLeast(1)); if (t != top) { top = t; val k = grain; grain = 0f; fine(k) } }
         }
         helper.attachTo(this)
         view.scene = scene; view.camera = lens
@@ -106,15 +112,13 @@ class Stage(context: Context) : SurfaceView(context) {
     private fun print(q: Grab) {
         val t = Texture.Builder().width(q.w).height(q.h).levels(1).sampler(Texture.Sampler.SAMPLER_2D).format(Texture.InternalFormat.RGBA8).usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC).build(engine)
         val r = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, t).build(engine); val was = view.viewport; val k = grain
-        fine(1f); view.renderTarget = r; view.viewport = Viewport(0, 0, q.w, q.h); renderer.render(view)
+        val wide = top; top = 1f; grain = 0f; fine(1f); top = wide; grain = 0f; view.renderTarget = r; view.viewport = Viewport(0, 0, q.w, q.h); renderer.render(view)
         renderer.readPixels(r, 0, 0, q.w, q.h, tray(q) { engine.destroyRenderTarget(r); engine.destroyTexture(t) })
         view.renderTarget = null; view.viewport = was; fine(k)
     }
 
     // ================================================================ finesse
-    /** Part de la definition de l'ecran. Pleine d'ordinaire ; un cran plus bas seulement si le telephone ne suit plus. */
-    private var grain = 0f
-    private fun fine(k: Float) { if (k == grain) return; grain = k
+    private fun fine(q: Float) { if (q == grain) return; grain = q; val k = q * top
         view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = k < 1f; homogeneousScaling = true; minScale = k; maxScale = k; sharpness = .6f; quality = View.QualityLevel.HIGH } }
     private var seen = 0L; private var slow = 0f; private var count = 0
     /** Essais : definition fixe, meme sur une machine lente. */
@@ -206,7 +210,7 @@ class Stage(context: Context) : SurfaceView(context) {
     fun shown(name: String) = fixed[name]?.second ?: blank[name]
     fun has(name: String, key: Any) = (fixed[name]?.second ?: blank[name]) == key
     fun has(name: String, test: (Any) -> Boolean) = (fixed[name]?.second ?: blank[name])?.let(test) == true
-    private var fence: Fence? = null
+    private var fence: Fence? = null; private var sent = 0L
     private var warm = false
     /** L'image a blanc est partie : rien d'autre a envoyer tant qu'elle n'est pas sortie. */
     val warming get() = fence != null
@@ -215,7 +219,8 @@ class Stage(context: Context) : SurfaceView(context) {
     fun cool() { warm = false; fence?.let(engine::destroyFence); fence = null }
     fun warm(): Boolean {
         val f = fence ?: return warm
-        if (f.wait(Fence.Mode.FLUSH, 0) == Fence.FenceStatus.CONDITION_SATISFIED) { engine.destroyFence(f); fence = null; warm = true }
+        // Un pilote qui ne repond jamais ne retient pas la maquette pour toujours.
+        if (f.wait(Fence.Mode.FLUSH, 0) == Fence.FenceStatus.CONDITION_SATISFIED || System.nanoTime() - sent > 8_000_000_000L) { engine.destroyFence(f); fence = null; warm = true }
         return warm
     }
     /** Pose un exemplaire de modele. h : hauteur, a : cap en radians, k : echelle, ky : echelle en hauteur. */
@@ -333,7 +338,7 @@ class Stage(context: Context) : SurfaceView(context) {
             grabs.firstOrNull()?.takeIf { it.apart }?.let { grabs.removeFirst(); print(it) }
             renderer.render(view)
             grabs.firstOrNull()?.takeIf { !it.apart }?.let { q -> grabs.removeFirst(); renderer.readPixels(0, 0, q.w, q.h, tray(q) {}) }
-            renderer.endFrame(); painted++; if (!warm && fence == null) fence = engine.createFence() }
+            renderer.endFrame(); painted++; if (!warm && fence == null) { fence = engine.createFence(); sent = System.nanoTime() } }
     }
     private var gone = false
     fun close() {
@@ -345,6 +350,7 @@ class Stage(context: Context) : SurfaceView(context) {
     }
 
     companion object {
+        /** Petit cote au-dela duquel la definition ne monte plus. */ private const val WIDE = 1240f
         const val U = .01f
         init { Filament.init() }
         /** Sommets envoyes au plus par image, a une piece pres. */

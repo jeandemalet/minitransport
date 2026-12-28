@@ -18,7 +18,7 @@ enum class Trait(val title: String, val boon: String) {
     TAXI("Taxis", "Relie leur garage : ils servent toutes les couleurs"),
     FETE("Fête", "Chaque soir, un lieu en fête attire la foule ; chaque visite y compte double"),
     VACHE("Vaches sacrées", "Une vache se couche au carrefour : touche-la, elle s'en va"),
-    CHAT("Chats", "Un chat s'endort au carrefour : touche-le, il s'en va"),
+    CHAT("Chats", "Souvent deux à la fois, leur sieste est courte : patiente, ou touche-les"),
     POINTE("Heure de pointe", "Matin et soir, une couleur demande bien plus ; l'icône l'annonce"),
 }
 /** Villes ou l'on roule a gauche. */
@@ -219,19 +219,22 @@ class Manners(private val s: Sim, private val net: Roads, val kind: Trait, val q
     override fun shut(a: Int, b: Int): Boolean { if (q.s < 0f || kind != Trait.LEVIS && kind != Trait.CARAVANE) return false; val k = Cell.key(a, b); for (o in crossed()) if (k in o.keys && closed(o)) return true; return false }
 
     // ---------------------------------------------------------------- betes
+    /** Les chats : plus nombreux, moins longtemps, et aussi aux carrefours tranquilles. */
+    private val feline get() = kind == Trait.CHAT
+    private val nap get() = if (feline) DOZE else REST
     private fun herd(dt: Float) {
         for (b in q.beasts) { // Elle laisse sortir les voitures deja sur le carrefour.
             if (b.up < 0f && b.t < WALK && beast(b).first.dist(Cell.pos(b.node)) in 24f..40f && g.cars.any { !it.stopped && net.place(it).first.dist(Cell.pos(b.node)) < 17f }) continue
-            b.t += dt; if (b.up < 0f && (b.t > WALK + REST || !net.touches(b.node))) b.up = b.t }
+            b.t += dt; if (b.up < 0f && (b.t > WALK + nap || !net.touches(b.node))) b.up = b.t }
         q.beasts.removeAll { it.up >= 0f && it.t - it.up > WALK * min(1f, (if (it.back) it.up / WALK else 1f)) }
-        q.wait -= dt; if (q.wait > 0f || q.beasts.size >= min(3, 1 + g.day / 4)) return
+        q.wait -= dt; if (q.wait > 0f || q.beasts.size >= min(3, 1 + g.day / 4) + (if (feline) 1 else 0)) return
         val r = s.dice(); val load = HashMap<Int, Int>()
         for (c in g.cars) if (!c.stopped && !c.bike) for (i in c.i + 1 until c.way.size - 1) load.merge(c.way[i], 1, Int::plus)
         val spot = load.entries.filter { (c, _) -> net.meets(c) && c !in net.dead && !net.landing(c) && !net.round(c) && net.around(c).none { Cell.key(c, it) in net.wet || Cell.key(c, it) in net.dug } && q.beasts.none { it.node == c } }
-            .sortedByDescending { it.value }.take(4).ifEmpty { q.wait = 3f; return }.random(r).key
+            .sortedByDescending { it.value }.take(if (feline) 9 else 4).ifEmpty { q.wait = 3f; return }.random(r).key
         // Elle arrive par un cote sans rue.
         val o = Cell.pos(spot); val way = (0..7).map { it * PI.toFloat() / 4 + .39f }.maxBy { a -> val d = V2(1f, 0f).rot(a); (if (s.land.water(o + d * 90f, 4f)) -4f else 0f) - net.around(spot).maxOf { n -> net.lead(spot, n).let { it.x * d.x + it.y * d.y } } + r.nextFloat() * .3f }
-        q.beasts += Beast(g.nextId++, spot, way); q.wait = max(10f, 24f - g.day) * (.8f + r.nextFloat() * .5f)
+        q.beasts += Beast(g.nextId++, spot, way); q.wait = max(10f, 24f - g.day) * (.8f + r.nextFloat() * .5f) * (if (feline) .55f else 1f)
         s.events += Event.Passing(kind, o.x)
     }
     /** Ou est la bete, son cap, et a quel point elle est couchee. */
@@ -258,7 +261,7 @@ class Manners(private val s: Sim, private val net: Roads, val kind: Trait, val q
         /** Distance a l'eau des rues inondables. */ const val SHORE = 62f
         const val SNOWFALL = .55f; val RAIN = .28f..(.6f); const val DUSK = .5f; val MORNING = .08f..(.34f); val EVENING = .58f..(.84f)
         /** Marche d'une bete jusqu'a son carrefour, sa sieste, et la distance qu'elle parcourt. */
-        const val WALK = 4.5f; const val REST = 24f; const val FAR = 105f
+        const val WALK = 4.5f; const val REST = 24f; const val DOZE = 9f; const val FAR = 105f
         const val CAMELS = 5; /** D'un chameau au suivant. */ const val PACE = 23f; private const val EDGE = 160f
         private val SPEED = mapOf(Trait.LEVIS to 46f, Trait.CARAVANE to 34f)
     }

@@ -1087,6 +1087,10 @@ open class CoreTest {
             until(c, seed, 7f) { s, _ -> val m = s.manners!!; for (b in s.state.habit!!.beasts) if (b.up < 0f && b.t > Manners.WALK + 1.5f) { lain++; val o = Cell.pos(b.node); if (s.state.cars.any { k -> !k.stopped && s.net.place(k).first.dist(o) < 9f && (k.way[k.i] == b.node || k.way[k.i + 1] == b.node) }) hit++ }; false }
             println("BETE $c $seed couchee $lain images, $hit traversee"); if (hit > lain * .02f) bad += "$c $seed : $hit sur $lain" }
         val s = until("jaipur", 1, 9f) { s, _ -> s.state.habit!!.beasts.any { it.t > Manners.WALK + 1f } }!!; val b = s.state.habit!!.beasts.first(); assertTrue(s.manners!!.shoo(Cell.pos(b.node), 30f)); repeat(60) { s.step(dt) }; assertTrue(!s.manners!!.held(b.node))
+        // Un chat ne dort jamais longtemps ; une vache, si.
+        fun wakes(c: String): Boolean { val k = until(c, 1, 9f) { s, _ -> s.state.habit!!.beasts.any { it.up < 0f && it.t > Manners.WALK + 1f } }!!; val b = k.state.habit!!.beasts.first { it.up < 0f && it.t > Manners.WALK + 1f }
+            repeat((Manners.DOZE / dt).toInt()) { k.step(dt) }; return b.up >= 0f }
+        assertTrue("chat", wakes("rome")); assertTrue("vache", !wakes("jaipur"))
         assertTrue(bad.toString(), bad.isEmpty())
     }
 
