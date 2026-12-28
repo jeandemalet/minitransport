@@ -2283,7 +2283,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         val h = (if (clock < askAt) null else hint(s).also { if (it == null) askAt = clock + .25f }) ?: if (lean) Hint(V2(width / 2f, height * .56f + 34 * dp), V2(width / 2f, height * .56f - 34 * dp), pair = true) else null
         // Elle s'efface des qu'on touche l'ecran, et revient apres un moment sans rien faire.
         // Une phrase a l'ecran a la parole ; la main ne montre alors que les tout premiers gestes.
-        val mute = !halted && !lean && coach.talks && (if (s.state.road) store.tips and HOMES != 0 else store.lessons >= 4)
+        val mute = !halted && !lean && coach.talks && (h?.key ?: -1) < 7000 && (if (s.state.road) store.tips and HOMES != 0 else store.lessons >= 4)
         if (h == null || drag != null || covered || mute) { idleAt = clock; return }
         if (h.key != keyed) { keyed = h.key; if (h.key >= 0) idleAt = clock }
         val x = (clock - idleAt - 1.2f) / 2.1f
@@ -2345,6 +2345,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (halted) return if (clock - haltedAt > 5f) Hint(V2(button(1), 40 * dp), null) else null
         if (g.phase == Phase.PLAY && g.road) return roadHint(s)
         if (g.phase != Phase.PLAY || g.stations.size < 2) return null
+        // Une station oubliee passe d'abord, tant que le geste n'est pas connu.
+        if (store.lessons >= 4 && store.tips and BENT == 0 && g.day < 8) detour(s)?.let { return it }
         // Une locomotive qui dort se rappelle, tant qu'aucune etoile n'est gagnee.
         if (s.tramsFree() > 0 && store.lessons >= 4 && green(s)) { if (sleepy < 0f || sleepy > g.time) sleepy = g.time; if (g.time - sleepy > 8f) spare(s)?.let { return it } } else sleepy = -1f
         if (store.lessons >= 4) return modeHint(s)
@@ -2400,6 +2402,18 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         if (near != null && s.lineFree() != null && g.network.any { l -> l.stops.size >= 5 && (s.handle(l, false) == near || s.handle(l, true) == near) }) g.stations.filter { it.kind != lost.kind && it !== lost && clear(it.pos) }.minByOrNull { it.pos.dist(lost.pos) }?.let { return Hint(eye(it.pos), eye(lost.pos), key = lost.id) }
         val from = near ?: if (s.lineFree() == null) null else g.stations.filter { it !== lost && it.kind != lost.kind && clear(it.pos) }.minByOrNull { it.pos.dist(lost.pos) }?.pos
         return from?.let { Hint(eye(it), eye(lost.pos), key = lost.id) }
+    }
+
+    /** Station sans ligne au bord d'une voie : la main tire la voie jusqu'a elle. Seulement si c'est plus court que de prolonger un bout. */
+    internal fun detour(s: Sim): Hint? {
+        val g = s.state; val dry = s.bridgesFree() <= 0
+        for (x in g.stations) { if (g.time - x.born < 6f || g.network.any { x.id in it.stops }) continue
+            var best: V2? = null; var least = 130f
+            for (l in g.network) if (l.id < TRAMS) for (t in l.tracks) { val m = t.near(x.pos).coerceIn(t.length * .2f, t.length * .8f); val p = t.at(m); val d = p.dist(x.pos)
+                if (d in 30f..least && (!dry || (0..12).none { s.land.water(p + (x.pos - p) * (it / 12f)) }) && !s.land.hill(p)) { least = d; best = p } }
+            val end = g.network.filter { it.id < TRAMS && !it.loop }.flatMap { listOfNotNull(s.handle(it, false), s.handle(it, true)) }.minOfOrNull { it.dist(x.pos) } ?: 1e9f
+            best?.takeIf { least < end * .9f }?.let { return Hint(eye(it), eye(x.pos), key = 7000 + x.id) } }
+        return null
     }
 
     /** Chaque moyen de transport montre son geste, tant qu'il n'a pas servi une premiere fois. */
@@ -2891,7 +2905,7 @@ class GameView(context: Context, internal val store: Store, private val synth: S
                         else { val (a, b) = if (first) next to stay else stay to next
                             drag = if ((0 until l.segments).any { l.stops[it] == a && l.stops[(it + 1) % l.stops.size] == b }) Drag.Seg(l.id, a, b) else Drag.Seg(l.id, b, a) }
                     }
-                } else if (s.insert(l, i, id)) drag = Drag.Seg(l.id, id, g.b)
+                } else if (s.insert(l, i, id).also { if (it && !demo) store.tips = store.tips or BENT }) drag = Drag.Seg(l.id, id, g.b)
             }
             Drag.Erase -> {
                 val l = if (entered) s.state.network.filter { id in it.stops && laid(it.id) }.let { on -> on.firstOrNull { it.id == picked } ?: on.minByOrNull { l -> l.tracks.minOf { it.dist(p) } } } else null
@@ -3147,6 +3161,8 @@ class GameView(context: Context, internal val store: Store, private val synth: S
         const val HUBBED = 524288
         /** Toucher une station pour voir ou va sa foule. */
         const val CROWD = 536870912
+        /** Tirer une voie jusqu'a une station oubliee. */
+        const val BENT = 1073741824
         /** Relier les maisons une a une est acquis. */
         const val HOMES = 134217728
         /** Taxi, monorail, dirigeable : leur geste est-il connu ? */

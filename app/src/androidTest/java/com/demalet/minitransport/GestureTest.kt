@@ -412,6 +412,15 @@ class GestureTest {
         ui(act) { a -> val v = a.game; val s = v.sim!!; val o = v.backSpot(); assertNotNull("fleche de reprise", o)
             stroke(v, TOOL_TYPE_FINGER, listOf(o!!)); assertEquals(listOf(700, 701, 702), s.state.network.single().stops); assertNull("une seule fois", v.backSpot()) }
     }
+    /** La main montre comment tirer une voie jusqu'a une station oubliee ; le geste montre est bien celui qui marche. */
+    @Test fun detour() = scene { act ->
+        ui(act) { a -> a.game.start(Sim.of(Game.RAIL, "paris", 5).apply { state.nextStation = 1e9f; state.bridges = 9; state.lines = 3; state.time = 30f
+            val c = land.center; state.stations.clear(); state.network.clear(); state.fleet.clear()
+            listOf(-220f to 0f, 220f to 0f, 0f to 80f).forEachIndexed { i, (x, y) -> state.stations += Station(700 + i, Place.entries[i], c.x + x, c.y + y, 0f) }; open(700, 701) }) }
+        rest(2500)
+        ui(act) { a -> val v = a.game; v.covered = false; v.hidden = false; v.speed = 0; val s = v.sim!!; val h = v.detour(s); assertNotNull("la main montre", h)
+            stroke(v, TOOL_TYPE_FINGER, (0..8).map { val p = h!!.from + (h.to!! - h.from) * (it / 8f); p.x to p.y }); assertEquals(listOf(700, 702, 701), s.state.network.single().stops); assertNull("une fois reliee, plus rien", v.detour(s)) }
+    }
     @Test fun undone() = scene { act ->
         ui(act) { a -> a.game.start(Sim.of(Game.RAIL, "paris", 5, free = true).apply { state.nextStation = 1e9f }) }
         rest(4000)
