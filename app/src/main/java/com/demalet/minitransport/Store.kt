@@ -17,6 +17,8 @@ class Store(context: Context) {
     var penOnly: Boolean get() = p.getBoolean("penOnly", false); set(v) = p.edit().putBoolean("penOnly", v).apply()
     /** Teintes ecartees, pour les yeux daltoniens. */
     var apart: Boolean get() = p.getBoolean("apart", false); set(v) = p.edit().putBoolean("apart", v).apply()
+    /** Derniere version dont les nouveautes ont ete vues ; null avant la 11.17. */
+    var news: String? get() = p.getString("news", null); set(v) = p.edit().putString("news", v).apply()
     var lessons: Int get() = p.getInt("lessons", 0); set(v) = p.edit().putInt("lessons", v).apply()
 
     /** Moyens de transport deja apprivoises, un bit chacun. */

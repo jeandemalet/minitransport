@@ -18,7 +18,7 @@ class ViewTest {
     @Test fun views() {
         val i = InstrumentationRegistry.getInstrumentation(); val args = InstrumentationRegistry.getArguments(); val spec = args.getString("vues") ?: return
         still = true
-        ActivityScenario.launch(MainActivity::class.java).use {
+        quiet = true; ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(1500)
             var a: MainActivity? = null
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
@@ -57,7 +57,7 @@ class ViewTest {
     @Test fun atlas() {
         val i = InstrumentationRegistry.getInstrumentation(); val args = InstrumentationRegistry.getArguments(); val only = args.getString("atlas") ?: return
         still = true
-        ActivityScenario.launch(MainActivity::class.java).use {
+        quiet = true; ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(1500)
             var a: MainActivity? = null
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }

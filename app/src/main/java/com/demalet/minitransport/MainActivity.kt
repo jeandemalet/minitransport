@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -76,6 +77,8 @@ import com.demalet.minitransport.core.*
 private var dark by mutableStateOf(false)
 /** Tests : menus immobiles, sinon l'outil attend sans fin une image fixe. */
 internal var still = false
+/** Tests : pas de nouveautes a l'ouverture. */
+internal var quiet = false
 /** Papier : jamais de blanc pur. */
 private val Cream = Color(0xFFF8F4EA)
 private val Dark = Color(0xFF2B2B30)
@@ -146,7 +149,7 @@ class MainActivity : ComponentActivity() {
         if (store.deep) { store.deep = false; store.solid = false }
         if (store.solid) game.post { game.solid(true) }
         store.full = { runOnUiThread { say("Plus de place : la partie ne s'enregistre plus") } }
-        updater.busy = { game.awake && panel != Panel.HOME && panel != Panel.LINES && panel != Panel.DAILY && !(panel == Panel.SETTINGS && back == Panel.HOME) }
+        updater.busy = { game.awake && (news != null || panel != Panel.HOME && panel != Panel.LINES && panel != Panel.DAILY && !(panel == Panel.SETTINGS && back == Panel.HOME)) }
         waits = updater.busy
         updater.before = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { save() } }
         game.onDoze = { if (panel == Panel.NONE) lit(!it) }
@@ -208,6 +211,8 @@ class MainActivity : ComponentActivity() {
                                 Panel.HOME -> Unit
                             }
                         }
+                        LaunchedEffect(panel == Panel.HOME) { if (panel == Panel.HOME) herald() }
+                        Gazette()
                     }
                 }
             }
@@ -665,6 +670,78 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Reglages : une ligne verticale, un arret par reglage. Plein : actif ; creux : inactif. */
+    // ================================================================ nouveautes
+    /** Nouveautes a l'ecran. from : version d'avant, vide si on l'ignore, null pour tout l'historique ; full : le detail par version. */
+    private class Bulletin(val from: String?, val all: List<NewsEdition>, val full: Boolean)
+    /** Un arret de la fenetre : titre de rubrique ou de version, ou bien une nouveaute. */
+    private class Halt(val head: String?, val sign: Sign?, val text: String?)
+    private var news by mutableStateOf<Bulletin?>(null)
+    private var heralded = false
+    private suspend fun editions() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { News.read(assets.open("nouveautes.json").bufferedReader().use { it.readText() }) }.getOrDefault(emptyList()) }
+    /** Apres une mise a jour, une fois a l'accueil : ce qui a change depuis la version d'avant. */
+    private suspend fun herald() {
+        if (heralded || still || quiet) return
+        val now = BuildConfig.VERSION_NAME
+        val from = News.due(store.news, now, packageManager.getPackageInfo(packageName, 0).run { firstInstallTime == lastUpdateTime })
+        val all = if (from == null) emptyList() else editions()
+        if (from == null || News.digest(all, from, now).isEmpty()) { heralded = true; store.news = now; return }
+        // La ville se pose d'abord ; partir jouer avant remet l'annonce au prochain accueil.
+        while (!landed) kotlinx.coroutines.delay(50)
+        kotlinx.coroutines.delay(1500)
+        heralded = true; news = Bulletin(from, all, false); game.conductor.menu(Timbre.CORDE, 64f, .2f)
+    }
+    /** La version n'est vue qu'une fois la fenetre fermee : une coupure ne fait rien perdre. */
+    private fun shut() { news = null; store.news = BuildConfig.VERSION_NAME }
+    private fun face(type: String) = when (type) { "nouveau" -> Sign.SPROUT; "ameliore" -> Sign.BUILD; else -> Sign.CHECK }
+
+    @Composable private fun Gazette() {
+        val last = remember { arrayOfNulls<Bulletin>(1) }; news?.let { last[0] = it }
+        val k by animateFloatAsState(if (news != null) 1f else 0f, if (still) snap() else if (news != null) spring(.72f, 320f) else tween(180), label = "")
+        BackHandler(news != null) { shut() }
+        val b = last[0] ?: return
+        if (news == null && k <= .01f) return
+        val now = BuildConfig.VERSION_NAME; val wide = broad(); val bg = field(1); val lane = 48.dp
+        var full by remember(b) { mutableStateOf(b.full) }
+        // Une ligne, ses stations : un grand arret par rubrique ou par version, un petit par nouveaute.
+        val rows = remember(b, full) { if (full) News.span(b.all, b.from, now).flatMap { e -> listOf(Halt(e.version, null, null)) + e.lignes.sortedBy { l -> News.TYPES.indexOfFirst { it.first == l.type } }.map { Halt(null, face(it.type), it.texte) } }
+            else News.digest(b.all, b.from, now).flatMap { (name, l) -> listOf(Halt(name, face(l[0].type), null)) + l.map { Halt(null, null, it.texte) } } }
+        // Rien de plus a voir que le resume : pas de bouton.
+        val more = remember(b) { News.span(b.all, b.from, now).sumOf { it.lignes.size } > News.digest(b.all, b.from, now).sumOf { it.second.size } }
+        Box(Modifier.fillMaxSize().background(Dark.copy(alpha = .62f * k.coerceIn(0f, 1f))).pointerInput(Unit) { this.detectTapGestures { } }
+            .padding(horizontal = 18.dp, vertical = if (wide) 14.dp else 44.dp), Alignment.Center) {
+            Column(Modifier.graphicsLayer { translationY = (1f - k) * 90.dp.toPx(); alpha = k.coerceIn(0f, 1f) }.widthIn(max = if (wide) 620.dp else 440.dp).fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(bg)) {
+                val since = if (b.from.isNullOrEmpty()) now else "${b.from} → $now"
+                if (wide) Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, top = 16.dp, bottom = 10.dp), Arrangement.SpaceBetween) {
+                    Text("Nouveautés", Modifier.alignByBaseline(), fontSize = 32.sp, fontFamily = Heavy, color = Cream); Text(since, Modifier.alignByBaseline(), fontSize = 17.sp, color = Cream)
+                } else Column(Modifier.padding(start = 26.dp, end = 26.dp, top = 24.dp, bottom = 12.dp)) {
+                    Text("Nouveautés", fontSize = 34.sp, fontFamily = Heavy, color = Cream); Text(since, fontSize = 17.sp, color = Cream)
+                }
+                key(full) { androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f, false).padding(horizontal = 26.dp)) { items(rows.size) { i ->
+                    val r = rows[i]
+                    Row(Modifier.fillMaxWidth().drawBehind {
+                        val x = lane.toPx() / 2; val u = 1.dp.toPx(); val y = if (r.head != null) size.height / 2 else 17 * u
+                        drawLine(Cream, Offset(x, if (i == 0) y else -u), Offset(x, if (i == rows.lastIndex) y else size.height + u), 9 * u)
+                        if (r.head == null) { drawCircle(bg, 8.5f * u, Offset(x, y)); drawCircle(Cream, 5f * u, Offset(x, y)) }
+                    }, verticalAlignment = if (r.head != null) Alignment.CenterVertically else Alignment.Top) {
+                        if (r.head != null) {
+                            Box(Modifier.padding(vertical = 6.dp).size(lane), Alignment.Center) { Box(Modifier.size(if (r.sign != null) 44.dp else 30.dp).background(Cream, CircleShape), Alignment.Center) { if (r.sign != null) Icon(r.sign, 28.dp, bg) else Box(Modifier.size(16.dp).background(bg, CircleShape)) } }
+                            Text(r.head, Modifier.padding(start = 14.dp), fontSize = 20.sp, fontFamily = Heavy, color = Cream)
+                        } else {
+                            Spacer(Modifier.width(lane + 14.dp))
+                            Text(r.text ?: "", Modifier.weight(1f).padding(vertical = 6.dp), fontSize = 16.sp, lineHeight = 21.sp, color = Cream, style = LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph))
+                            if (r.sign != null) Icon(r.sign, 20.dp, Cream, Modifier.padding(start = 10.dp, top = 7.dp))
+                        }
+                    }
+                } } }
+                Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, top = 12.dp, bottom = if (wide) 14.dp else 24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    if (!full && more) { Stop(Sign.STOPS, "Tout voir", 48.dp, bg, Cream, Cream, 60) { full = true }; Text("Tout voir", fontSize = 17.sp, color = Cream) }
+                    Spacer(Modifier.weight(1f))
+                    Stop(Sign.CLOSE, "Fermer", 60.dp, Cream, bg, note = 57) { shut() }
+                }
+            }
+        }
+    }
+
     @Composable private fun SettingsPanel() = Stage {
         var volume by remember { mutableFloatStateOf(store.volume) }
         var haptics by remember { mutableStateOf(store.haptics) }
@@ -709,12 +786,15 @@ class MainActivity : ComponentActivity() {
                 // La derniere ville jouee, derriere les icones du telephone.
                 @Composable fun paper() { Stop(Sign.WALL, "Fond d'écran", dot, bg, Cream, Cream, 72) { if (!Wall.offer(this@MainActivity)) game.conductor.menu(Timbre.BOIS, 50f, .3f) }; Text("Fond d'écran", fontSize = 19.sp, color = Cream, maxLines = 1) }
                 if (!wide) Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { paper() }
+                val scope = rememberCoroutineScope()
+                @Composable fun sprout() = Stop(Sign.SPROUT, "Nouveautés", dot, bg, Cream, Cream, 74) { scope.launch { news = Bulletin(null, editions(), true) } }
                 Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                     UpdateButton(true, dot)
                     val u by updater.state.collectAsState()
                     Text((u as? Update.Failed)?.why ?: BuildConfig.VERSION_NAME, if (wide) Modifier.weight(1f, false) else Modifier, fontSize = 19.sp, color = Cream, maxLines = 2)
-                    if (wide) paper()
+                    if (wide) { sprout(); paper() }
                 }
+                if (!wide) Row(line, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) { sprout(); Text("Nouveautés", fontSize = 19.sp, color = Cream) }
             }
         }
     }

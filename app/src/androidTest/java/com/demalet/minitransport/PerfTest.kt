@@ -16,7 +16,7 @@ import java.io.File
 class PerfTest {
     @Test fun frames() {
         val i = InstrumentationRegistry.getInstrumentation(); val args = InstrumentationRegistry.getArguments(); val spec = args.getString("mesure") ?: return
-        ActivityScenario.launch(MainActivity::class.java).use {
+        quiet = true; ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(2500)
             var a: MainActivity? = null
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
@@ -47,7 +47,7 @@ class PerfTest {
     /** Ce que coute au fil principal chaque carreau de rue trace en 3D, en plus de l'image ordinaire. Argument « trace ». */
     @Test fun tracing() {
         val i = InstrumentationRegistry.getInstrumentation(); val spec = InstrumentationRegistry.getArguments().getString("trace") ?: return
-        ActivityScenario.launch(MainActivity::class.java).use {
+        quiet = true; ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(2500)
             var a: MainActivity? = null
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }
@@ -76,7 +76,7 @@ class PerfTest {
     /** Memoire et temps de chaque fonction de dessin, prise a part : toutes celles qui recoivent (Canvas, Sim) ou (Sim, Float). Argument « sonde ». */
     @Test fun probe() {
         val i = InstrumentationRegistry.getInstrumentation(); val spec = InstrumentationRegistry.getArguments().getString("sonde") ?: return
-        ActivityScenario.launch(MainActivity::class.java).use {
+        quiet = true; ActivityScenario.launch(MainActivity::class.java).use {
             Thread.sleep(2500)
             var a: MainActivity? = null
             i.runOnMainSync { a = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<MainActivity>().first() }

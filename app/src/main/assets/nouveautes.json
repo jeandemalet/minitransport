@@ -1,0 +1,303 @@
+[
+  {"version": "11.17.0", "date": "2026-12-28", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Après une mise à jour, le jeu résume ce qui a changé. Tout reste à relire dans les réglages."}
+  ]},
+  {"version": "11.16.2", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 1, "sujet": "fluide", "texte": "Jeu plus léger : moins de calcul à chaque image, sur le plan comme en 3D."},
+    {"type": "ameliore", "force": 1, "texte": "En 3D, un port pousse depuis la berge."}
+  ]},
+  {"version": "11.16.1", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 1, "sujet": "fluide", "texte": "Routes plus légères en 2D, pour ménager la batterie."}
+  ]},
+  {"version": "11.16.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Rome roule en tuk-tuk."},
+    {"type": "ameliore", "force": 1, "sujet": "defaite", "texte": "À la défaite, la maquette ne montre plus que l'endroit qui a débordé."}
+  ]},
+  {"version": "11.15.1", "date": "2026-12-27", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "En 3D, les rues ne disparaissent plus sous la neige l'hiver."},
+    {"type": "ameliore", "force": 1, "texte": "Les voies sous les collines se suivent aussi en 3D ; flocons, pétales et feuilles tombent sur la maquette."},
+    {"type": "ameliore", "force": 1, "texte": "Les trains n'ont plus de phares."}
+  ]},
+  {"version": "11.15.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "En fin de partie, le jeu montre l'exploit de la ville à tenter."},
+    {"type": "ameliore", "force": 1, "sujet": "cadeaux", "texte": "Les cadeaux du soir servent toujours à quelque chose."},
+    {"type": "ameliore", "force": 1, "sujet": "reprise", "texte": "En mode libre, un coup de gomme se reprend pendant cinq secondes."},
+    {"type": "ameliore", "force": 1, "texte": "Le défi affiche ce que demande chaque étoile."},
+    {"type": "ameliore", "force": 1, "sujet": "fluide", "texte": "Jeu plus fluide."}
+  ]},
+  {"version": "11.14.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "reprise", "texte": "Une ligne rangée par erreur se reprend pendant cinq secondes."},
+    {"type": "ameliore", "force": 1, "sujet": "poser", "texte": "Ronds-points, feux et autoroutes plus faciles à attraper."},
+    {"type": "ameliore", "force": 1, "texte": "Une rue refusée reprend dès que le doigt revient sur la terre."},
+    {"type": "ameliore", "force": 1, "texte": "Une autoroute trop courte se voit en rouge avant de lâcher."}
+  ]},
+  {"version": "11.13.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "La ville naît sous tes yeux à l'ouverture."},
+    {"type": "nouveau", "force": 1, "texte": "On peut recommencer depuis la pause."},
+    {"type": "ameliore", "force": 1, "texte": "En 3D : voyageurs de l'avion, places libres, sillage des bateaux."},
+    {"type": "corrige", "force": 1, "texte": "Les autoroutes gardent leur courbe après une reprise."}
+  ]},
+  {"version": "11.12.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "debut", "texte": "Premières parties plus claires : le jeu dit ce qui fait perdre et explique la gomme et le matériel du soir."},
+    {"type": "ameliore", "force": 1, "texte": "Le stylet vise pile sous sa pointe."},
+    {"type": "ameliore", "force": 1, "texte": "Défis plus variés, ponts offerts là où il en faut, foule qui monte sans à-coup."}
+  ]},
+  {"version": "11.11.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "sauve", "texte": "Parties mieux protégées : une sauvegarde abîmée repart du dernier soir."},
+    {"type": "ameliore", "force": 1, "texte": "Les menus tiennent en écran partagé."},
+    {"type": "ameliore", "force": 1, "sujet": "chauffe", "texte": "Le jeu ménage le téléphone quand il chauffe."}
+  ]},
+  {"version": "11.10.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 1, "sujet": "son", "texte": "Le son est plus juste : les menus s'accordent à la musique, sans coupure nette."},
+    {"type": "nouveau", "force": 1, "texte": "Touche la pastille d'une ligne pour entendre sa petite phrase."}
+  ]},
+  {"version": "11.9.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Une rue tirée à travers un bâtiment en fait le tour toute seule."},
+    {"type": "ameliore", "force": 1, "sujet": "poser", "texte": "Quand tu tiens un rond-point ou un feu, les carrefours possibles s'entourent."},
+    {"type": "ameliore", "force": 1, "sujet": "fluide", "texte": "En 3D, moins d'à-coups quand le réseau change."}
+  ]},
+  {"version": "11.8.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Sur une boucle, les voyageurs savent dans quel sens elle tourne et ses trains se partagent les deux sens."},
+    {"type": "ameliore", "force": 1, "texte": "Une station qui déborde accepte un trajet un peu plus long."},
+    {"type": "ameliore", "force": 1, "sujet": "conseil", "texte": "Meilleurs conseils en alerte."}
+  ]},
+  {"version": "11.7.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "chauffe", "texte": "Moins de chauffe et de batterie : ombres 3D allégées, et rien ne se redessine en pause oubliée."},
+    {"type": "corrige", "force": 1, "texte": "La gomme n'efface plus les rues qu'elle croise."},
+    {"type": "ameliore", "force": 1, "sujet": "defaite", "texte": "À la défaite sur les routes, la carte montre les trajets en cause."}
+  ]},
+  {"version": "11.6.0", "date": "2026-12-27", "lignes": [
+    {"type": "ameliore", "force": 2, "sujet": "sauve", "texte": "Rien ne se perd plus : la mise à jour attend l'accueil, une nouvelle partie se confirme d'un second toucher."},
+    {"type": "nouveau", "force": 1, "texte": "Un appel ou un casque débranché met en pause."},
+    {"type": "nouveau", "force": 1, "texte": "Une vibration marque le vrai danger."}
+  ]},
+  {"version": "11.5.0", "date": "2026-12-27", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "Une ligne ne prend plus les stations que le doigt frôle, et zoomer à deux doigts ne trace plus rien."},
+    {"type": "ameliore", "force": 1, "texte": "Une rue relie au passage les maisons qu'elle longe."},
+    {"type": "ameliore", "force": 1, "texte": "Les wagons s'offrent par deux."},
+    {"type": "nouveau", "force": 1, "texte": "Un anneau prévient avant de détacher un train ou une grande gare."}
+  ]},
+  {"version": "11.4.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 2, "sujet": "debut", "texte": "Débutants mieux guidés : premières leçons, pause à la première alerte."},
+    {"type": "nouveau", "force": 1, "sujet": "defaite", "texte": "La cause de la défaite s'affiche."},
+    {"type": "ameliore", "force": 1, "sujet": "reprise", "texte": "Une rue effacée par erreur se reprend d'un toucher."},
+    {"type": "ameliore", "force": 1, "sujet": "cadeaux", "texte": "Cadeaux du soir plus utiles et plus variés."},
+    {"type": "corrige", "force": 1, "texte": "Des voitures partaient sur un pont levé ou sautaient près d'un rond-point effacé."}
+  ]},
+  {"version": "11.3.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Touche une station : tu vois où va sa foule, et en rouge ce que rien ne dessert."},
+    {"type": "nouveau", "force": 2, "texte": "Une ville perdue peut continuer en mode libre."},
+    {"type": "nouveau", "force": 1, "texte": "Ponts et tunnels se comptent pendant que tu traces."},
+    {"type": "ameliore", "force": 1, "sujet": "reprise", "texte": "Une ligne supprimée se reprend pendant cinq secondes."}
+  ]},
+  {"version": "11.2.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 1, "texte": "Le soir, touche l'œil pour revoir ta ville avant de choisir."},
+    {"type": "ameliore", "force": 1, "texte": "La fin de partie annonce la ville ouverte ou ce qu'il manquait de peu."},
+    {"type": "nouveau", "force": 1, "texte": "Un lieu sauvé de justesse se fête."}
+  ]},
+  {"version": "11.1.0", "date": "2026-12-27", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Touche un bâtiment ou une maison pour voir ses trajets."},
+    {"type": "ameliore", "force": 1, "texte": "Les voitures vont d'abord au bâtiment le plus pressé."},
+    {"type": "nouveau", "force": 1, "texte": "Appui long sur un rond-point ou un feu pour le déplacer."},
+    {"type": "ameliore", "force": 1, "texte": "Une ligne retracée garde ses trains et ses wagons."}
+  ]},
+  {"version": "11.0.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 3, "sujet": "trois", "texte": "Trois nouvelles villes : Rome, Sydney et Rio de Janeiro, avec leur monument en 3D."},
+    {"type": "ameliore", "force": 2, "texte": "Le mode navigation est supprimé : le jeu se concentre sur les rails et les routes."},
+    {"type": "corrige", "force": 1, "texte": "Autoroutes et carrefours en pente corrigés."}
+  ]},
+  {"version": "10.0.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 3, "sujet": "trois", "texte": "Nouvelles villes : Rome, Sydney et Rio de Janeiro, signalées par une pastille dorée."},
+    {"type": "nouveau", "force": 2, "fin": "11.0.0", "texte": "Trois villes sur l'eau : Rotterdam, Aveiro et Xochimilco."},
+    {"type": "corrige", "force": 1, "sujet": "contour", "texte": "Les autoroutes contournent toujours les maisons."}
+  ]},
+  {"version": "9.13.0", "date": "2026-12-26", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Aéroports : quatre au plus, gagnés aux paliers de voyageurs, de plus en plus loin."},
+    {"type": "ameliore", "force": 1, "texte": "Paris et les premières villes sont un peu plus exigeantes."},
+    {"type": "ameliore", "force": 1, "sujet": "rougit", "texte": "En pause, la voie qu'une foule attend rougit."}
+  ]},
+  {"version": "9.12.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Les saisons passent sur la maquette : neige, arbres en fleurs, feuilles d'automne."}
+  ]},
+  {"version": "9.11.0", "date": "2026-12-26", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Autoroutes aux virages plus larges, voitures bien garées."}
+  ]},
+  {"version": "9.10.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "En 3D, monte à bord d'un train, d'une voiture ou d'un avion."},
+    {"type": "ameliore", "force": 1, "texte": "Rues en pente, ponts et ronds-points refaits d'un seul tenant."}
+  ]},
+  {"version": "9.9.0", "date": "2026-12-26", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Circulation refaite : les voitures ne se montent plus dessus et les carrefours en laissent passer plusieurs à la fois."},
+    {"type": "ameliore", "force": 1, "texte": "Les premiers jours des villes difficiles sont un peu plus doux."}
+  ]},
+  {"version": "9.8.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 2, "sujet": "conseil", "texte": "En pause, un conseil : le geste le plus utile à cet instant et l'endroit où le faire."}
+  ]},
+  {"version": "9.7.0", "date": "2026-12-26", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Ta ville peut devenir le fond d'écran animé du téléphone."},
+    {"type": "nouveau", "force": 1, "texte": "Une station qui déborde hors de l'écran s'annonce au bord."},
+    {"type": "ameliore", "force": 1, "sujet": "chauffe", "texte": "Un jeu plus léger, qui chauffe moins."}
+  ]},
+  {"version": "9.6.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Seconde chance : après une défaite, la partie peut repartir une fois d'un soir passé."},
+    {"type": "nouveau", "force": 2, "texte": "Course au record : l'avance ou le retard s'affiche chaque soir."},
+    {"type": "ameliore", "force": 1, "texte": "Montagnes de la maquette retravaillées, avec roche et neige."}
+  ]},
+  {"version": "9.5.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Un appareil photo dans la maquette 3D : heure, flou, pellicule, pose longue."}
+  ]},
+  {"version": "9.4.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Bâtis ta ville : en mode libre, pose stations, maisons et immeubles où tu veux."},
+    {"type": "nouveau", "force": 1, "texte": "Le rejeu d'une partie se partage aussi en film, avec sa musique."}
+  ]},
+  {"version": "9.3.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Un plan de ligne réunit toutes les villes, leurs étoiles et leurs insignes."},
+    {"type": "nouveau", "force": 1, "texte": "Chaque région du monde a sa couleur musicale."},
+    {"type": "ameliore", "force": 1, "sujet": "sauve", "texte": "La partie est sauvée toutes les quinze secondes."}
+  ]},
+  {"version": "9.2.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Un exploit et un insigne par ville et par jeu."},
+    {"type": "nouveau", "force": 1, "texte": "On roule à gauche à Londres, Jaipur, Bangkok, Osaka, Tokyo et Hong Kong."}
+  ]},
+  {"version": "9.1.0", "date": "2026-12-25", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Le plan est débarrassé des monuments, qui restent dans la maquette 3D."},
+    {"type": "nouveau", "force": 1, "sujet": "rougit", "texte": "En pause, la carte rougit là où ça coince."},
+    {"type": "nouveau", "force": 1, "sujet": "defaite", "texte": "À la fin d'une partie, une phrase explique ce qui a manqué."}
+  ]},
+  {"version": "9.0.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Chaque ville du jeu de routes a son caractère : ponts levants, neige, mousson, caravane, vélos, vaches, rues en pente."}
+  ]},
+  {"version": "8.8.2", "date": "2026-12-25", "lignes": [
+    {"type": "ameliore", "force": 1, "fin": "11.0.0", "texte": "Cartes d'eau retouchées à Venise, Copenhague, Hambourg et Strasbourg."}
+  ]},
+  {"version": "8.8.1", "date": "2026-12-25", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Fleuves de Berlin et de New York mieux dessinés."}
+  ]},
+  {"version": "8.8.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "La troisième étoile dore le monument de la ville."},
+    {"type": "corrige", "force": 1, "texte": "Téléphone couché, l'écran de fin tient toujours en entier."}
+  ]},
+  {"version": "8.7.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 1, "texte": "Appui long sur l'icône du jeu : reprendre sa partie ou jouer le défi du jour."},
+    {"type": "nouveau", "force": 1, "texte": "Records et parties suivent d'un téléphone à l'autre."},
+    {"type": "nouveau", "force": 1, "fin": "9.1.0", "texte": "Le monument de chaque ville se dessine en silhouette sur le plan."}
+  ]},
+  {"version": "8.6.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Un monument par ville en 3D, et un horizon propre à chacune."}
+  ]},
+  {"version": "8.5.0", "date": "2026-12-25", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Mode expert, ouvert par la deuxième étoile : ce qui est tracé reste."},
+    {"type": "nouveau", "force": 1, "texte": "Teintes contrastées dans les réglages."}
+  ]},
+  {"version": "8.4.0", "date": "2026-12-25", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "L'aperçu d'une autoroute sous le doigt est l'ouvrage fini."},
+    {"type": "ameliore", "force": 1, "fin": "11.0.0", "texte": "Canaux redessinés, aux quais arrondis."}
+  ]},
+  {"version": "8.3.0", "date": "2026-12-24", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Défi du jour : une ville, une carte et une règle nouvelles chaque matin."},
+    {"type": "ameliore", "force": 1, "sujet": "son", "texte": "Sons mieux audibles sur le haut-parleur du téléphone."}
+  ]},
+  {"version": "8.2.0", "date": "2026-12-24", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Rues redessinées : largeur régulière, virages et carrefours arrondis."},
+    {"type": "ameliore", "force": 1, "sujet": "contour", "texte": "Les autoroutes contournent maisons et bâtiments."}
+  ]},
+  {"version": "8.1.0", "date": "2026-12-24", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Autoroutes en courbe, avec rampes et étages quand elles se croisent."},
+    {"type": "nouveau", "force": 2, "texte": "Revois pousser une partie et partage son affiche."},
+    {"type": "nouveau", "force": 1, "texte": "Une partie en cours par ville."}
+  ]},
+  {"version": "8.0.0", "date": "2026-12-24", "lignes": [
+    {"type": "nouveau", "force": 2, "fin": "11.0.0", "texte": "Villes d'eau refaites : courants, marées, lanternes et fêtes."}
+  ]},
+  {"version": "7.0.0", "date": "2026-12-24", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Chaque ville a son moyen de transport : taxis express, monorail, dirigeable, montgolfière, cerfs-volants, tuk-tuks, shinkansen."},
+    {"type": "nouveau", "force": 2, "texte": "Collines et tunnels sur les rails."},
+    {"type": "nouveau", "force": 2, "texte": "Six nouvelles villes."},
+    {"type": "corrige", "force": 1, "texte": "Les vibrations marchent de nouveau."}
+  ]},
+  {"version": "6.1.0", "date": "2026-12-24", "lignes": [
+    {"type": "ameliore", "force": 3, "texte": "Difficulté bien plus progressive : les premières villes durent environ deux fois plus longtemps."},
+    {"type": "nouveau", "force": 2, "texte": "Grande gare de 14 places, offerte dès le deuxième soir."},
+    {"type": "ameliore", "force": 1, "texte": "Le jeu eau et électricité est retiré ; ses records comptent toujours."}
+  ]},
+  {"version": "6.0.2", "date": "2026-12-24", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Mise à jour rapide, qui reprend après une coupure et dit pourquoi elle échoue."},
+    {"type": "nouveau", "force": 1, "texte": "Une rame passe directement d'une ligne à une autre."},
+    {"type": "corrige", "force": 2, "texte": "Les rails ne se superposent plus."},
+    {"type": "ameliore", "force": 1, "texte": "L'aéroport tourne pour laisser passer les rails, le port est toujours sur la berge."},
+    {"type": "ameliore", "force": 1, "texte": "Moins de voyageurs vers les stations rares en fin de partie."}
+  ]},
+  {"version": "6.0.1", "date": "2026-12-23", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "Une station qui apparaît sur une voie est aussitôt desservie."},
+    {"type": "ameliore", "force": 1, "texte": "En 3D, les ponts qui se croisent se rejoignent mieux."}
+  ]},
+  {"version": "6.0.0", "date": "2026-12-23", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Repasser sur une station la déconnecte, et un tronçon se redessine au doigt."},
+    {"type": "ameliore", "force": 1, "sujet": "son", "texte": "Sons plus calmes."},
+    {"type": "ameliore", "force": 2, "texte": "En 3D, villes, campagnes et bâtiments varient selon le pays."},
+    {"type": "nouveau", "force": 2, "fin": "11.0.0", "texte": "Villes d'eau : canaux, pontons et vaporettos."}
+  ]},
+  {"version": "5.1.0", "date": "2026-12-23", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Une ligne sans tram se voit en tirets, et un toucher lui en envoie un."},
+    {"type": "ameliore", "force": 1, "texte": "Difficulté qui monte de ville en ville."}
+  ]},
+  {"version": "5.0.0", "date": "2026-12-23", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "En 3D, deux doigts qui montent ou descendent inclinent la vue, jusqu'à l'horizon."},
+    {"type": "nouveau", "force": 2, "fin": "6.1.0", "texte": "Quatrième jeu : eau et électricité."}
+  ]},
+  {"version": "4.0.0", "date": "2026-12-23", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Ponts routiers 3D refaits : pentes régulières, carrefours à plat."},
+    {"type": "nouveau", "force": 2, "fin": "6.0.0", "texte": "Le port devient un jeu de navigation, avec canaux et écluses."}
+  ]},
+  {"version": "3.2.0", "date": "2026-12-23", "lignes": [
+    {"type": "corrige", "force": 2, "texte": "Bateaux, téléphériques, métros et shinkansen se reprennent au doigt et prennent enfin leurs voyageurs."},
+    {"type": "ameliore", "force": 1, "texte": "En 3D : ponts en hauteur, tunnels creusés dans la colline."},
+    {"type": "corrige", "force": 1, "texte": "Une route ne relie plus deux maisons entre elles."}
+  ]},
+  {"version": "3.1.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "3D : rotation et inclinaison à deux doigts, relief, plages, jour et nuit, nuages."},
+    {"type": "corrige", "force": 1, "texte": "Les voitures respectent les ronds-points."}
+  ]},
+  {"version": "3.0.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Mode maquette 3D : le plan se transforme en miniature."}
+  ]},
+  {"version": "2.0.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "De vraies villes, et des étoiles à gagner."},
+    {"type": "nouveau", "force": 1, "fin": "11.0.0", "texte": "Mini Port, un troisième jeu."}
+  ]},
+  {"version": "1.9.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Shinkansen et téléphériques."}
+  ]},
+  {"version": "1.8.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 3, "texte": "Deux jeux séparés, les rails et les routes, avec ponts, tunnels, autoroutes, ronds-points et feux."},
+    {"type": "nouveau", "force": 1, "texte": "Un terminal et plusieurs avions à gagner."},
+    {"type": "corrige", "force": 1, "texte": "Thème sombre corrigé."}
+  ]},
+  {"version": "1.7.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Quartiers, maisons et vrai trafic de voitures."},
+    {"type": "nouveau", "force": 1, "texte": "Mode libre."}
+  ]},
+  {"version": "1.6.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Locomotives et wagons."},
+    {"type": "ameliore", "force": 1, "texte": "Menus redessinés et couleurs plus douces."}
+  ]},
+  {"version": "1.5.0", "date": "2026-12-22", "lignes": [
+    {"type": "ameliore", "force": 2, "texte": "Nouveau design : pictogrammes, gestes montrés à l'écran."}
+  ]},
+  {"version": "1.4.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Le métro, qui passe sous l'eau, et l'aéroport."},
+    {"type": "nouveau", "force": 1, "fin": "1.8.0", "texte": "Le bus, qu'on appelle d'un toucher."}
+  ]},
+  {"version": "1.3.0", "date": "2026-12-22", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Tous les gestes sont animés."}
+  ]},
+  {"version": "1.2.0", "date": "2026-12-22", "lignes": [
+    {"type": "ameliore", "force": 1, "texte": "Animations calées sur la musique."}
+  ]},
+  {"version": "1.1.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 2, "texte": "Seize villes retirées au sort à chaque partie, matériel progressif, mode vertical et thème sombre."}
+  ]},
+  {"version": "1.0.0", "date": "2026-12-22", "lignes": [
+    {"type": "nouveau", "force": 1, "texte": "Première version."}
+  ]}
+]

@@ -3,6 +3,10 @@
     py tools/release.py --notes "Ce qui change"        version suivante (1.0.3 -> 1.0.4)
     py tools/release.py --version 1.2.0 --notes "..."  numero choisi
 
+Chaque version a son entree dans app/src/main/assets/nouveautes.json : le jeu les resume apres une mise a jour.
+Ecrite d'avance, ou ici : --nouveau "3|Texte" --ameliore "Texte" --corrige "Texte" (importance de 1 a 3, 1 par defaut).
+Sans elle, rien n'est publie.
+
 1. tests, puis APK release (R8, signe avec la cle hors depot ~/.signing/minitransport) ;
 2. commit, etiquette vX.Y.Z, push ;
 3. publication GitHub du depot public avec l'APK et latest.json, relus ensuite ;
@@ -12,11 +16,12 @@
 Le jeton GitHub vient de Git (gestionnaire d'identifiants), il n'est jamais affiche.
 Les acces FTPS viennent de l'outil du site (Desktop/New Website/tools/publier.py).
 """
-import argparse, base64, ftplib, hashlib, importlib.util, io, json, os, re, subprocess, urllib.error, urllib.request, uuid
+import argparse, base64, datetime, ftplib, hashlib, importlib.util, io, json, os, re, subprocess, urllib.error, urllib.request, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROPS = ROOT / 'gradle.properties'
+NEWS = ROOT / 'app/src/main/assets/nouveautes.json'
 APK = ROOT / 'app/build/outputs/apk/release/app-release.apk'
 REPO = 'jeandemalet/minitransport'
 SITE_TOOL = Path.home() / 'Desktop/New Website/tools/publier.py'
@@ -41,6 +46,23 @@ def write_version(name, code):
     t = re.sub(r'^mini\.versionName=.*$', f'mini.versionName={name}', t, flags=re.M)
     t = re.sub(r'^mini\.versionCode=.*$', f'mini.versionCode={code}', t, flags=re.M)
     PROPS.write_text(t, encoding='utf-8', newline='\n')
+
+
+def news(name, lines):
+    """Nouveautes de cette version, en tete du fichier. Refuse de continuer sans elles."""
+    t = NEWS.read_text(encoding='utf-8')
+    if lines:
+        rows = []
+        for kind, text in lines:
+            m = re.match(r'([123])\|(.+)$', text.strip())
+            rows.append('    ' + json.dumps({'type': kind, 'force': int(m.group(1)) if m else 1, 'texte': (m.group(2) if m else text).strip()}, ensure_ascii=False))
+        if any(v['version'] == name for v in json.loads(t)):
+            raise SystemExit(f'ARRET : {name} a deja ses nouveautes')
+        t = t.replace('[\n', '[\n  {"version": "%s", "date": "%s", "lignes": [\n%s\n  ]},\n' % (name, datetime.date.today().isoformat(), ',\n'.join(rows)), 1)
+    if not any(v['version'] == name and v['lignes'] for v in json.loads(t)):
+        raise SystemExit(f'ARRET : aucune nouveaute ecrite pour {name} dans {NEWS.name}')
+    if lines:
+        NEWS.write_text(t, encoding='utf-8', newline='\n')
 
 
 def build():
@@ -152,16 +174,21 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--notes', default='')
     p.add_argument('--version')
+    for kind in ('nouveau', 'ameliore', 'corrige'):
+        p.add_argument('--' + kind, action='append', default=[], metavar='TEXTE')
     a = p.parse_args()
     old, code = read_version()
     parts = old.split('.')
     name = a.version or '.'.join(parts[:-1] + [str(int(parts[-1]) + 1)])
     code += 1
+    before = NEWS.read_bytes()
+    news(name, [(k, x) for k in ('nouveau', 'ameliore', 'corrige') for x in getattr(a, k)])
     write_version(name, code)
     try:
         build()
     except BaseException:
         write_version(old, code - 1)
+        NEWS.write_bytes(before)
         raise
     ensure_repo()
     run('git', 'add', '-A')
